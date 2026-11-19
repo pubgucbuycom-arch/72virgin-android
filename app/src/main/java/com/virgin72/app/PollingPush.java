@@ -219,6 +219,24 @@ public final class PollingPush {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
                 }
+                // Preserve the exact v29 activity-count fallback: this is the
+                // reliable native shade alert even when rich HTML parsing fails.
+                try {
+                    JSONObject activity=get("get_unread_notification_count=1",cookie);
+                    if(activity.has("count")){
+                        int count=activity.optInt("count",0);
+                        int old=p.getInt("activity_count",count);
+                        if(p.getBoolean("activity_initialized",false) && count>old &&
+                            (enabled(c,"likes")||enabled(c,"follows")||enabled(c,"comments"))){
+                            // Detailed event checker upgrades the same notification
+                            // with the sender/type when server HTML is readable.
+                            notify(c,"activity","You have new activity on 72Virgin.",2);
+                        }
+                        ed.putInt("activity_count",count).putBoolean("activity_initialized",true);
+                    }
+                } catch(Exception activityError){
+                    android.util.Log.w("72VirginPoll","Activity count check failed",activityError);
+                }
                 // Keep the proven direct-message path independent of the
                 // slower, HTML-based activity details lookup.
                 final String cookieForEvents=cookie;
@@ -247,8 +265,6 @@ public final class PollingPush {
     private static void send(Context c,String channel,String title,String message,int id,String path){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
         if(nm==null||!allowed(c))return;
-        // Only system shade alerts while the website is not on screen.
-        if(PushApplication.isAppVisible())return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
         String ch="72virgin_ajax_v2_"+("test".equals(channel)?"test":("messages".equals(channel)?"messages":"activity"));
         if(Build.VERSION.SDK_INT>=26)
