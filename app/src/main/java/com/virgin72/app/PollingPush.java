@@ -17,6 +17,8 @@ import java.util.concurrent.*;
 public final class PollingPush {
     private static final String HOME="https://72virgin.com";
     private static final int JOB_ID=7219001;
+    private static final int WAKE_JOB_ID=7219002;
+    private static long lastWakeCheck=0;
     private static final ScheduledExecutorService TASKS=Executors.newSingleThreadScheduledExecutor();
     private static ScheduledFuture<?> foreground;
     private static final String[] LABELS={"Messages","Comments and replies","Followers","Likes"};
@@ -27,7 +29,7 @@ public final class PollingPush {
     private static boolean allowed(Context c){
         return Build.VERSION.SDK_INT<33 || c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
     }
-    private static boolean enabled(Context c,String k){return pref(c).getBoolean(k,false);}
+    private static boolean enabled(Context c,String k){return pref(c).getBoolean(k,true);}
     private static boolean any(Context c){for(String k:KEYS)if(enabled(c,k))return true;return false;}
     public static void settings(Activity a){
         boolean[] choices=new boolean[KEYS.length];
@@ -67,6 +69,31 @@ public final class PollingPush {
             test(c);
         }
         schedule(c);
+    }
+    // Trigger an immediate check after screen unlock while the app process is alive.
+    // The one-off JobScheduler entry provides best-effort fallback if execution is deferred.
+    public static synchronized void onScreenAwake(Context c){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastWakeCheck<20000)return;
+        lastWakeCheck=now;
+        if(!any(c)||!allowed(c))return;
+        Context app=c.getApplicationContext();
+        TASKS.execute(()->check(app));
+        if(Build.VERSION.SDK_INT>=21){
+            try {
+                JobScheduler js=(JobScheduler)app.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                if(js!=null) {
+                    JobInfo job=new JobInfo.Builder(WAKE_JOB_ID,new ComponentName(app,PollingJob.class))
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .setMinimumLatency(1000L)
+                        .setOverrideDeadline(30000L)
+                        .build();
+                    js.schedule(job);
+                }
+            } catch(RuntimeException e) {
+                android.util.Log.w("72VirginPoll","Wake job delayed",e);
+            }
+        }
     }
     public static void schedule(Context c){
         if(Build.VERSION.SDK_INT<21)return;
@@ -113,7 +140,7 @@ public final class PollingPush {
                 SharedPreferences p=pref(c);
                 if(!session.equals(p.getString("session",""))){
                     boolean[] saved=new boolean[KEYS.length];
-                    for(int i=0;i<KEYS.length;i++)saved[i]=p.getBoolean(KEYS[i],false);
+                    for(int i=0;i<KEYS.length;i++)saved[i]=p.getBoolean(KEYS[i],true);
                     SharedPreferences.Editor reset=p.edit().clear().putString("session",session);
                     for(int i=0;i<KEYS.length;i++)reset.putBoolean(KEYS[i],saved[i]);
                     reset.commit();
@@ -159,7 +186,7 @@ public final class PollingPush {
     private static void notify(Context c,String channel,String message,int id){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(nm==null)return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
-        String ch="72virgin_ajax_"+channel;
+        String ch="72virgin_ajax_v2_"+channel;
         if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
         Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());if(launch==null)return;
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
