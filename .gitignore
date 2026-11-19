@@ -1,0 +1,16 @@
+# Android and Gradle
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+*.hprof
+captures/
+# Firebase admin credentials must never be committed
+*service-account*.json
+firebase-adminsdk*.json
