@@ -58,7 +58,6 @@ public final class PollingPush {
                 SharedPreferences.Editor ed=pref(a).edit();
                 for(int i=0;i<KEYS.length;i++)ed.putBoolean(KEYS[i],choices[i]);
                 ed.apply();
-                p.edit().putString(DEBUG_STATUS,"AJAX messages checked; activity details checked separately").apply();
                 // This is best-effort until the website exposes the authenticated
                 // FCM registration endpoint. AJAX polling continues independently.
                 PhonePush.applyChoices(a,choices.clone());
@@ -214,7 +213,11 @@ public final class PollingPush {
                     });
                 }
                 ed.apply();
-            }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
+                p.edit().putString(DEBUG_STATUS,"AJAX messages checked; activity details checked separately").apply();
+            }catch(Exception e){
+                pref(c).edit().putString(DEBUG_STATUS,"Notification check failed: "+e.getClass().getSimpleName()).apply();
+                android.util.Log.w("72VirginPoll","Polling failed",e);
+            }
         }
     }
     private static void notify(Context c,String channel,String message,int id){
