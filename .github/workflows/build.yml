@@ -31,6 +31,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f 4 72Virgin_v29_unsigned.apk 72Virgin_v29_aligned_unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump resources 72Virgin_v29_aligned_unsigned.apk > /tmp/resources.txt
           python3 tools/checkids.py /tmp/resources.txt
+      - name: Check built APK exists
+        run: test -s 72Virgin_v29_aligned_unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
           name: 72Virgin-v29-for-signing
