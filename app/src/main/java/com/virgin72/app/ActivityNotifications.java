@@ -34,7 +34,7 @@ final class ActivityNotifications {
         // The server already stores event type and actor. Website HTML renders
         // those into individual .notification-item entries. Read them directly
         // rather than guessing a combined 'liked/commented/shared' alert.
-        HttpURLConnection conn=(HttpURLConnection)new URL(ROOT+"/").openConnection();
+        HttpURLConnection conn=(HttpURLConnection)new URL(ROOT+"/chat").openConnection();
         Document document;
         try{
             conn.setConnectTimeout(7000);conn.setReadTimeout(20000);
