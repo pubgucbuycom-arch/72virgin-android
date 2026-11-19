@@ -29,12 +29,12 @@ final class ActivityNotifications {
         int old=p.getInt("activity_count",count);
         boolean first=!p.getBoolean("activity_initialized",false);
         long now=android.os.SystemClock.elapsedRealtime();
-        boolean refreshing=lastFullFetch==0 || now-lastFullFetch>120000 || count!=old;
+        boolean refreshing=lastFullFetch==0 || now-lastFullFetch>45000 || count!=old;
         if(!refreshing)return;
         // The server already stores event type and actor. Website HTML renders
         // those into individual .notification-item entries. Read them directly
         // rather than guessing a combined 'liked/commented/shared' alert.
-        HttpURLConnection conn=(HttpURLConnection)new URL(ROOT+"/chat").openConnection();
+        HttpURLConnection conn=(HttpURLConnection)new URL(ROOT+"/notifications").openConnection();
         Document document;
         try{
             conn.setConnectTimeout(7000);conn.setReadTimeout(20000);
@@ -75,8 +75,36 @@ final class ActivityNotifications {
                 msg=msg.substring(actor.length()).trim();
             if(msg.isEmpty())msg=category.equals("comments")?"commented on your post":
                 category.equals("likes")?"liked your post":"started following you";
+            // Prefer the exact existing website post/comment URL rather than
+            // guessing which post was affected.
+            String target="/notifications";
+            if("follows".equals(category)){
+                Element avatar=row.selectFirst("img");
+                if(avatar!=null){
+                    String fallback=avatar.attr("onerror");
+                    int seed=fallback.indexOf("/seed/");
+                    if(seed>=0){
+                        String tail=fallback.substring(seed+6);
+                        String uid=tail.split("[^0-9]",2)[0];
+                        if(uid.matches("[0-9]{1,20}"))target="/profile/"+uid;
+                    }
+                }
+            }else{
+                Element link=row.selectFirst(".notif-post-link");
+                if(link!=null){
+                    String onclick=link.attr("onclick");
+                    int pos=onclick.indexOf("/feed/");
+                    if(pos>=0){
+                        String tail=onclick.substring(pos);
+                        int stop=tail.indexOf("'");
+                        String url=(stop>=0?tail.substring(0,stop):tail);
+                        if(url.matches("/feed/[a-zA-Z0-9_-]{1,90}(#comment-[a-zA-Z0-9_-]{1,90}(-reply-[a-zA-Z0-9_-]{1,90})?)?"))
+                            target=url;
+                    }
+                }
+            }
             PollingPush.notifyActivity(c,category,actor.isEmpty()?"72Virgin":actor,
-                msg,id.hashCode());
+                msg,id.hashCode(),target);
             reported++;
             if(reported>=10)break;
         }
