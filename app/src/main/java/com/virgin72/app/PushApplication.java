@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 public final class PushApplication extends Application implements Application.ActivityLifecycleCallbacks {
+    private static volatile boolean appVisible=false;
+    public static boolean isAppVisible(){return appVisible;}
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent intent) {
             if(Intent.ACTION_USER_PRESENT.equals(intent.getAction()) ||
@@ -25,12 +27,14 @@ public final class PushApplication extends Application implements Application.Ac
         registerReceiver(screenReceiver,filter);
     }
     @Override public void onActivityResumed(Activity a){
+        appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
             PollingPush.foreground(this,true);
             PollingPush.onScreenAwake(this);
         }
     }
     @Override public void onActivityPaused(Activity a){
+        appVisible=false;
         if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
     }
