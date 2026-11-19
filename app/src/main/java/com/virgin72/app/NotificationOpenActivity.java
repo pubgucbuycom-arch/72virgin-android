@@ -23,7 +23,8 @@ public final class NotificationOpenActivity extends Activity {
     static Intent intentFor(android.content.Context c,String path){
         Intent i=new Intent(c,NotificationOpenActivity.class);
         i.putExtra(TARGET,path);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        // Reuse the main 72Virgin task; do not spawn a second recent-app task.
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return i;
     }
     private static boolean safe(String path){
