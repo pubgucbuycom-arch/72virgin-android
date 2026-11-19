@@ -27,6 +27,7 @@ settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettin
 launcher=ET.SubElement(settings,'intent-filter')
 ET.SubElement(launcher,'action',{attr('name'):'android.intent.action.MAIN'})
 ET.SubElement(launcher,'category',{attr('name'):'android.intent.category.LAUNCHER'})
+ET.SubElement(app,'activity',{attr('name'):package+'.NotificationOpenActivity',attr('exported'):'false',attr('label'):'72Virgin'})
 ET.SubElement(app,'service',{attr('name'):package+'.PollingJob',attr('permission'):'android.permission.BIND_JOB_SERVICE',attr('exported'):'true'})
 ET.SubElement(app,'meta-data',{attr('name'):'firebase_messaging_auto_init_enabled',attr('value'):'true'})
 ET.SubElement(app,'meta-data',{attr('name'):'firebase_analytics_collection_enabled',attr('value'):'false'})
