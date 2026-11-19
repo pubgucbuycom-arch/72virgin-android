@@ -240,9 +240,9 @@ public final class PollingPush {
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
         if(nm==null||!allowed(c))return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
-        String ch="72virgin_working_v4_"+channel;
+        String ch="72virgin_panel_only_v5_"+channel;
         if(Build.VERSION.SDK_INT>=26)
-            nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
+            nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_DEFAULT));
         Intent launch=NotificationOpenActivity.intentFor(c,path);
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,
             PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
@@ -250,6 +250,7 @@ public final class PollingPush {
         int icon=c.getResources().getIdentifier("ic_notification_dove","drawable",c.getPackageName());
         if(icon==0)icon=android.R.drawable.ic_dialog_info;
         Notification n=b.setSmallIcon(icon)
+            .setPriority(Notification.PRIORITY_DEFAULT)
             .setContentTitle(title).setContentText(message)
             .setStyle(new Notification.BigTextStyle().bigText(message))
             .setContentIntent(tap).setAutoCancel(true)
