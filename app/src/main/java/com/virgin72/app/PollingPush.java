@@ -24,24 +24,7 @@ public final class PollingPush {
     private static final String[] LABELS={"Messages","Comments and replies","Followers","Likes"};
     private static final String[] KEYS={"messages","comments","follows","likes"};
     private static final Object LOCK=new Object();
-    private static final String DEBUG_STATUS="last_check_status";
-    private static void diag(Context c,String v){pref(c).edit().putString(DEBUG_STATUS,v).apply();}
-    public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"No check attempted yet");}
-    public static void checkAsync(Context c){TASKS.execute(()->check(c.getApplicationContext()));}
-    public static void checkNow(Activity a){
-        Context context=a.getApplicationContext();
-        TASKS.execute(()->{
-            check(context);
-            a.runOnUiThread(()->{
-                if(a.isFinishing() || a.isDestroyed())return;
-                new AlertDialog.Builder(a)
-                    .setTitle("Notification check result")
-                    .setMessage(status(context))
-                    .setPositiveButton("OK",(d,w)->a.finish())
-                    .show();
-            });
-        });
-    }
+    private static final ExecutorService EVENTS=Executors.newSingleThreadExecutor();
     private PollingPush(){}
     private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
     private static boolean allowed(Context c){
@@ -79,7 +62,7 @@ public final class PollingPush {
             .setOnCancelListener(d->a.finish()).show();
     }
     public static void test(Context c){
-        if(allowed(c))notify(c,"test","72Virgin","Phone notifications are working.",7219);
+        if(allowed(c))notify(c,"test","Phone notifications are working.",7219);
     }
     public static void permissionResult(Context c){
         if(pref(c).getBoolean("pending_test",false)){
@@ -135,7 +118,7 @@ public final class PollingPush {
     private static JSONObject get(String query,String cookie) throws Exception {
         HttpURLConnection h=(HttpURLConnection)new URL(HOME+"/api?"+query).openConnection();
         try {
-            h.setConnectTimeout(8000);h.setReadTimeout(75000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
+            h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
             h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept","application/json");
             if(h.getResponseCode()!=200)throw new IOException("HTTP "+h.getResponseCode());
             try(InputStream input=new BufferedInputStream(h.getInputStream())){
@@ -145,11 +128,10 @@ public final class PollingPush {
             }
         }finally{h.disconnect();}
     }
-    static JSONObject apiJson(String query,String cookie) throws Exception{return get(query,cookie);}
+    static JSONObject apiJson(String query,String cookie)throws Exception {return get(query,cookie);}
     static boolean categoryEnabled(Context c,String category){return enabled(c,category);}
-    static void notifyActivity(Context c,String category,String title,String message,int id){
-        if(!enabled(c,category)||!allowed(c))return;
-        notify(c,category,title,message,id);
+    static void notifyActivity(Context c,String category,String title,String text,int id){
+        if(allowed(c) && enabled(c,category))send(c,category,title,text,id);
     }
     private static String sha(String s)throws Exception{
         byte[] b=MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
@@ -157,16 +139,10 @@ public final class PollingPush {
     }
     public static void check(Context c){
         synchronized(LOCK){
-            if(!any(c)||!allowed(c)){
-                diag(c,"Disabled or phone notification permission missing");
-                return;
-            }
+            if(!any(c)||!allowed(c))return;
             try{
                 String cookie=CookieManager.getInstance().getCookie(HOME+"/api");
-                if(cookie==null||cookie.trim().isEmpty()){
-                    diag(c,"Website login cookie unavailable; sign in inside 72Virgin app");
-                    return;
-                }
+                if(cookie==null||cookie.trim().isEmpty())return;
                 String session=sha(cookie);
                 SharedPreferences p=pref(c);
                 if(!session.equals(p.getString("session",""))){
@@ -177,12 +153,6 @@ public final class PollingPush {
                     reset.commit();
                 }
                 SharedPreferences.Editor ed=p.edit();
-                try {
-                    ActivityNotifications.check(c,cookie,p);
-                }catch(Exception eventError){
-                    android.util.Log.w("72VirginPoll","Activity details check failed",eventError);
-                }
-                boolean chatSuccess=false;
                 if(enabled(c,"messages")){
                 try {
                 JSONObject data=get("get_all_chats_for_cache=1",cookie);
@@ -196,46 +166,43 @@ public final class PollingPush {
                     if(!id.matches("[a-zA-Z0-9_-]{1,80}"))continue;
                     JSONArray messages=chat.optJSONArray("messages");if(messages==null)continue;
                     long prev=p.getLong("chat_"+id,0),latest=prev;
-                    int perChat=0;String lastSnippet="sent you a message.";
                     for(int j=0;j<messages.length();j++){
                         JSONObject m=messages.optJSONObject(j);if(m==null)continue;
                         long mid=m.optLong("id",0);
                         if(mid>latest)latest=mid;
                         if(initialized&&enabled(c,"messages")&&mid>prev&&mid>0&&"received".equals(m.optString("type"))&&
-                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)){
-                            fresh++;perChat++;
-                            String preview=m.optString("message","").trim();
-                            if(!preview.isEmpty())lastSnippet=preview.length()>130?preview.substring(0,130)+"…":preview;
-                        }
+                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)) fresh++;
                     }
                     if(latest>prev)ed.putLong("chat_"+id,latest);
-                    if(perChat>0){
-                        JSONObject peer=chat.optJSONObject("chat");
-                        String name=peer==null?"72Virgin":peer.optString("name","72Virgin");
-                        if(name.trim().isEmpty())name="72Virgin";
-                        notify(c,"messages",name,lastSnippet,id.hashCode());
-                    }
                 }
                 ed.putBoolean("messages_initialized",true);
-                chatSuccess=true;
-                if(fresh>0)diag(c,"Received "+fresh+" new messages");
+                if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
                 } catch(Exception chatError) {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
                 }
+                // Keep the proven direct-message path independent of the
+                // slower, HTML-based activity details lookup.
+                final String cookieForEvents=cookie;
+                EVENTS.execute(()->{
+                    try {
+                        ActivityNotifications.check(c,cookieForEvents,p);
+                    }catch(Exception eventError){
+                        android.util.Log.w("72VirginPoll","Activity detail check failed",eventError);
+                    }
+                });
                 ed.apply();
-                if(chatSuccess || !enabled(c,"messages"))diag(c,"API checked successfully; waiting for new messages");
-            }catch(Exception e){
-                diag(c,"API check failed: "+e.getClass().getSimpleName());
-                android.util.Log.w("72VirginPoll","Polling failed",e);
-            }
+            }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
         }
     }
-    private static void notify(Context c,String channel,String title,String message,int id){
+    private static void notify(Context c,String channel,String message,int id){
+        send(c,channel,"72Virgin",message,id);
+    }
+    private static void send(Context c,String channel,String title,String message,int id){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
         if(nm==null||!allowed(c))return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
-        String ch="72virgin_events_v3_"+channel;
+        String ch="72virgin_working_v4_"+channel;
         if(Build.VERSION.SDK_INT>=26)
             nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
         Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
@@ -243,21 +210,13 @@ public final class PollingPush {
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,
             PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,ch):new Notification.Builder(c);
-        int iconId=c.getResources().getIdentifier("ic_notification_dove","drawable",c.getPackageName());
-        if(iconId==0)iconId=android.R.drawable.ic_dialog_info;
-        int colorId=c.getResources().getIdentifier("ic_notification_color","drawable",c.getPackageName());
-        if(colorId!=0) {
-            android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeResource(c.getResources(),colorId);
-            if(bmp!=null)b.setLargeIcon(bmp);
-        }
-        Notification n=b.setSmallIcon(iconId)
-            .setContentTitle(title)
-            .setContentText(message)
+        int icon=c.getResources().getIdentifier("ic_notification_dove","drawable",c.getPackageName());
+        if(icon==0)icon=android.R.drawable.ic_dialog_info;
+        Notification n=b.setSmallIcon(icon)
+            .setContentTitle(title).setContentText(message)
             .setStyle(new Notification.BigTextStyle().bigText(message))
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(tap)
-            .setAutoCancel(true)
-            .build();
-        nm.notify("72virgin_event_"+channel,id,n);
+            .setContentIntent(tap).setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).build();
+        nm.notify("72virgin_"+channel,id,n);
     }
 }
