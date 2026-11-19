@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "346219910533",
+    "project_id": "virgin-app-5792e",
+    "storage_bucket": "virgin-app-5792e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:346219910533:android:6b1d26db91b37c2678e0ec",
+        "android_client_info": {
+          "package_name": "com.virgin72.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC8KDVOkmrelmOOFsuSvd0dalh5YXrIFOw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

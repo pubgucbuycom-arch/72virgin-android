@@ -1,0 +1,32 @@
+name: Build 72Virgin notification update
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Restore Android resources and compile Firebase support
+        run: |
+          set -eu
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          curl --fail --location --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o /tmp/apktool.jar
+          java -jar /tmp/apktool.jar d --no-src -o /tmp/base-decoded base/Virgin_native_voice_v28.apk
+          python3 tools/resources.py /tmp/base-decoded
+          gradle :app:assembleRelease --stacktrace
+          python3 tools/assemble.py
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f 4 72Virgin_v29_unsigned.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump resources 72Virgin_v29_aligned_unsigned.apk > /tmp/resources.txt
+          python3 tools/checkids.py /tmp/resources.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v29-for-signing
+          path: 72Virgin_v29_aligned_unsigned.apk

@@ -1,0 +1,20 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'com.google.gms.google-services' version '4.4.2'
+}
+android {
+    namespace 'com.virgin72.pushbuild'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.virgin72.app'
+        minSdk 21
+        targetSdk 34
+        versionCode 29
+        versionName '1.8.3'
+        multiDexEnabled true
+    }
+    buildTypes { release { minifyEnabled false; shrinkResources false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    aaptOptions { additionalParameters '--stable-ids', file('stable-ids.txt').absolutePath }
+}
+dependencies { implementation 'com.google.firebase:firebase-messaging:24.1.2' }
