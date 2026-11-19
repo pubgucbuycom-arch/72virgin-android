@@ -147,8 +147,8 @@ public final class PollingPush {
     }
     static JSONObject apiJson(String query,String cookie)throws Exception {return get(query,cookie);}
     static boolean categoryEnabled(Context c,String category){return enabled(c,category);}
-    static void notifyActivity(Context c,String category,String title,String text,int id){
-        if(allowed(c) && enabled(c,category))send(c,category,title,text,id);
+    static void notifyActivity(Context c,String category,String title,String text,int id,String path){
+        if(allowed(c) && enabled(c,category))send(c,category,title,text,id,path);
     }
     private static String sha(String s)throws Exception{
         byte[] b=MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
@@ -183,17 +183,30 @@ public final class PollingPush {
                     if(!id.matches("[a-zA-Z0-9_-]{1,80}"))continue;
                     JSONArray messages=chat.optJSONArray("messages");if(messages==null)continue;
                     long prev=p.getLong("chat_"+id,0),latest=prev;
+                    int fromThisChat=0;
+                    String latestText="New message";
                     for(int j=0;j<messages.length();j++){
                         JSONObject m=messages.optJSONObject(j);if(m==null)continue;
                         long mid=m.optLong("id",0);
                         if(mid>latest)latest=mid;
                         if(initialized&&enabled(c,"messages")&&mid>prev&&mid>0&&"received".equals(m.optString("type"))&&
-                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)) fresh++;
+                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)){
+                            fresh++;
+                            fromThisChat++;
+                            String excerpt=m.optString("message","").trim();
+                            if(!excerpt.isEmpty())latestText=excerpt.length()>120?excerpt.substring(0,120)+"…":excerpt;
+                        }
                     }
                     if(latest>prev)ed.putLong("chat_"+id,latest);
+                    if(fromThisChat>0) {
+                        JSONObject sender=chat.optJSONObject("chat");
+                        String name=sender==null?"72Virgin":sender.optString("name","72Virgin");
+                        if(name.trim().isEmpty())name="72Virgin";
+                        send(c,"messages",name,latestText,id.hashCode(),"/?chat="+id);
+                    }
                 }
                 ed.putBoolean("messages_initialized",true);
-                if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
+                if(fresh>0)p.edit().putString(DEBUG_STATUS,"Found "+fresh+" new message(s)").apply();
                 } catch(Exception chatError) {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
@@ -221,17 +234,16 @@ public final class PollingPush {
         }
     }
     private static void notify(Context c,String channel,String message,int id){
-        send(c,channel,"72Virgin",message,id);
+        send(c,channel,"72Virgin",message,id,"/notifications");
     }
-    private static void send(Context c,String channel,String title,String message,int id){
+    private static void send(Context c,String channel,String title,String message,int id,String path){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
         if(nm==null||!allowed(c))return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
         String ch="72virgin_working_v4_"+channel;
         if(Build.VERSION.SDK_INT>=26)
             nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
-        Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-        if(launch==null)return;
+        Intent launch=NotificationOpenActivity.intentFor(c,path);
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,
             PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,ch):new Notification.Builder(c);
