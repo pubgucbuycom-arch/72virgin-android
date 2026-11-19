@@ -140,6 +140,15 @@ public final class PollingPush {
             }
         }finally{h.disconnect();}
     }
+    // Optional rich-activity module references; the confirmed-working v29
+    // notification delivery does not depend on that module succeeding.
+    static JSONObject apiJson(String query,String cookie)throws Exception{return get(query,cookie);}
+    static boolean categoryEnabled(Context c,String category){return enabled(c,category);}
+    static void notifyActivity(Context c,String category,String title,String text,int id,String path){
+        // Only used if the optional activity parser is enabled in a future build.
+        // The proven count-based notification fallback remains authoritative.
+        notify(c,"activity",text,id);
+    }
     private static void pStatus(Context c,String v){pref(c).edit().putString(DEBUG_STATUS,v).apply();}
     private static String sha(String s)throws Exception{
         byte[] b=MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
