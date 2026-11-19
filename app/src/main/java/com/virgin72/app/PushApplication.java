@@ -13,7 +13,7 @@ public final class PushApplication extends Application implements Application.Ac
             PollingPush.foreground(this,true);
     }
     @Override public void onActivityPaused(Activity a){
-        if(a.getClass().getName().equals("com.virgin72.app.MainActivity"))
+        if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
     }
     @Override public void onActivityCreated(Activity a,Bundle b){}
