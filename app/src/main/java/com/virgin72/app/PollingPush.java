@@ -72,7 +72,7 @@ public final class PollingPush {
             if(h.getResponseCode()!=200)throw new IOException("HTTP "+h.getResponseCode());
             try(InputStream input=new BufferedInputStream(h.getInputStream())){
                 ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;
-                while((n=input.read(b))!=-1){out.write(b,0,n);if(out.size()>5*1024*1024)throw new IOException("Response too big");}
+                while((n=input.read(b))!=-1){out.write(b,0,n);if(out.size()>24*1024*1024)throw new IOException("Response too big");}
                 return new JSONObject(out.toString("UTF-8"));
             }
         }finally{h.disconnect();}
@@ -94,11 +94,12 @@ public final class PollingPush {
                       .putBoolean("messages",enabled(c,"messages")).putBoolean("comments",enabled(c,"comments"))
                       .putBoolean("follows",enabled(c,"follows")).putBoolean("likes",enabled(c,"likes")).commit();
                 }
+                SharedPreferences.Editor ed=p.edit();
+                if(enabled(c,"messages")){
                 JSONObject data=get("get_all_chats_for_cache=1",cookie);
                 if(!data.optBoolean("success",false))return;
                 JSONArray chats=data.optJSONArray("chats");if(chats==null)return;
                 boolean initialized=p.getBoolean("messages_initialized",false);
-                SharedPreferences.Editor ed=p.edit();
                 int fresh=0;
                 for(int i=0;i<chats.length();i++){
                     JSONObject chat=chats.optJSONObject(i);if(chat==null)continue;
@@ -116,7 +117,8 @@ public final class PollingPush {
                     if(latest>prev)ed.putLong("chat_"+id,latest);
                 }
                 ed.putBoolean("messages_initialized",true);
-                if(enabled(c,"messages")&&fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
+                if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
+                }
                 JSONObject activity=get("get_unread_notification_count=1",cookie);
                 if(activity.has("count")){
                     int count=activity.optInt("count",0);
