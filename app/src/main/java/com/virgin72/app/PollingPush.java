@@ -25,6 +25,7 @@ public final class PollingPush {
     private static final String[] KEYS={"messages","comments","follows","likes"};
     private static final Object LOCK=new Object();
     private static final ExecutorService EVENTS=Executors.newSingleThreadExecutor();
+    private static final java.util.concurrent.atomic.AtomicBoolean EVENT_RUNNING=new java.util.concurrent.atomic.AtomicBoolean(false);
     private PollingPush(){}
     private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
     private static boolean allowed(Context c){
@@ -184,13 +185,17 @@ public final class PollingPush {
                 // Keep the proven direct-message path independent of the
                 // slower, HTML-based activity details lookup.
                 final String cookieForEvents=cookie;
-                EVENTS.execute(()->{
-                    try {
-                        ActivityNotifications.check(c,cookieForEvents,p);
-                    }catch(Exception eventError){
-                        android.util.Log.w("72VirginPoll","Activity detail check failed",eventError);
-                    }
-                });
+                if(EVENT_RUNNING.compareAndSet(false,true)){
+                    EVENTS.execute(()->{
+                        try {
+                            ActivityNotifications.check(c,cookieForEvents,p);
+                        }catch(Exception eventError){
+                            android.util.Log.w("72VirginPoll","Activity detail check failed",eventError);
+                        }finally{
+                            EVENT_RUNNING.set(false);
+                        }
+                    });
+                }
                 ed.apply();
             }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
         }
