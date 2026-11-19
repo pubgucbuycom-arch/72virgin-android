@@ -37,3 +37,17 @@ jobs:
         with:
           name: 72Virgin-v29-for-signing
           path: 72Virgin_v29_aligned_unsigned.apk
+      - name: Create a disposable test-only signing certificate
+        run: |
+          keytool -genkeypair -alias test72v -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=72Virgin Test Build, O=Temporary Testing, C=IN" -keystore /tmp/v29-test.jks -storepass testonly72virgin -keypass testonly72virgin -noprompt
+      - name: Sign installable test APK and verify signatures
+        run: |
+          set -eu
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks /tmp/v29-test.jks --ks-key-alias test72v --ks-pass pass:testonly72virgin --key-pass pass:testonly72virgin --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out 72Virgin_v29_TEST_ONLY_signed.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin_v29_TEST_ONLY_signed.apk
+          test -s 72Virgin_v29_TEST_ONLY_signed.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v29-installable-TEST-ONLY
+          path: 72Virgin_v29_TEST_ONLY_signed.apk
+
