@@ -1,0 +1,100 @@
+package com.virgin72.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONObject;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
+final class ActivityNotifications {
+    private static final String ROOT="https://72virgin.com";
+    private static long lastFullFetch=0;
+    private ActivityNotifications(){}
+    private static final class Event {
+        String id, actor, message, type;
+        Event(String i,String a,String m,String t){id=i;actor=a;message=m;type=t;}
+    }
+    static void check(Context c,String cookie, SharedPreferences p) throws Exception {
+        JSONObject json=PollingPush.apiJson("get_unread_notification_count=1",cookie);
+        if(!json.has("count"))throw new IllegalStateException("Notification count missing");
+        int count=json.optInt("count",0);
+        int old=p.getInt("activity_count",count);
+        boolean first=!p.getBoolean("activity_initialized",false);
+        long now=android.os.SystemClock.elapsedRealtime();
+        boolean refreshing=lastFullFetch==0 || now-lastFullFetch>120000 || count!=old;
+        if(!refreshing)return;
+        // The server already stores event type and actor. Website HTML renders
+        // those into individual .notification-item entries. Read them directly
+        // rather than guessing a combined 'liked/commented/shared' alert.
+        HttpURLConnection conn=(HttpURLConnection)new URL(ROOT+"/").openConnection();
+        Document document;
+        try{
+            conn.setConnectTimeout(7000);conn.setReadTimeout(20000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Cookie",cookie);
+            conn.setRequestProperty("Accept","text/html");
+            conn.setUseCaches(false);
+            if(conn.getResponseCode()!=200)throw new IllegalStateException("HTML HTTP "+conn.getResponseCode());
+            try(InputStream stream=conn.getInputStream()){
+                document=Jsoup.parse(stream,"UTF-8",ROOT);
+            }
+        }finally{conn.disconnect();}
+        Elements elements=document.select("#notificationsList .notification-item");
+        if(elements.isEmpty() && count>0)
+            throw new IllegalStateException("Notification list missing; retained prior state");
+        Set<String> seen=new HashSet<>(p.getStringSet("activity_seen_ids",new HashSet<>()));
+        Set<String> next=new HashSet<>();
+        int reported=0;
+        for(Element row:elements){
+            String id=row.attr("data-id");
+            if(id.isEmpty())continue;
+            next.add(id);
+            if(first || seen.contains(id) || !row.hasClass("unread-notification"))continue;
+            Element name=row.selectFirst(".info .name");
+            if(name==null)continue;
+            String actor=name.ownText().trim();
+            Element detail=name.selectFirst("span");
+            if(detail==null)continue;
+            String msg=detail.text().trim();
+            String raw=msg.toLowerCase(Locale.ROOT);
+            String category;
+            if(raw.contains("comment") || raw.contains("repl"))category="comments";
+            else if(raw.contains("liked") || raw.contains("reaction"))category="likes";
+            else if(raw.contains("follow"))category="follows";
+            else continue;
+            if(!PollingPush.categoryEnabled(c,category))continue;
+            if(!actor.isEmpty() && msg.regionMatches(true,0,actor,0,actor.length()))
+                msg=msg.substring(actor.length()).trim();
+            if(msg.isEmpty())msg=category.equals("comments")?"commented on your post":
+                category.equals("likes")?"liked your post":"started following you";
+            PollingPush.notifyActivity(c,category,actor.isEmpty()?"72Virgin":actor,
+                msg,id.hashCode());
+            reported++;
+            if(reported>=10)break;
+        }
+        // Only overwrite seen IDs after successful parsing; include the most
+        // recent rows so older unread items don't get sent on subsequent polls.
+        seen.addAll(next);
+        if(seen.size()>250){
+            Set<String> bounded=new HashSet<>();
+            int n=0;
+            for(Element row:elements){
+                String id=row.attr("data-id");
+                if(!id.isEmpty() && ++n<=110)bounded.add(id);
+            }
+            seen=bounded;
+        }
+        p.edit().putStringSet("activity_seen_ids",seen)
+            .putInt("activity_count",count)
+            .putBoolean("activity_initialized",true).apply();
+        lastFullFetch=now;
+    }
+}
