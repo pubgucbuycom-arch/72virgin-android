@@ -59,6 +59,25 @@ public final class PhonePush {
         JSONObject body=new JSONObject().put("installation",installation(c)).put("token",token).put("categories",categories).put("expected_owner",account);
         api("android_push_device=1",body);
     }
+    // Register only the categories the user explicitly enabled. This endpoint must
+    // be installed on the website before Firebase can deliver account events.
+    public static void applyChoices(Context context, boolean[] choices){
+        Context c=context.getApplicationContext();
+        IO.execute(()->{
+            try {
+                String account=owner();
+                if(account.isEmpty())return;
+                SharedPreferences.Editor edit=prefs(c).edit();
+                for(int i=0;i<KEYS.length && i<choices.length;i++)
+                    edit.putBoolean(account+"/"+KEYS[i],choices[i]);
+                edit.apply();
+                installation(c);
+                register(c,account);
+            } catch(Exception e) {
+                android.util.Log.w("72VirginFCM","FCM device registration not available: "+e.getClass().getSimpleName());
+            }
+        });
+    }
     public static void sync(Context context){
         Context c=context.getApplicationContext();
         IO.execute(()->{try{if(!prefs(c).contains("installation"))return;String id=owner();if(!id.isEmpty())register(c,id);}catch(Exception ignored){}});
