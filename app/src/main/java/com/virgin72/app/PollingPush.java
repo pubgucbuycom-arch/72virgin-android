@@ -26,6 +26,22 @@ public final class PollingPush {
     private static final Object LOCK=new Object();
     private static final ExecutorService EVENTS=Executors.newSingleThreadExecutor();
     private static final java.util.concurrent.atomic.AtomicBoolean EVENT_RUNNING=new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static final String DEBUG_STATUS="last_check_status";
+    public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"Last notification check not recorded");}
+    public static void checkNow(Activity a){
+        Context app=a.getApplicationContext();
+        TASKS.execute(()->{
+            check(app);
+            a.runOnUiThread(()->{
+                if(a.isFinishing()||a.isDestroyed())return;
+                new AlertDialog.Builder(a)
+                    .setTitle("Notification check result")
+                    .setMessage(status(app))
+                    .setPositiveButton("OK",(d,w)->a.finish())
+                    .show();
+            });
+        });
+    }
     private PollingPush(){}
     private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
     private static boolean allowed(Context c){
@@ -42,6 +58,7 @@ public final class PollingPush {
                 SharedPreferences.Editor ed=pref(a).edit();
                 for(int i=0;i<KEYS.length;i++)ed.putBoolean(KEYS[i],choices[i]);
                 ed.apply();
+                p.edit().putString(DEBUG_STATUS,"AJAX messages checked; activity details checked separately").apply();
                 // This is best-effort until the website exposes the authenticated
                 // FCM registration endpoint. AJAX polling continues independently.
                 PhonePush.applyChoices(a,choices.clone());
