@@ -38,6 +38,9 @@ public final class PollingPush {
                 SharedPreferences.Editor ed=pref(a).edit();
                 for(int i=0;i<KEYS.length;i++)ed.putBoolean(KEYS[i],choices[i]);
                 ed.apply();
+                // This is best-effort until the website exposes the authenticated
+                // FCM registration endpoint. AJAX polling continues independently.
+                PhonePush.applyChoices(a,choices.clone());
                 schedule(a);
                 if(any(a)&&!allowed(a)&&Build.VERSION.SDK_INT>=33){
                     a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},PhonePush.PERMISSION_REQUEST);
