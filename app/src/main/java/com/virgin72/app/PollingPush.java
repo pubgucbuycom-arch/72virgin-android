@@ -24,6 +24,10 @@ public final class PollingPush {
     private static final String[] LABELS={"Messages","Comments and replies","Followers","Likes"};
     private static final String[] KEYS={"messages","comments","follows","likes"};
     private static final Object LOCK=new Object();
+    private static final String DEBUG_STATUS="last_check_status";
+    private static void diag(Context c,String v){pref(c).edit().putString(DEBUG_STATUS,v).apply();}
+    public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"No check attempted yet");}
+    public static void checkAsync(Context c){TASKS.execute(()->check(c.getApplicationContext()));}
     private PollingPush(){}
     private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
     private static boolean allowed(Context c){
@@ -133,10 +137,16 @@ public final class PollingPush {
     }
     public static void check(Context c){
         synchronized(LOCK){
-            if(!any(c)||!allowed(c))return;
+            if(!any(c)||!allowed(c)){
+                diag(c,"Disabled or phone notification permission missing");
+                return;
+            }
             try{
                 String cookie=CookieManager.getInstance().getCookie(HOME+"/api");
-                if(cookie==null||cookie.trim().isEmpty())return;
+                if(cookie==null||cookie.trim().isEmpty()){
+                    diag(c,"Website login cookie unavailable; sign in inside 72Virgin app");
+                    return;
+                }
                 String session=sha(cookie);
                 SharedPreferences p=pref(c);
                 if(!session.equals(p.getString("session",""))){
@@ -147,6 +157,7 @@ public final class PollingPush {
                     reset.commit();
                 }
                 SharedPreferences.Editor ed=p.edit();
+                boolean chatSuccess=false;
                 if(enabled(c,"messages")){
                 try {
                 JSONObject data=get("get_all_chats_for_cache=1",cookie);
@@ -170,6 +181,7 @@ public final class PollingPush {
                     if(latest>prev)ed.putLong("chat_"+id,latest);
                 }
                 ed.putBoolean("messages_initialized",true);
+                chatSuccess=true;
                 if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
                 } catch(Exception chatError) {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
@@ -177,6 +189,7 @@ public final class PollingPush {
                 }
                 try {
                 JSONObject activity=get("get_unread_notification_count=1",cookie);
+                if(!chatSuccess && enabled(c,"messages"))diag(c,"Chat API unavailable; activity API may still work");
                 if(activity.has("count")){
                     int count=activity.optInt("count",0);
                     int old=p.getInt("activity_count",count);
@@ -189,7 +202,11 @@ public final class PollingPush {
                     android.util.Log.w("72VirginPoll","Activity check failed",activityError);
                 }
                 ed.apply();
-            }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
+                if(chatSuccess || !enabled(c,"messages"))diag(c,"API checked successfully; waiting for new messages");
+            }catch(Exception e){
+                diag(c,"API check failed: "+e.getClass().getSimpleName());
+                android.util.Log.w("72VirginPoll","Polling failed",e);
+            }
         }
     }
     private static void notify(Context c,String channel,String message,int id){
