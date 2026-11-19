@@ -24,21 +24,16 @@ public final class PollingPush {
     private static final String[] LABELS={"Messages","Comments and replies","Followers","Likes"};
     private static final String[] KEYS={"messages","comments","follows","likes"};
     private static final Object LOCK=new Object();
-    private static final ExecutorService EVENTS=Executors.newSingleThreadExecutor();
-    private static final java.util.concurrent.atomic.AtomicBoolean EVENT_RUNNING=new java.util.concurrent.atomic.AtomicBoolean(false);
     private static final String DEBUG_STATUS="last_check_status";
-    public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"Last notification check not recorded");}
+    public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"No check yet");}
     public static void checkNow(Activity a){
-        Context app=a.getApplicationContext();
+        Context c=a.getApplicationContext();
         TASKS.execute(()->{
-            check(app);
+            check(c);
             a.runOnUiThread(()->{
                 if(a.isFinishing()||a.isDestroyed())return;
-                new AlertDialog.Builder(a)
-                    .setTitle("Notification check result")
-                    .setMessage(status(app))
-                    .setPositiveButton("OK",(d,w)->a.finish())
-                    .show();
+                new AlertDialog.Builder(a).setTitle("Notification check").setMessage(status(c))
+                    .setPositiveButton("OK",(d,w)->a.finish()).show();
             });
         });
     }
@@ -92,7 +87,7 @@ public final class PollingPush {
     // The one-off JobScheduler entry provides best-effort fallback if execution is deferred.
     public static synchronized void onScreenAwake(Context c){
         long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastWakeCheck<8000)return;
+        if(now-lastWakeCheck<20000)return;
         lastWakeCheck=now;
         if(!any(c)||!allowed(c))return;
         Context app=c.getApplicationContext();
@@ -129,7 +124,7 @@ public final class PollingPush {
         if(foreground!=null){foreground.cancel(false);foreground=null;}
         if(on&&any(c)){
             Context app=c.getApplicationContext();
-            foreground=TASKS.scheduleWithFixedDelay(()->check(app),1,20,TimeUnit.SECONDS);
+            foreground=TASKS.scheduleWithFixedDelay(()->check(app),3,60,TimeUnit.SECONDS);
         }
     }
     private static JSONObject get(String query,String cookie) throws Exception {
@@ -145,21 +140,17 @@ public final class PollingPush {
             }
         }finally{h.disconnect();}
     }
-    static JSONObject apiJson(String query,String cookie)throws Exception {return get(query,cookie);}
-    static boolean categoryEnabled(Context c,String category){return enabled(c,category);}
-    static void notifyActivity(Context c,String category,String title,String text,int id,String path){
-        if(allowed(c) && enabled(c,category))send(c,category,title,text,id,path);
-    }
+    private static void pStatus(Context c,String v){pref(c).edit().putString(DEBUG_STATUS,v).apply();}
     private static String sha(String s)throws Exception{
         byte[] b=MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
         StringBuilder sb=new StringBuilder();for(byte x:b)sb.append(String.format(Locale.ROOT,"%02x",x&255));return sb.toString();
     }
     public static void check(Context c){
         synchronized(LOCK){
-            if(!any(c)||!allowed(c))return;
+            if(!any(c)||!allowed(c)){pref(c).edit().putString(DEBUG_STATUS,"Phone notifications disabled or permission missing").apply();return;}
             try{
                 String cookie=CookieManager.getInstance().getCookie(HOME+"/api");
-                if(cookie==null||cookie.trim().isEmpty())return;
+                if(cookie==null||cookie.trim().isEmpty()){pStatus(c,"Website login cookie unavailable");return;}
                 String session=sha(cookie);
                 SharedPreferences p=pref(c);
                 if(!session.equals(p.getString("session",""))){
@@ -177,110 +168,63 @@ public final class PollingPush {
                 JSONArray chats=data.optJSONArray("chats");if(chats==null)throw new IOException("Missing chats");
                 boolean initialized=p.getBoolean("messages_initialized",false);
                 int fresh=0;
-                String newTitle="72Virgin",newText="New message",newPath="/notifications";
                 for(int i=0;i<chats.length();i++){
                     JSONObject chat=chats.optJSONObject(i);if(chat==null)continue;
                     String id=chat.optString("id","");
                     if(!id.matches("[a-zA-Z0-9_-]{1,80}"))continue;
                     JSONArray messages=chat.optJSONArray("messages");if(messages==null)continue;
                     long prev=p.getLong("chat_"+id,0),latest=prev;
-                    int fromThisChat=0;
-                    String latestText="New message";
                     for(int j=0;j<messages.length();j++){
                         JSONObject m=messages.optJSONObject(j);if(m==null)continue;
                         long mid=m.optLong("id",0);
                         if(mid>latest)latest=mid;
                         if(initialized&&enabled(c,"messages")&&mid>prev&&mid>0&&"received".equals(m.optString("type"))&&
-                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)){
-                            fresh++;
-                            fromThisChat++;
-                            String excerpt=m.optString("message","").trim();
-                            if(!excerpt.isEmpty())latestText=excerpt.length()>120?excerpt.substring(0,120)+"…":excerpt;
-                        }
+                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)) fresh++;
                     }
                     if(latest>prev)ed.putLong("chat_"+id,latest);
-                    if(fromThisChat>0) {
-                        JSONObject sender=chat.optJSONObject("chat");
-                        String name=sender==null?"72Virgin":sender.optString("name","72Virgin");
-                        if(name.trim().isEmpty())name="72Virgin";
-                        newTitle=name;
-                        newText=latestText;
-                        newPath="/?chat="+id;
-                    }
                 }
                 ed.putBoolean("messages_initialized",true);
-                if(fresh>0){
-                    // Exactly one notification per polling cycle, like the
-                    // working v29 implementation. Sender and chat are enriched.
-                    send(c,"messages",newTitle,newText,1,newPath);
-                    p.edit().putString(DEBUG_STATUS,"Found "+fresh+" new message(s)").apply();
-                }
+                if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
                 } catch(Exception chatError) {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
                 }
-                // Preserve the exact v29 activity-count fallback: this is the
-                // reliable native shade alert even when rich HTML parsing fails.
                 try {
-                    JSONObject activity=get("get_unread_notification_count=1",cookie);
-                    if(activity.has("count")){
-                        int count=activity.optInt("count",0);
-                        int old=p.getInt("activity_count",count);
-                        if(p.getBoolean("activity_initialized",false) && count>old &&
-                            (enabled(c,"likes")||enabled(c,"follows")||enabled(c,"comments"))){
-                            // Detailed event checker upgrades the same notification
-                            // with the sender/type when server HTML is readable.
-                            notify(c,"activity","You have new activity on 72Virgin.",2);
-                        }
-                        ed.putInt("activity_count",count).putBoolean("activity_initialized",true);
-                    }
-                } catch(Exception activityError){
-                    android.util.Log.w("72VirginPoll","Activity count check failed",activityError);
+                JSONObject activity=get("get_unread_notification_count=1",cookie);
+                if(activity.has("count")){
+                    int count=activity.optInt("count",0);
+                    int old=p.getInt("activity_count",count);
+                    if(p.getBoolean("activity_initialized",false)&&count>old&&
+                         (enabled(c,"likes")||enabled(c,"follows")||enabled(c,"comments")))
+                        notify(c,"activity","You have new comments, follows or likes.",2);
+                    ed.putInt("activity_count",count).putBoolean("activity_initialized",true);
                 }
-                // Keep the proven direct-message path independent of the
-                // slower, HTML-based activity details lookup.
-                final String cookieForEvents=cookie;
-                if(EVENT_RUNNING.compareAndSet(false,true)){
-                    EVENTS.execute(()->{
-                        try {
-                            ActivityNotifications.check(c,cookieForEvents,p);
-                        }catch(Exception eventError){
-                            android.util.Log.w("72VirginPoll","Activity detail check failed",eventError);
-                        }finally{
-                            EVENT_RUNNING.set(false);
-                        }
-                    });
+                } catch(Exception activityError){
+                    android.util.Log.w("72VirginPoll","Activity check failed",activityError);
                 }
                 ed.apply();
-                p.edit().putString(DEBUG_STATUS,"AJAX messages checked; activity details checked separately").apply();
+                pStatus(c,"Poll completed successfully");
             }catch(Exception e){
-                pref(c).edit().putString(DEBUG_STATUS,"Notification check failed: "+e.getClass().getSimpleName()).apply();
+                pStatus(c,"Poll failure: "+e.getClass().getSimpleName());
                 android.util.Log.w("72VirginPoll","Polling failed",e);
             }
         }
     }
     private static void notify(Context c,String channel,String message,int id){
-        send(c,channel,"72Virgin",message,id,"/notifications");
-    }
-    private static void send(Context c,String channel,String title,String message,int id,String path){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if(nm==null||!allowed(c))return;
+        if(nm==null)return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
-        String ch="72virgin_ajax_v2_"+("test".equals(channel)?"test":("messages".equals(channel)?"messages":"activity"));
+        String ch="72virgin_ajax_v2_"+channel;
         if(Build.VERSION.SDK_INT>=26)
             nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
-        Intent launch=NotificationOpenActivity.intentFor(c,path);
+        Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if(launch==null)return;
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,
             PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,ch):new Notification.Builder(c);
-        int icon=c.getResources().getIdentifier("ic_notification_dove","drawable",c.getPackageName());
-        if(icon==0)icon=android.R.drawable.ic_dialog_info;
-        Notification n=b.setSmallIcon(icon)
-            .setPriority(Notification.PRIORITY_DEFAULT)
-            .setContentTitle(title).setContentText(message)
-            .setStyle(new Notification.BigTextStyle().bigText(message))
-            .setContentIntent(tap).setAutoCancel(true)
-            .setVisibility(Notification.VISIBILITY_PRIVATE).build();
-        nm.notify("72virgin_ajax",id,n);
+        Notification notification=b.setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("72Virgin").setContentText(message)
+            .setContentIntent(tap).setAutoCancel(true).build();
+        nm.notify("72virgin_ajax",id,notification);
     }
 }
