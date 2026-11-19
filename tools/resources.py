@@ -21,6 +21,26 @@ for node in app.iter():
  for k in ['name','parentActivityName']:
   v=node.get(attr(k),'')
   if v.startswith('.'):node.set(attr(k),package+v)
+# Preserve exactly one original Android launcher component. Previous builds
+# unintentionally added a second launcher for the notification settings screen.
+launchers=[]
+for component in list(app):
+ if component.tag not in ('activity','activity-alias'):continue
+ for filter_node in list(component.findall('intent-filter')):
+  actions={v.get(attr('name')) for v in filter_node.findall('action')}
+  cats={v.get(attr('name')) for v in filter_node.findall('category')}
+  if 'android.intent.action.MAIN' in actions and 'android.intent.category.LAUNCHER' in cats:
+   launchers.append((component,filter_node))
+assert launchers, 'Bundled base APK must have one original launcher'
+for component,filter_node in launchers[1:]:
+ component.remove(filter_node)
+assert sum(
+  1 for component in list(app) if component.tag in ('activity','activity-alias')
+  for filter_node in component.findall('intent-filter')
+  if any(v.get(attr('name'))=='android.intent.action.MAIN' for v in filter_node.findall('action'))
+  and any(v.get(attr('name'))=='android.intent.category.LAUNCHER' for v in filter_node.findall('category'))
+)==1
+print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECEIVE_BOOT_COMPLETED'})
 settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettingsActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Material.Light.Dialog.Alert',attr('label'):'Phone notifications'})
