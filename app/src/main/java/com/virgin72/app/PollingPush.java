@@ -103,7 +103,8 @@ public final class PollingPush {
         if(!any(c))return;
         JobInfo.Builder b=new JobInfo.Builder(JOB_ID,new ComponentName(c,PollingJob.class))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(15*60*1000L);
+            .setPeriodic(15*60*1000L)
+            .setPersisted(true);
         js.schedule(b.build());
     }
     public static synchronized void foreground(Context c,boolean on){
@@ -147,9 +148,10 @@ public final class PollingPush {
                 }
                 SharedPreferences.Editor ed=p.edit();
                 if(enabled(c,"messages")){
+                try {
                 JSONObject data=get("get_all_chats_for_cache=1",cookie);
-                if(!data.optBoolean("success",false))return;
-                JSONArray chats=data.optJSONArray("chats");if(chats==null)return;
+                if(!data.optBoolean("success",false))throw new IOException("No chat data");
+                JSONArray chats=data.optJSONArray("chats");if(chats==null)throw new IOException("Missing chats");
                 boolean initialized=p.getBoolean("messages_initialized",false);
                 int fresh=0;
                 for(int i=0;i<chats.length();i++){
@@ -169,7 +171,11 @@ public final class PollingPush {
                 }
                 ed.putBoolean("messages_initialized",true);
                 if(fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
+                } catch(Exception chatError) {
+                    android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
+                }
+                try {
                 JSONObject activity=get("get_unread_notification_count=1",cookie);
                 if(activity.has("count")){
                     int count=activity.optInt("count",0);
@@ -178,6 +184,9 @@ public final class PollingPush {
                          (enabled(c,"likes")||enabled(c,"follows")||enabled(c,"comments")))
                         notify(c,"activity","You have new comments, follows or likes.",2);
                     ed.putInt("activity_count",count).putBoolean("activity_initialized",true);
+                }
+                } catch(Exception activityError){
+                    android.util.Log.w("72VirginPoll","Activity check failed",activityError);
                 }
                 ed.apply();
             }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
