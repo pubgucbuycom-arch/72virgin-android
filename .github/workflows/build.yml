@@ -1,4 +1,5 @@
 name: Build 72Virgin notification update
+# Rebuild requested after verifying bundled APK and Firebase source files.
 on: [push, workflow_dispatch]
 permissions:
   contents: read
