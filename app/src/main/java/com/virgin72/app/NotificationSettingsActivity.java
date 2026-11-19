@@ -10,6 +10,6 @@ public final class NotificationSettingsActivity extends Activity {
     @Override public void onCreate(Bundle state){super.onCreate(state);PollingPush.settings(this);}
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
         super.onRequestPermissionsResult(request,permissions,results);
-        if(request==PhonePush.PERMISSION_REQUEST){PollingPush.schedule(this);finish();}
+        if(request==PhonePush.PERMISSION_REQUEST){PollingPush.permissionResult(this);finish();}
     }
 }
