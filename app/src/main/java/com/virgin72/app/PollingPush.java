@@ -1,0 +1,145 @@
+package com.virgin72.app;
+
+import android.Manifest;
+import android.app.*;
+import android.app.job.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.webkit.CookieManager;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.concurrent.*;
+
+public final class PollingPush {
+    private static final String HOME="https://72virgin.com";
+    private static final int JOB_ID=7219001;
+    private static final ScheduledExecutorService TASKS=Executors.newSingleThreadScheduledExecutor();
+    private static ScheduledFuture<?> foreground;
+    private static final String[] LABELS={"Messages","Comments and replies","Followers","Likes"};
+    private static final String[] KEYS={"messages","comments","follows","likes"};
+    private static final Object LOCK=new Object();
+    private PollingPush(){}
+    private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
+    private static boolean allowed(Context c){
+        return Build.VERSION.SDK_INT<33 || c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;
+    }
+    private static boolean enabled(Context c,String k){return pref(c).getBoolean(k,false);}
+    private static boolean any(Context c){for(String k:KEYS)if(enabled(c,k))return true;return false;}
+    public static void settings(Activity a){
+        boolean[] choices=new boolean[KEYS.length];
+        for(int i=0;i<KEYS.length;i++)choices[i]=enabled(a,KEYS[i]);
+        new AlertDialog.Builder(a).setTitle("Phone notifications (website polling)")
+            .setMultiChoiceItems(LABELS,choices,(d,i,on)->choices[i]=on)
+            .setPositiveButton("Save",(d,w)->{
+                SharedPreferences.Editor ed=pref(a).edit();
+                for(int i=0;i<KEYS.length;i++)ed.putBoolean(KEYS[i],choices[i]);
+                ed.apply();
+                schedule(a);
+                if(any(a)&&!allowed(a)&&Build.VERSION.SDK_INT>=33){
+                    a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},PhonePush.PERMISSION_REQUEST);
+                }else a.finish();
+            })
+            .setNegativeButton("Cancel",(d,w)->a.finish())
+            .setOnCancelListener(d->a.finish()).show();
+    }
+    public static void schedule(Context c){
+        if(Build.VERSION.SDK_INT<21)return;
+        JobScheduler js=(JobScheduler)c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if(js==null)return;
+        js.cancel(JOB_ID);
+        if(!any(c))return;
+        JobInfo.Builder b=new JobInfo.Builder(JOB_ID,new ComponentName(c,PollingJob.class))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPeriodic(15*60*1000L);
+        js.schedule(b.build());
+    }
+    public static synchronized void foreground(Context c,boolean on){
+        if(foreground!=null){foreground.cancel(false);foreground=null;}
+        if(on&&any(c)){
+            Context app=c.getApplicationContext();
+            foreground=TASKS.scheduleWithFixedDelay(()->check(app),3,60,TimeUnit.SECONDS);
+        }
+    }
+    private static JSONObject get(String query,String cookie) throws Exception {
+        HttpURLConnection h=(HttpURLConnection)new URL(HOME+"/api?"+query).openConnection();
+        try {
+            h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
+            h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept","application/json");
+            if(h.getResponseCode()!=200)throw new IOException("HTTP "+h.getResponseCode());
+            try(InputStream input=new BufferedInputStream(h.getInputStream())){
+                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[8192];int n;
+                while((n=input.read(b))!=-1){out.write(b,0,n);if(out.size()>5*1024*1024)throw new IOException("Response too big");}
+                return new JSONObject(out.toString("UTF-8"));
+            }
+        }finally{h.disconnect();}
+    }
+    private static String sha(String s)throws Exception{
+        byte[] b=MessageDigest.getInstance("SHA-256").digest(s.getBytes("UTF-8"));
+        StringBuilder sb=new StringBuilder();for(byte x:b)sb.append(String.format(Locale.ROOT,"%02x",x&255));return sb.toString();
+    }
+    public static void check(Context c){
+        synchronized(LOCK){
+            if(!any(c)||!allowed(c))return;
+            try{
+                String cookie=CookieManager.getInstance().getCookie(HOME+"/api");
+                if(cookie==null||cookie.trim().isEmpty())return;
+                String session=sha(cookie);
+                SharedPreferences p=pref(c);
+                if(!session.equals(p.getString("session",""))){
+                    p.edit().clear().putString("session",session)
+                      .putBoolean("messages",enabled(c,"messages")).putBoolean("comments",enabled(c,"comments"))
+                      .putBoolean("follows",enabled(c,"follows")).putBoolean("likes",enabled(c,"likes")).commit();
+                }
+                JSONObject data=get("get_all_chats_for_cache=1",cookie);
+                if(!data.optBoolean("success",false))return;
+                JSONArray chats=data.optJSONArray("chats");if(chats==null)return;
+                boolean initialized=p.getBoolean("messages_initialized",false);
+                SharedPreferences.Editor ed=p.edit();
+                int fresh=0;
+                for(int i=0;i<chats.length();i++){
+                    JSONObject chat=chats.optJSONObject(i);if(chat==null)continue;
+                    String id=chat.optString("id","");
+                    if(!id.matches("[a-zA-Z0-9_-]{1,80}"))continue;
+                    JSONArray messages=chat.optJSONArray("messages");if(messages==null)continue;
+                    long prev=p.getLong("chat_"+id,0),latest=prev;
+                    for(int j=0;j<messages.length();j++){
+                        JSONObject m=messages.optJSONObject(j);if(m==null)continue;
+                        long mid=m.optLong("id",0);
+                        if(mid>latest)latest=mid;
+                        if(initialized&&enabled(c,"messages")&&mid>prev&&mid>0&&"received".equals(m.optString("type"))&&
+                            !m.optBoolean("deleted_for_me",false)&&!m.optBoolean("deleted_for_all",false)) fresh++;
+                    }
+                    if(latest>prev)ed.putLong("chat_"+id,latest);
+                }
+                ed.putBoolean("messages_initialized",true);
+                if(enabled(c,"messages")&&fresh>0)notify(c,"messages","You have "+fresh+" new message"+(fresh==1?".":"s."),1);
+                JSONObject activity=get("get_unread_notification_count=1",cookie);
+                if(activity.has("count")){
+                    int count=activity.optInt("count",0);
+                    int old=p.getInt("activity_count",count);
+                    if(p.getBoolean("activity_initialized",false)&&count>old&&
+                         (enabled(c,"likes")||enabled(c,"follows")||enabled(c,"comments")))
+                        notify(c,"activity","You have new comments, follows or likes.",2);
+                    ed.putInt("activity_count",count).putBoolean("activity_initialized",true);
+                }
+                ed.apply();
+            }catch(Exception e){android.util.Log.w("72VirginPoll","Polling failed: "+e.getClass().getSimpleName());}
+        }
+    }
+    private static void notify(Context c,String channel,String message,int id){
+        NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(nm==null)return;
+        if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
+        String ch="72virgin_ajax_"+channel;
+        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_DEFAULT));
+        Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());if(launch==null)return;
+        PendingIntent tap=PendingIntent.getActivity(c,id,launch,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,ch):new Notification.Builder(c);
+        Notification notification=b.setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("72Virgin").setContentText(message).setContentIntent(tap).setAutoCancel(true).build();
+        nm.notify("72virgin_ajax",id,notification);
+    }
+}
