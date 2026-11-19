@@ -23,8 +23,8 @@ for node in app.iter():
   if v.startswith('.'):node.set(attr(k),package+v)
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettingsActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Material.Light.Dialog.Alert',attr('label'):'Phone notifications'})
-for key in ['firebase_messaging_auto_init_enabled','firebase_analytics_collection_enabled']:
- ET.SubElement(app,'meta-data',{attr('name'):key,attr('value'):'false'})
+ET.SubElement(app,'meta-data',{attr('name'):'firebase_messaging_auto_init_enabled',attr('value'):'true'})
+ET.SubElement(app,'meta-data',{attr('name'):'firebase_analytics_collection_enabled',attr('value'):'false'})
 service=ET.SubElement(app,'service',{attr('name'):package+'.PhoneMessagingService',attr('exported'):'false'})
 ET.SubElement(ET.SubElement(service,'intent-filter'),'action',{attr('name'):'com.google.firebase.MESSAGING_EVENT'})
 tree.write(src/'AndroidManifest.xml',encoding='utf-8',xml_declaration=True)
