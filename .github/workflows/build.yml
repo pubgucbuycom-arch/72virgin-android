@@ -27,6 +27,8 @@ jobs:
           curl --fail --location --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o /tmp/apktool.jar
           java -jar /tmp/apktool.jar d --no-src -o /tmp/base-decoded base/Virgin_native_voice_v28.apk
           python3 tools/resources.py /tmp/base-decoded
+          python3 -m pip install --user pillow==11.3.0
+          python3 tools/notification_icons.py
           gradle :app:assembleRelease --stacktrace
           python3 tools/assemble.py
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f 4 72Virgin_v29_unsigned.apk 72Virgin_v29_aligned_unsigned.apk
