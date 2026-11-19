@@ -239,10 +239,12 @@ public final class PollingPush {
     private static void send(Context c,String channel,String title,String message,int id,String path){
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
         if(nm==null||!allowed(c))return;
+        // Only system shade alerts while the website is not on screen.
+        if(PushApplication.isAppVisible())return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
-        String ch="72virgin_panel_only_v5_"+channel;
+        String ch="72virgin_ajax_v2_"+("test".equals(channel)?"test":("messages".equals(channel)?"messages":"activity"));
         if(Build.VERSION.SDK_INT>=26)
-            nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_DEFAULT));
+            nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
         Intent launch=NotificationOpenActivity.intentFor(c,path);
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,
             PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
@@ -255,6 +257,6 @@ public final class PollingPush {
             .setStyle(new Notification.BigTextStyle().bigText(message))
             .setContentIntent(tap).setAutoCancel(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).build();
-        nm.notify("72virgin_"+channel,id,n);
+        nm.notify("72virgin_ajax",id,n);
     }
 }
