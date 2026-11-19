@@ -43,8 +43,27 @@ public final class PollingPush {
                     a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},PhonePush.PERMISSION_REQUEST);
                 }else a.finish();
             })
+            .setNeutralButton("Test",(d,w)->{
+                if(!allowed(a)&&Build.VERSION.SDK_INT>=33) {
+                    pref(a).edit().putBoolean("pending_test",true).apply();
+                    a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},PhonePush.PERMISSION_REQUEST);
+                } else {
+                    test(a);
+                    a.finish();
+                }
+            })
             .setNegativeButton("Cancel",(d,w)->a.finish())
             .setOnCancelListener(d->a.finish()).show();
+    }
+    public static void test(Context c){
+        if(allowed(c))notify(c,"test","Phone notifications are working.",7219);
+    }
+    public static void permissionResult(Context c){
+        if(pref(c).getBoolean("pending_test",false)){
+            pref(c).edit().remove("pending_test").apply();
+            test(c);
+        }
+        schedule(c);
     }
     public static void schedule(Context c){
         if(Build.VERSION.SDK_INT<21)return;
@@ -90,9 +109,11 @@ public final class PollingPush {
                 String session=sha(cookie);
                 SharedPreferences p=pref(c);
                 if(!session.equals(p.getString("session",""))){
-                    p.edit().clear().putString("session",session)
-                      .putBoolean("messages",enabled(c,"messages")).putBoolean("comments",enabled(c,"comments"))
-                      .putBoolean("follows",enabled(c,"follows")).putBoolean("likes",enabled(c,"likes")).commit();
+                    boolean[] saved=new boolean[KEYS.length];
+                    for(int i=0;i<KEYS.length;i++)saved[i]=p.getBoolean(KEYS[i],false);
+                    SharedPreferences.Editor reset=p.edit().clear().putString("session",session);
+                    for(int i=0;i<KEYS.length;i++)reset.putBoolean(KEYS[i],saved[i]);
+                    reset.commit();
                 }
                 SharedPreferences.Editor ed=p.edit();
                 if(enabled(c,"messages")){
@@ -136,7 +157,7 @@ public final class PollingPush {
         NotificationManager nm=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);if(nm==null)return;
         if(Build.VERSION.SDK_INT>=24&&!nm.areNotificationsEnabled())return;
         String ch="72virgin_ajax_"+channel;
-        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_DEFAULT));
+        if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new NotificationChannel(ch,"72Virgin "+channel,NotificationManager.IMPORTANCE_HIGH));
         Intent launch=c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());if(launch==null)return;
         PendingIntent tap=PendingIntent.getActivity(c,id,launch,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=23?PendingIntent.FLAG_IMMUTABLE:0));
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(c,ch):new Notification.Builder(c);
