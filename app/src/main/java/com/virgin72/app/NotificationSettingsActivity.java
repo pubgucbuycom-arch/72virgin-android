@@ -17,11 +17,18 @@ public final class NotificationSettingsActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        new AlertDialog.Builder(this).setTitle("72Virgin Android notifications")
-          .setMessage("Phone alert test checks the Android notification bar. Firebase token checks whether this APK is registered with Firebase. Website message notifications require a sender.")
-          .setPositiveButton("Phone alert test",(d,w)->{PollingPush.test(this);finish();})
-          .setNeutralButton("Firebase token",(d,w)->firebaseToken())
-          .setNegativeButton("Notification preferences",(d,w)->PollingPush.settings(this))
+        String[] items={"Check website messages now","Test Android notification bar","Notification preferences","Check Firebase connection"};
+        new AlertDialog.Builder(this)
+          .setTitle("72Virgin Android notifications")
+          .setItems(items,(d,which)->{
+              switch(which){
+                  case 0: PollingPush.checkNow(this);break;
+                  case 1: PollingPush.test(this);finish();break;
+                  case 2: PollingPush.settings(this);break;
+                  default: firebaseToken();break;
+              }
+          })
+          .setNegativeButton("Close",(d,w)->finish())
           .setOnCancelListener(d->finish()).show();
     }
     private void firebaseToken(){
