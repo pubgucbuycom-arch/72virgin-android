@@ -28,6 +28,20 @@ public final class PollingPush {
     private static void diag(Context c,String v){pref(c).edit().putString(DEBUG_STATUS,v).apply();}
     public static String status(Context c){return pref(c).getString(DEBUG_STATUS,"No check attempted yet");}
     public static void checkAsync(Context c){TASKS.execute(()->check(c.getApplicationContext()));}
+    public static void checkNow(Activity a){
+        Context context=a.getApplicationContext();
+        TASKS.execute(()->{
+            check(context);
+            a.runOnUiThread(()->{
+                if(a.isFinishing() || a.isDestroyed())return;
+                new AlertDialog.Builder(a)
+                    .setTitle("Notification check result")
+                    .setMessage(status(context))
+                    .setPositiveButton("OK",(d,w)->a.finish())
+                    .show();
+            });
+        });
+    }
     private PollingPush(){}
     private static SharedPreferences pref(Context c){return c.getSharedPreferences("polling-push-v1",Context.MODE_PRIVATE);}
     private static boolean allowed(Context c){
@@ -121,7 +135,7 @@ public final class PollingPush {
     private static JSONObject get(String query,String cookie) throws Exception {
         HttpURLConnection h=(HttpURLConnection)new URL(HOME+"/api?"+query).openConnection();
         try {
-            h.setConnectTimeout(8000);h.setReadTimeout(15000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
+            h.setConnectTimeout(8000);h.setReadTimeout(75000);h.setInstanceFollowRedirects(false);h.setUseCaches(false);
             h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept","application/json");
             if(h.getResponseCode()!=200)throw new IOException("HTTP "+h.getResponseCode());
             try(InputStream input=new BufferedInputStream(h.getInputStream())){
