@@ -177,6 +177,7 @@ public final class PollingPush {
                 JSONArray chats=data.optJSONArray("chats");if(chats==null)throw new IOException("Missing chats");
                 boolean initialized=p.getBoolean("messages_initialized",false);
                 int fresh=0;
+                String newTitle="72Virgin",newText="New message",newPath="/notifications";
                 for(int i=0;i<chats.length();i++){
                     JSONObject chat=chats.optJSONObject(i);if(chat==null)continue;
                     String id=chat.optString("id","");
@@ -202,11 +203,18 @@ public final class PollingPush {
                         JSONObject sender=chat.optJSONObject("chat");
                         String name=sender==null?"72Virgin":sender.optString("name","72Virgin");
                         if(name.trim().isEmpty())name="72Virgin";
-                        send(c,"messages",name,latestText,id.hashCode(),"/?chat="+id);
+                        newTitle=name;
+                        newText=latestText;
+                        newPath="/?chat="+id;
                     }
                 }
                 ed.putBoolean("messages_initialized",true);
-                if(fresh>0)p.edit().putString(DEBUG_STATUS,"Found "+fresh+" new message(s)").apply();
+                if(fresh>0){
+                    // Exactly one notification per polling cycle, like the
+                    // working v29 implementation. Sender and chat are enriched.
+                    send(c,"messages",newTitle,newText,1,newPath);
+                    p.edit().putString(DEBUG_STATUS,"Found "+fresh+" new message(s)").apply();
+                }
                 } catch(Exception chatError) {
                     android.util.Log.w("72VirginPoll","Chat check failed",chatError);
                 }
