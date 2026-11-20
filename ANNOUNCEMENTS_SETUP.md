@@ -19,8 +19,14 @@ website and its index.php are **not modified**.
    run `firebase login`, then `firebase use --add` to select exactly the
    existing Firebase project. You may need to enable a billing plan for Cloud
    Functions deployment.
-6. From repo root, run `npm --prefix functions install` and then
-   `firebase deploy --only firestore:rules,functions:publishAnnouncement`.
+6. Before deploying Firestore rules, **back up and inspect your current project
+   rules**. Merge the `/appAnnouncements/{announcementId}` rule in
+   `firestore.rules` with any existing Firebase database rules. The sample
+   file has a catch-all deny rule, which is safe for a new empty database but
+   would block unrelated existing Firestore collections if deployed blindly.
+   From repo root, run `npm --prefix functions install` and
+   `firebase deploy --only functions:publishAnnouncement`; after the rules
+   have been merged, separately run `firebase deploy --only firestore:rules`.
    This creates the separate Firebase backend (does not touch website PHP).
 7. Run `npm --prefix functions install` first, then from repo root:
    `GOOGLE_APPLICATION_CREDENTIALS=/secure/path/admin-service-account.json node scripts/grant-admin.js <admin-email>`.
