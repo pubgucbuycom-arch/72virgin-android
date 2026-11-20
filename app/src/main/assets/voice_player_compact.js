@@ -34,7 +34,7 @@
 }
 .message.voice-message .voice-bubble-inner{
   display:grid!important;
-  grid-template-columns:37px 26px minmax(0,1fr) auto!important;
+  grid-template-columns:37px 30px minmax(110px,1fr) auto!important;
   grid-template-rows:26px 16px!important;
   align-items:center!important;
   width:100%!important;
@@ -55,10 +55,12 @@
 }
 .message.voice-message .play-pause-btn{
   grid-column:2!important;
-  grid-row:1!important;
-  width:25px!important;
-  height:25px!important;
-  min-width:25px!important;
+  grid-row:1 / span 2!important;
+  align-self:center!important;
+  justify-self:center!important;
+  width:28px!important;
+  height:28px!important;
+  min-width:28px!important;
   padding:0!important;
   margin:0!important;
   border-radius:50%!important;
@@ -72,6 +74,11 @@
 .message.voice-message .voice-waveform{
   grid-column:3!important;
   grid-row:1!important;
+  display:flex!important;
+  align-items:center!important;
+  flex-direction:row!important;
+  visibility:visible!important;
+  opacity:1!important;
   height:23px!important;
   max-height:23px!important;
   min-height:23px!important;
@@ -83,11 +90,16 @@
   overflow:hidden!important;
 }
 .message.voice-message .voice-waveform .wave-bar{
+  display:block!important;
+  visibility:visible!important;
+  opacity:1!important;
+  flex:0 0 2px!important;
   width:2px!important;
   min-width:2px!important;
+  min-height:3px!important;
   max-height:21px!important;
   border-radius:2px!important;
-  background:var(--text-secondary,#929aa1)!important;
+  background:#85979d!important;
 }
 .message.voice-message .voice-waveform .wave-bar.played{
   background:var(--focus-border,#20b2aa)!important;
@@ -146,6 +158,42 @@
     }
     return '';
   }
+  function ensureWaveform(inner){
+    const wave=inner.querySelector('.voice-waveform');
+    if(!wave)return;
+    // Older voice notes may have no bar markup. Rebuild just the visual bars;
+    // keep the original waveform div, onclick seek handler and progress overlay.
+    let bars=wave.querySelectorAll('.wave-bar');
+    if(bars.length===0){
+      const seed=String(wave.getAttribute('data-voice-msg-id')||'voice');
+      let n=0;
+      for(let k=0;k<seed.length;k++)n=(n*31+seed.charCodeAt(k))>>>0;
+      const frag=document.createDocumentFragment();
+      for(let k=0;k<36;k++){
+        n=(1664525*n+1013904223)>>>0;
+        const bar=document.createElement('span');
+        bar.className='wave-bar';
+        bar.setAttribute('data-v29-h',String(4+Math.floor((n/4294967296)*16)));
+        frag.appendChild(bar);
+      }
+      const overlay=wave.querySelector('.wave-progress-overlay');
+      wave.insertBefore(frag,overlay||null);
+      bars=wave.querySelectorAll('.wave-bar');
+    }
+    // Percentage-height bars collapsed to zero in the old grid. Pixel heights
+    // ensure a visible waveform and preserve site's played-bar class updates.
+    bars.forEach(function(bar,i){
+      const percent=parseFloat(bar.style.height)||45;
+      const height=bar.getAttribute('data-v29-h')||
+        String(Math.max(4,Math.min(21,Math.round(21*percent/100))));
+      bar.setAttribute('data-v29-h',height);
+      bar.style.setProperty('height',height+'px','important');
+      bar.style.setProperty('display','block','important');
+    });
+    wave.style.setProperty('display','flex','important');
+    wave.style.setProperty('visibility','visible','important');
+    wave.style.setProperty('opacity','1','important');
+  }
   function update(){
     document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
@@ -159,6 +207,7 @@
         avatar.onerror=function(){this.style.opacity='0.45';};
         inner.insertBefore(avatar,inner.firstChild);
       }
+      ensureWaveform(inner);
       const src=photoFor(msg);
       if(src && avatar.getAttribute('src')!==src)avatar.src=src;
     });
