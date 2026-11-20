@@ -84,7 +84,7 @@
   min-height:23px!important;
   min-width:0!important;
   width:100%!important;
-  gap:2px!important;
+  gap:1px!important;
   padding:0!important;
   align-self:center!important;
   overflow:hidden!important;
@@ -93,9 +93,10 @@
   display:block!important;
   visibility:visible!important;
   opacity:1!important;
-  flex:0 0 2px!important;
-  width:2px!important;
-  min-width:2px!important;
+  flex:1 1 0!important;
+  width:1px!important;
+  min-width:1px!important;
+  max-width:3px!important;
   min-height:3px!important;
   max-height:21px!important;
   border-radius:2px!important;
@@ -218,73 +219,111 @@
   }
   // Drive the visual playhead with the real audio time, not the static
   // height/number of waveform bars. The original site's audio handlers stay intact.
+
+  // The website's native waveform can clear its overlay before our 90-ms
+  // repaint runs. Keep an independent playback clock, but use real HTMLAudio
+  // currentTime/duration whenever available.
+  const playbackState=new WeakMap();
   function durationFromLabel(label){
-    const match=String(label||'').trim().match(/^(?:(\\d+):)?(\\d{1,2}):(\\d{2})$/);
-    if(!match)return 0;
-    return (Number(match[1]||0)*3600)+(Number(match[2])*60)+Number(match[3]);
+    const parts=String(label||'').trim().split(':').map(Number);
+    if(!parts.length||parts.some(x=>!Number.isFinite(x)||x<0))return 0;
+    return parts.reduce((acc,n)=>acc*60+n,0);
   }
-  function progressOf(bubble){
-    const key=bubble.getAttribute('data-voice-msg-id');
-    let record=null;
+  function formatClock(seconds){
+    const n=Math.max(0,Math.floor(Number(seconds)||0));
+    return Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+  }
+  function voiceRecord(key){
     try{
-      if(typeof _voiceMessages!=='undefined' && _voiceMessages){
-        record=_voiceMessages[String(key)]||null;
-      }
+      if(typeof _voiceMessages!=='undefined'&&_voiceMessages)
+        return _voiceMessages[String(key)]||null;
     }catch(e){}
-    if(record && record.audioEl){
-      const audio=record.audioEl;
-      const length=Number.isFinite(audio.duration)&&audio.duration>0
-        ? audio.duration : Number(record.duration)||0;
-      if(length>0 && Number.isFinite(audio.currentTime))
-        return Math.min(1,Math.max(0,audio.currentTime/length));
-    }
-    // For text-to-speech, the website's startWaveformProgress/seek handler
-    // advances this overlay using the real speech playback callbacks.
-    const overlay=bubble.querySelector('.wave-progress-overlay');
-    if(overlay){
-      const pct=parseFloat(overlay.style.width);
-      if(Number.isFinite(pct))return Math.max(0,Math.min(1,pct/100));
-    }
-    return 0;
+    return null;
   }
   function syncProgress(){
+    const now=performance.now();
     document.querySelectorAll('.message.voice-message .voice-message-bubble').forEach(function(bubble){
       const wave=bubble.querySelector('.voice-waveform');
-      if(!wave)return;
-      const playing=!!bubble.querySelector('.play-pause-btn.playing');
-      let head=wave.querySelector('.v29-playhead');
-      if(!head){
-        head=document.createElement('span');
-        head.className='v29-playhead';
-        head.setAttribute('aria-hidden','true');
-        wave.appendChild(head);
+      const label=bubble.querySelector('.voice-time');
+      const button=bubble.querySelector('.play-pause-btn');
+      if(!wave||!label||!button)return;
+      let st=playbackState.get(bubble);
+      const record=voiceRecord(bubble.getAttribute('data-voice-msg-id'));
+      const audio=record&&record.audioEl;
+      if(!st){
+        st={total:durationFromLabel(label.textContent),last:false,start:0,offset:0,
+            fraction:0,completedAt:0};
+        playbackState.set(bubble,st);
       }
-      const fraction=progressOf(bubble);
+      if(record && Number(record.duration)>0 && !st.total)
+        st.total=Number(record.duration);
+      const actualDuration=audio&&Number.isFinite(audio.duration)&&audio.duration>0
+        ? audio.duration : 0;
+      if(actualDuration)st.total=actualDuration;
+      const total=Math.max(0.1,st.total||1);
+      const playing=button.classList.contains('playing')||
+        !!(audio&&!audio.paused&&!audio.ended);
+      const nativeOverlay=wave.querySelector('.wave-progress-overlay');
+      const rawNative=nativeOverlay?parseFloat(nativeOverlay.style.width):NaN;
+      const nativeFrac=Number.isFinite(rawNative)?Math.min(1,Math.max(0,rawNative/100)):0;
+      if(playing&&!st.last){
+        st.offset=(audio&&Number.isFinite(audio.currentTime)&&audio.currentTime>0)
+          ? audio.currentTime : nativeFrac*total;
+        st.start=now;
+        st.completedAt=0;
+      }
+      let fraction=0;
+      let elapsed=0;
+      if(playing){
+        const clockElapsed=Math.min(total,st.offset+(now-st.start)/1000);
+        if(audio&&Number.isFinite(audio.currentTime)&&!audio.paused){
+          // Audio element is authoritative when metadata and clock are ready.
+          elapsed=Math.min(total,Math.max(0,audio.currentTime));
+        }else{
+          // Speech-synthesis voice notes have no audio element; elapsed clock
+          // and the website's seek-aware overlay jointly track playback.
+          elapsed=Math.min(total,Math.max(clockElapsed,nativeFrac*total));
+        }
+        fraction=Math.min(1,elapsed/total);
+        st.fraction=fraction;
+      }else if(st.last){
+        const ended=!!(audio&&audio.ended)||
+          st.fraction>=0.93 || (record&&record.playing===false&&st.fraction>=0.85);
+        if(ended){st.completedAt=now;st.fraction=1;}
+        else{st.completedAt=0;st.fraction=0;}
+      }
+      if(!playing){
+        fraction=st.completedAt&&now-st.completedAt<850?1:0;
+        elapsed=fraction?total:0;
+        if(st.completedAt&&now-st.completedAt>=850){
+          st.completedAt=0;
+          st.fraction=0;
+        }
+      }
+      st.last=playing;
       const bars=wave.querySelectorAll('.wave-bar');
-      const playedBars=Math.round(fraction*bars.length);
-      for(let i=0;i<bars.length;i++){
-        bars[i].classList.toggle('played',playing&&i<playedBars);
+      const playedCount=Math.floor(fraction*bars.length+0.00001);
+      for(let i=0;i<bars.length;i++)
+        bars[i].classList.toggle('played',i<playedCount);
+      let dot=wave.querySelector('.v29-playhead');
+      if(!dot){
+        dot=document.createElement('span');
+        dot.className='v29-playhead';
+        dot.setAttribute('aria-hidden','true');
+        wave.appendChild(dot);
       }
-      head.style.setProperty('left',(fraction*100)+'%','important');
-      head.classList.toggle('is-active',playing);
-      // Keep seekable native progress overlay aligned to real audio playback.
-      // When TTS uses the native overlay timer, don't overwrite it.
-      let hasAudio=false;
-      try{
-        hasAudio=typeof _voiceMessages!=='undefined' &&
-          !!(_voiceMessages && _voiceMessages[String(bubble.getAttribute('data-voice-msg-id'))] &&
-             _voiceMessages[String(bubble.getAttribute('data-voice-msg-id'))].audioEl);
-      }catch(e){}
-      if(hasAudio){
-        const overlay=wave.querySelector('.wave-progress-overlay');
-        if(overlay)overlay.style.width=(fraction*100)+'%';
-      }
+      dot.style.setProperty('left',Math.min(99,Math.max(1,fraction*100))+'%','important');
+      dot.classList.toggle('is-active',playing);
+      // Elapsed display increases (0:00, 0:01, 0:02) with playback. Off state
+      // retains the recorded total duration, as users expect from voice notes.
+      const shown=playing||fraction>0?formatClock(elapsed):formatClock(st.total);
+      if(label.textContent!==shown)label.textContent=shown;
+      // Respect original seek handling. The native interval changes this
+      // value too; our independent bars/dot are not tied to its reset.
     });
   }
-  // Avoid continuous DOM mutation observers or a new audio player: polling only
-  // refreshes the cosmetic progress indicator while this page remains visible.
-  window.__v29VoiceProgressTimer=setInterval(syncProgress,90);
-  function update(){
+  window.__v29VoiceProgressTimer=setInterval(syncProgress,70);
+    function update(){
     document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
       if(!msg)return;
