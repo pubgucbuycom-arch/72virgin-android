@@ -26,10 +26,10 @@ final class ActivityNotifications {
         JSONObject json=PollingPush.apiJson("get_unread_notification_count=1",cookie);
         if(!json.has("count"))throw new IllegalStateException("Notification count missing");
         int count=json.optInt("count",0);
-        int old=p.getInt("activity_count",count);
-        boolean first=!p.getBoolean("activity_initialized",false);
+        int old=p.getInt("details_activity_count",count);
+        boolean first=!p.getBoolean("details_activity_initialized",false);
         long now=android.os.SystemClock.elapsedRealtime();
-        boolean refreshing=lastFullFetch==0 || now-lastFullFetch>45000 || count!=old;
+        boolean refreshing=lastFullFetch==0 || now-lastFullFetch>30000 || count!=old;
         if(!refreshing)return;
         // The server already stores event type and actor. Website HTML renders
         // those into individual .notification-item entries. Read them directly
@@ -61,7 +61,8 @@ final class ActivityNotifications {
             Element name=row.selectFirst(".info .name");
             if(name==null)continue;
             String actor=name.ownText().trim();
-            Element detail=name.selectFirst("span");
+            Element detail=name.selectFirst("span[style*=font-size:0.7rem]");
+            if(detail==null)detail=name.select("span").last();
             if(detail==null)continue;
             String msg=detail.text().trim();
             String raw=msg.toLowerCase(Locale.ROOT);
@@ -103,8 +104,10 @@ final class ActivityNotifications {
                     }
                 }
             }
+            // Replaces v29's generic activity-count notification with the
+            // actual actor and action, retaining the same shade notification ID.
             PollingPush.notifyActivity(c,category,actor.isEmpty()?"72Virgin":actor,
-                msg,id.hashCode(),target);
+                msg,2,target);
             reported++;
             if(reported>=10)break;
         }
@@ -121,8 +124,8 @@ final class ActivityNotifications {
             seen=bounded;
         }
         p.edit().putStringSet("activity_seen_ids",seen)
-            .putInt("activity_count",count)
-            .putBoolean("activity_initialized",true).apply();
+            .putInt("details_activity_count",count)
+            .putBoolean("details_activity_initialized",true).apply();
         lastFullFetch=now;
     }
 }
