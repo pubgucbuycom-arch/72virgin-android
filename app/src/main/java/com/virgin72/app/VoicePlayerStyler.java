@@ -1,0 +1,81 @@
+package com.virgin72.app;
+
+import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.lang.ref.WeakReference;
+
+/**
+ * Enhances only the voice-message layout in the existing website WebView.
+ * Content/notifications and the website's voice playback code are unchanged.
+ */
+public final class VoicePlayerStyler {
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static WeakReference<Activity> active=new WeakReference<>(null);
+    private static String injection;
+    private static final Runnable REFRESH=new Runnable(){
+        @Override public void run(){
+            Activity a=active.get();
+            if(a==null||a.isFinishing()||a.isDestroyed())return;
+            try {
+                if(injection==null)injection=readScript(a);
+                if(injection!=null){
+                    WebView w=findWebView(a.getWindow().getDecorView());
+                    if(w!=null){
+                        String url=w.getUrl();
+                        if(url!=null && (url.startsWith("https://72virgin.com/") ||
+                                        url.equals("https://72virgin.com") ||
+                                        url.startsWith("https://www.72virgin.com/"))){
+                            w.evaluateJavascript(injection,null);
+                        }
+                    }
+                }
+            } catch(Exception ex){
+                android.util.Log.w("72VirginVoice","Voice style injection skipped",ex);
+            }
+            if(active.get()==a)MAIN.postDelayed(this,1600);
+        }
+    };
+    private VoicePlayerStyler(){}
+    public static void resume(Activity a){
+        if(a instanceof NotificationSettingsActivity)return;
+        active=new WeakReference<>(a);
+        MAIN.removeCallbacks(REFRESH);
+        MAIN.postDelayed(REFRESH,450);
+    }
+    public static void pause(Activity a){
+        if(active.get()==a){
+            active.clear();
+            MAIN.removeCallbacks(REFRESH);
+        }
+    }
+    private static String readScript(Activity a)throws Exception{
+        try(InputStream is=a.getAssets().open("voice_player_compact.js");
+            ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] buf=new byte[4096];
+            int size;
+            while((size=is.read(buf))!=-1){
+                out.write(buf,0,size);
+                if(out.size()>120000)throw new IllegalStateException("Voice script too large");
+            }
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }
+    }
+    private static WebView findWebView(View root){
+        if(root instanceof WebView)return (WebView)root;
+        if(root instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)root;
+            for(int i=0;i<group.getChildCount();i++){
+                WebView found=findWebView(group.getChildAt(i));
+                if(found!=null)return found;
+            }
+        }
+        return null;
+    }
+}
