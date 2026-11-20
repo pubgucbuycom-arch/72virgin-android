@@ -85,6 +85,9 @@
   min-width:0!important;
   width:100%!important;
   gap:1px!important;
+  justify-content:space-between!important;
+  touch-action:none!important;
+  cursor:pointer!important;
   padding:0!important;
   align-self:center!important;
   overflow:hidden!important;
@@ -94,9 +97,9 @@
   visibility:visible!important;
   opacity:1!important;
   flex:1 1 0!important;
-  width:1px!important;
-  min-width:1px!important;
-  max-width:3px!important;
+  width:auto!important;
+  min-width:0!important;
+  max-width:none!important;
   min-height:3px!important;
   max-height:21px!important;
   border-radius:2px!important;
