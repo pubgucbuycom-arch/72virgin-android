@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /appAnnouncements/{announcementId} {
+      // Every installed Android app signs in anonymously or via Firebase Auth
+      // before reading the shared inbox.
+      allow read: if request.auth != null;
+      // Publish only through the privileged Cloud Function. APK clients can
+      // never write directly, even if their UI is modified.
+      allow create, update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
