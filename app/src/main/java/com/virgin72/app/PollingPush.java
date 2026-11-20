@@ -18,6 +18,7 @@ public final class PollingPush {
     private static final String HOME="https://72virgin.com";
     private static final int JOB_ID=7219001;
     private static final int WAKE_JOB_ID=7219002;
+    private static final int BACKGROUND_JOB_ID=7219003;
     private static long lastWakeCheck=0;
     private static final ScheduledExecutorService TASKS=Executors.newSingleThreadScheduledExecutor();
     private static ScheduledFuture<?> foreground;
@@ -120,11 +121,28 @@ public final class PollingPush {
             .setPersisted(true);
         js.schedule(b.build());
     }
+    // One short follow-up check after leaving the app. Android's system scheduler
+    // still controls exact delivery time, so this is a best-effort improvement.
+    public static void onBackground(Context c){
+        if(!any(c)||!allowed(c)||Build.VERSION.SDK_INT<21)return;
+        Context app=c.getApplicationContext();
+        JobScheduler js=(JobScheduler)app.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+        if(js==null)return;
+        try {
+            js.schedule(new JobInfo.Builder(BACKGROUND_JOB_ID,new ComponentName(app,PollingJob.class))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setMinimumLatency(30000L)
+                .setOverrideDeadline(120000L).build());
+        }catch(RuntimeException ex){
+            android.util.Log.w("72VirginPoll","Background follow-up scheduling failed",ex);
+        }
+    }
     public static synchronized void foreground(Context c,boolean on){
         if(foreground!=null){foreground.cancel(false);foreground=null;}
+        if(!on)onBackground(c);
         if(on&&any(c)){
             Context app=c.getApplicationContext();
-            foreground=TASKS.scheduleWithFixedDelay(()->check(app),3,60,TimeUnit.SECONDS);
+            foreground=TASKS.scheduleWithFixedDelay(()->check(app),3,20,TimeUnit.SECONDS);
         }
     }
     private static JSONObject get(String query,String cookie) throws Exception {
