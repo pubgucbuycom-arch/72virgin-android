@@ -165,9 +165,7 @@ public final class PollingPush {
     static JSONObject apiJson(String query,String cookie)throws Exception{return get(query,cookie);}
     static boolean categoryEnabled(Context c,String category){return enabled(c,category);}
     static void notifyActivity(Context c,String category,String title,String text,int id,String path){
-        // Only used if the optional activity parser is enabled in a future build.
-        // The proven count-based notification fallback remains authoritative.
-        notify(c,"activity",text,id);
+        if(enabled(c,category))notifyDetailed(c,"activity",title,text,id,path);
     }
     static void detailedActivity(Context c,String type,String actor,String action,String path,int eventId){
         if(!enabled(c,type))return;
