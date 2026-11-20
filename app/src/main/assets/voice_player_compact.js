@@ -216,6 +216,7 @@
       bar.style.setProperty('height',height+'px','important');
       bar.style.setProperty('display','block','important');
     });
+    attachSeek(wave);
     wave.style.setProperty('display','flex','important');
     wave.style.setProperty('visibility','visible','important');
     wave.style.setProperty('opacity','1','important');
@@ -326,7 +327,105 @@
     });
   }
   window.__v29VoiceProgressTimer=setInterval(syncProgress,70);
-    function update(){
+  
+  // The parent website only seeks synthesized voice. This APK-only listener
+  // additionally seeks a recorded HTMLAudioElement and supports touch dragging.
+  function jumpWave(wave,clientX){
+    const rect=wave.getBoundingClientRect();
+    if(rect.width<=0)return;
+    const pct=Math.max(0,Math.min(1,(clientX-rect.left)/rect.width));
+    const bubble=wave.closest('.voice-message-bubble');
+    if(!bubble)return;
+    const key=String(wave.getAttribute('data-voice-msg-id')||bubble.getAttribute('data-voice-msg-id')||'');
+    const rec=voiceRecord(key);
+    if(!rec)return;
+    let state=playbackState.get(bubble);
+    if(!state){
+      const t=bubble.querySelector('.voice-time');
+      state={total:durationFromLabel(t?t.textContent:''),last:false,start:0,offset:0,fraction:0,completedAt:0};
+      playbackState.set(bubble,state);
+    }
+    const audio=rec.audioEl;
+    const total=audio&&Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:
+      Number(rec.duration)>0?Number(rec.duration):Math.max(1,state.total);
+    state.total=total;
+    state.offset=pct*total;
+    state.start=performance.now();
+    state.fraction=pct;
+    state.last=!!rec.playing;
+    const overlay=wave.querySelector('.wave-progress-overlay');
+    if(overlay)overlay.style.width=(pct*100)+'%';
+    if(audio){
+      const setPos=function(){
+        try{audio.currentTime=pct*(Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:total);}catch(e){}
+      };
+      if(audio.readyState>=1)setPos();
+      else audio.addEventListener('loadedmetadata',setPos,{once:true});
+      if(audio.paused)audio.play().catch(function(){});
+    }else if(rec.audioUrl && typeof playRealAudioVoice==='function'){
+      const btn=bubble.querySelector('.play-pause-btn');
+      if(btn){
+        try{
+          playRealAudioVoice(btn,key,rec);
+          const el=rec.audioEl;
+          if(el){
+            const setPos=function(){try{el.currentTime=pct*(el.duration||total);}catch(e){}};
+            if(el.readyState>=1)setPos();
+            else el.addEventListener('loadedmetadata',setPos,{once:true});
+          }
+        }catch(e){}
+      }
+    }else if(typeof seekVoiceMessage==='function'){
+      try{seekVoiceMessage({clientX:rect.left+pct*rect.width},wave,key);}catch(e){}
+    }
+    syncProgress();
+  }
+  function attachSeek(wave){
+    if(wave.dataset.v29SeekEnabled)return;
+    wave.dataset.v29SeekEnabled='1';
+    wave.setAttribute('role','slider');
+    wave.setAttribute('aria-label','Voice position');
+    wave.setAttribute('tabindex','0');
+    let pointer=null;
+    wave.addEventListener('pointerdown',function(e){
+      if(e.button!==undefined&&e.button!==0)return;
+      pointer=e.pointerId;
+      try{wave.setPointerCapture(pointer);}catch(ex){}
+      e.stopPropagation();e.preventDefault();
+    });
+    wave.addEventListener('pointermove',function(e){
+      if(pointer!==e.pointerId)return;
+      const rect=wave.getBoundingClientRect();
+      const pct=rect.width?Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width)):0;
+      const bars=wave.querySelectorAll('.wave-bar');
+      bars.forEach(function(bar,i){bar.classList.toggle('played',i<Math.floor(pct*bars.length));});
+      const dot=wave.querySelector('.v29-playhead');
+      if(dot){dot.style.setProperty('left',(pct*100)+'%','important');dot.classList.add('is-active');}
+      e.stopPropagation();e.preventDefault();
+    });
+    wave.addEventListener('pointerup',function(e){
+      if(pointer!==e.pointerId)return;
+      pointer=null;
+      try{wave.releasePointerCapture(e.pointerId);}catch(ex){}
+      jumpWave(wave,e.clientX);
+      e.stopPropagation();e.preventDefault();
+    });
+    wave.addEventListener('pointercancel',function(){pointer=null;});
+    wave.addEventListener('click',function(e){
+      e.preventDefault();e.stopImmediatePropagation();e.stopPropagation();
+    },true);
+    wave.addEventListener('keydown',function(e){
+      if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+      const bubble=wave.closest('.voice-message-bubble');
+      const st=bubble&&playbackState.get(bubble);
+      const frac=st?st.fraction:0;
+      const pct=Math.max(0,Math.min(1,frac+(e.key==='ArrowRight'?0.05:-0.05)));
+      const rect=wave.getBoundingClientRect();
+      jumpWave(wave,rect.left+pct*rect.width);
+      e.preventDefault();e.stopPropagation();
+    });
+  }
+  function update(){
     document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
       if(!msg)return;
