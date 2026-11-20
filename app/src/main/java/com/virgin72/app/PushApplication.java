@@ -27,6 +27,7 @@ public final class PushApplication extends Application implements Application.Ac
         registerReceiver(screenReceiver,filter);
     }
     @Override public void onActivityResumed(Activity a){
+        VoicePlayerStyler.resume(a);
         appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
             PollingPush.foreground(this,true);
@@ -34,6 +35,7 @@ public final class PushApplication extends Application implements Application.Ac
         }
     }
     @Override public void onActivityPaused(Activity a){
+        VoicePlayerStyler.pause(a);
         appVisible=false;
         if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
