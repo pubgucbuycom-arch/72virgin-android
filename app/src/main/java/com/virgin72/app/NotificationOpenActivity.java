@@ -61,8 +61,18 @@ public final class NotificationOpenActivity extends Activity {
         web.loadUrl(ORIGIN+path);
     }
     @Override public void onBackPressed(){
-        if(web!=null&&web.canGoBack())web.goBack();
-        else super.onBackPressed();
+        if(web!=null && web.canGoBack()){
+            web.goBack();
+            return;
+        }
+        // A notification may open this activity as the only task activity.
+        // Always return to 72Virgin's home instead of closing the entire app.
+        Intent home=getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if(home!=null){
+            home.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(home);
+        }
+        finish();
     }
     @Override protected void onDestroy(){
         if(web!=null){web.destroy();web=null;}
