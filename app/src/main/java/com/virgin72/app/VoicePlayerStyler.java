@@ -33,7 +33,6 @@ public final class VoicePlayerStyler {
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){
                             w.evaluateJavascript(injection,null);
-                            AnnouncementBridge.install(a,w);
                         }
                     }
                 }
