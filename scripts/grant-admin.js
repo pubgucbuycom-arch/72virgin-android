@@ -2,7 +2,7 @@
    Usage: node scripts/grant-admin.js admin@example.com
    NEVER store a service account private key in this repository or APK. */
 "use strict";
-const admin=require("firebase-admin");
+// Dependencies are installed under functions/, not at repository root.\nconst admin=require("../functions/node_modules/firebase-admin");
 const email=process.argv[2];
 if(!email||!email.includes("@")){
   console.error("Usage: node scripts/grant-admin.js <firebase-admin-email>");
