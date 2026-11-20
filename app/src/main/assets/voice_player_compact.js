@@ -102,7 +102,29 @@
   background:#85979d!important;
 }
 .message.voice-message .voice-waveform .wave-bar.played{
-  background:var(--focus-border,#20b2aa)!important;
+  background:#0aa698!important;
+}
+.message.voice-message .voice-waveform .v29-playhead{
+  display:block!important;
+  position:absolute!important;
+  width:7px!important;
+  height:7px!important;
+  border-radius:50%!important;
+  background:#0aa698!important;
+  top:50%!important;
+  left:0%!important;
+  transform:translate(-50%,-50%)!important;
+  pointer-events:none!important;
+  z-index:4!important;
+  box-shadow:0 0 0 1px rgba(255,255,255,.35)!important;
+  opacity:0!important;
+}
+.message.voice-message .voice-waveform .v29-playhead.is-active{
+  opacity:1!important;
+}
+.message.voice-message .voice-waveform .wave-progress-overlay{
+  background:rgba(10,166,152,.09)!important;
+  pointer-events:none!important;
 }
 .message.voice-message .voice-time{
   grid-column:3!important;
@@ -194,6 +216,74 @@
     wave.style.setProperty('visibility','visible','important');
     wave.style.setProperty('opacity','1','important');
   }
+  // Drive the visual playhead with the real audio time, not the static
+  // height/number of waveform bars. The original site's audio handlers stay intact.
+  function durationFromLabel(label){
+    const match=String(label||'').trim().match(/^(?:(\\d+):)?(\\d{1,2}):(\\d{2})$/);
+    if(!match)return 0;
+    return (Number(match[1]||0)*3600)+(Number(match[2])*60)+Number(match[3]);
+  }
+  function progressOf(bubble){
+    const key=bubble.getAttribute('data-voice-msg-id');
+    let record=null;
+    try{
+      if(typeof _voiceMessages!=='undefined' && _voiceMessages){
+        record=_voiceMessages[String(key)]||null;
+      }
+    }catch(e){}
+    if(record && record.audioEl){
+      const audio=record.audioEl;
+      const length=Number.isFinite(audio.duration)&&audio.duration>0
+        ? audio.duration : Number(record.duration)||0;
+      if(length>0 && Number.isFinite(audio.currentTime))
+        return Math.min(1,Math.max(0,audio.currentTime/length));
+    }
+    // For text-to-speech, the website's startWaveformProgress/seek handler
+    // advances this overlay using the real speech playback callbacks.
+    const overlay=bubble.querySelector('.wave-progress-overlay');
+    if(overlay){
+      const pct=parseFloat(overlay.style.width);
+      if(Number.isFinite(pct))return Math.max(0,Math.min(1,pct/100));
+    }
+    return 0;
+  }
+  function syncProgress(){
+    document.querySelectorAll('.message.voice-message .voice-message-bubble').forEach(function(bubble){
+      const wave=bubble.querySelector('.voice-waveform');
+      if(!wave)return;
+      const playing=!!bubble.querySelector('.play-pause-btn.playing');
+      let head=wave.querySelector('.v29-playhead');
+      if(!head){
+        head=document.createElement('span');
+        head.className='v29-playhead';
+        head.setAttribute('aria-hidden','true');
+        wave.appendChild(head);
+      }
+      const fraction=progressOf(bubble);
+      const bars=wave.querySelectorAll('.wave-bar');
+      const playedBars=Math.round(fraction*bars.length);
+      for(let i=0;i<bars.length;i++){
+        bars[i].classList.toggle('played',playing&&i<playedBars);
+      }
+      head.style.setProperty('left',(fraction*100)+'%','important');
+      head.classList.toggle('is-active',playing);
+      // Keep seekable native progress overlay aligned to real audio playback.
+      // When TTS uses the native overlay timer, don't overwrite it.
+      let hasAudio=false;
+      try{
+        hasAudio=typeof _voiceMessages!=='undefined' &&
+          !!(_voiceMessages && _voiceMessages[String(bubble.getAttribute('data-voice-msg-id'))] &&
+             _voiceMessages[String(bubble.getAttribute('data-voice-msg-id'))].audioEl);
+      }catch(e){}
+      if(hasAudio){
+        const overlay=wave.querySelector('.wave-progress-overlay');
+        if(overlay)overlay.style.width=(fraction*100)+'%';
+      }
+    });
+  }
+  // Avoid continuous DOM mutation observers or a new audio player: polling only
+  // refreshes the cosmetic progress indicator while this page remains visible.
+  window.__v29VoiceProgressTimer=setInterval(syncProgress,90);
   function update(){
     document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
