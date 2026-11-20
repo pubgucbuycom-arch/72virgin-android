@@ -20,12 +20,6 @@ public final class PushApplication extends Application implements Application.Ac
         super.onCreate();
         registerActivityLifecycleCallbacks(this);
         PollingPush.schedule(this);
-        // Existing installs only join the broadcast topic after this APK version runs.
-        // Keep regular website message polling independent of Firebase availability.
-        com.google.firebase.messaging.FirebaseMessaging.getInstance()
-            .subscribeToTopic(AnnouncementNotifications.TOPIC)
-            .addOnFailureListener(e->android.util.Log.w("72VirginAnnouncements","Topic subscription unavailable",e));
-
         IntentFilter filter=new IntentFilter();
         filter.addAction(Intent.ACTION_USER_PRESENT);
         filter.addAction(Intent.ACTION_SCREEN_ON);
