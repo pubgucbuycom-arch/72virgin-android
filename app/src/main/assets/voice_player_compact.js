@@ -2,6 +2,24 @@
    Existing website play/seek/transcript functions remain in control. */
 (function(){
   'use strict';
+  if(window.VirginPayment && !window.__virginPaymentInstalled){
+    window.__virginPaymentInstalled=true;
+    function externalPayment(value){
+      try{
+        const u=new URL(String(value),location.href);
+        if((u.protocol==='upi:' && u.hostname==='pay') || (u.protocol==='https:' && /^(?:[^.]+\.)*paypal\.com$|^paypal\.me$/i.test(u.hostname))){
+          window.VirginPayment.open(u.href);return true;
+        }
+      }catch(e){}
+      return false;
+    }
+    document.addEventListener('click',function(e){
+      const a=e.target.closest&&e.target.closest('a[href]');
+      if(a&&externalPayment(a.href)){e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+    const originalOpen=window.open;
+    window.open=function(url){if(externalPayment(url))return null;return originalOpen.apply(this,arguments);};
+  }
   if(!document.head || !document.body) return;
 
   // Native speech fallback for Android WebView, including saved speech recordings.
