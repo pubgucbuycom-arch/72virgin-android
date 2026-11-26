@@ -21,6 +21,11 @@
         },100);
       }
       if(!window.SpeechSynthesisUtterance)window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';};
+      if(typeof synth.getVoices!=='function')synth.getVoices=()=>[];
+      if(typeof synth.pause!=='function')synth.pause=()=>bridge.stop();
+      if(typeof synth.resume!=='function')synth.resume=()=>{};
+      Object.defineProperty(synth,'pending',{get:()=>!!current,configurable:true});
+      Object.defineProperty(synth,'paused',{get:()=>false,configurable:true});
       Object.defineProperty(synth,'speak',{value:speak,configurable:true});
       Object.defineProperty(synth,'cancel',{value:cancel,configurable:true});
       Object.defineProperty(synth,'speaking',{get:()=>!!current,configurable:true});
