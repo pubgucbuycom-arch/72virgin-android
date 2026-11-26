@@ -27,10 +27,8 @@ public final class VoicePlayerStyler {
             MAIN.post(()->{if(!ready||tts==null)return;
                 tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 if(tts.setLanguage(java.util.Locale.forLanguageTag(lang))<0)tts.setLanguage(java.util.Locale.US);
-                tts.setSpeechRate(Math.max(0.5f,Math.min(2f,rate)));tts.setPitch(Math.max(0.5f,Math.min(2f,pitch)));
-                android.os.Bundle params=new android.os.Bundle();
-                params.putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
-                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,params,"v29-call");
+                tts.setSpeechRate(rate);tts.setPitch(pitch);
+                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"v29-call");
             });
         }
         @android.webkit.JavascriptInterface public void stop(){MAIN.post(()->{if(tts!=null)tts.stop();});}
@@ -54,7 +52,7 @@ public final class VoicePlayerStyler {
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
                             if(registered.add(w)) {
                                 w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
-                                // Never reload an active call or interrupt microphone recognition.
+                                w.evaluateJavascript("typeof window.VirginCallSpeech !== 'undefined'", result->{if("false".equals(result) && url.equals(w.getUrl()))w.reload();});
                             }
                             w.evaluateJavascript(injection,null);
                         }
