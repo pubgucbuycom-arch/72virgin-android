@@ -14,6 +14,9 @@ for k in list(root.attrib):
  if 'Version' in k or 'version' in k:root.attrib.pop(k)
 for tag in ['uses-sdk']:
  for node in root.findall(tag):root.remove(node)
+queries=root.find('queries')
+if queries is None: queries=ET.SubElement(root,'queries')
+ET.SubElement(ET.SubElement(queries,'intent'),'action',{attr('name'):'android.intent.action.TTS_SERVICE'})
 app=root.find('application');assert not app.get(attr('name'))
 app.set(attr('name'),package+'.PushApplication')
 app.attrib.pop(attr('debuggable'),None)
