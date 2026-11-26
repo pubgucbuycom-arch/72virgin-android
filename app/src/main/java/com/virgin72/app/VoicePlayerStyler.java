@@ -19,7 +19,6 @@ public final class VoicePlayerStyler {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static WeakReference<Activity> active=new WeakReference<>(null);
     private static String injection;
-    private static final java.util.Set<WebView> registered=java.util.Collections.newSetFromMap(new java.util.WeakHashMap<WebView,Boolean>());
     private static android.speech.tts.TextToSpeech tts;
     private static volatile boolean ready;
     public static final class SpeechBridge {
@@ -28,7 +27,9 @@ public final class VoicePlayerStyler {
                 tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 if(tts.setLanguage(java.util.Locale.forLanguageTag(lang))<0)tts.setLanguage(java.util.Locale.US);
                 tts.setSpeechRate(rate);tts.setPitch(pitch);
-                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"v29-call");
+                android.os.Bundle params=new android.os.Bundle();
+                params.putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME,1f);
+                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,params,"v29-call");
             });
         }
         @android.webkit.JavascriptInterface public void stop(){MAIN.post(()->{if(tts!=null)tts.stop();});}
@@ -50,10 +51,7 @@ public final class VoicePlayerStyler {
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
-                            if(registered.add(w)) {
-                                w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
-                                w.evaluateJavascript("typeof window.VirginCallSpeech !== 'undefined'", result->{if("false".equals(result) && url.equals(w.getUrl()))w.reload();});
-                            }
+                            w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.evaluateJavascript(injection,null);
                         }
                     }
@@ -70,7 +68,7 @@ public final class VoicePlayerStyler {
         if(tts==null)tts=new android.speech.tts.TextToSpeech(a.getApplicationContext(),status->{ready=status==android.speech.tts.TextToSpeech.SUCCESS;});
         active=new WeakReference<>(a);
         MAIN.removeCallbacks(REFRESH);
-        MAIN.post(REFRESH);
+        MAIN.postDelayed(REFRESH,450);
     }
     public static void pause(Activity a){
         if(active.get()==a){
