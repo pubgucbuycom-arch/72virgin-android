@@ -10,7 +10,7 @@
       const bridge=window.VirginCallSpeech;
       const synth=window.speechSynthesis || {};
       let current=null, timer=null;
-      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind});}}
+      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind,target:u});}}
       function cancel(){bridge.stop();current=null;clearInterval(timer);timer=null;}
       function speak(u){if(current)cancel();current=u;let ticks=0,started=false,submitted=false;
         timer=setInterval(function(){
@@ -20,8 +20,8 @@
           else if(++ticks>(started?2:30))finish('end');
         },100);
       }
-      if(!window.SpeechSynthesisUtterance)window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';};
-      if(typeof synth.getVoices!=='function')synth.getVoices=()=>[];
+      window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';this.voice=null;};
+      Object.defineProperty(synth,'getVoices',{value:()=>[{name:'Android native',lang:'hi-IN',localService:true,default:true},{name:'Android English',lang:'en-US',localService:true,default:false}],configurable:true});
       if(typeof synth.pause!=='function')synth.pause=()=>bridge.stop();
       if(typeof synth.resume!=='function')synth.resume=()=>{};
       Object.defineProperty(synth,'pending',{get:()=>!!current,configurable:true});
