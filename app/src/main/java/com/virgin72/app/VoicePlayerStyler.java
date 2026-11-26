@@ -19,6 +19,20 @@ public final class VoicePlayerStyler {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static WeakReference<Activity> active=new WeakReference<>(null);
     private static String injection;
+    private static android.speech.tts.TextToSpeech tts;
+    private static boolean ready;
+    private static final class SpeechBridge {
+        @android.webkit.JavascriptInterface public void speak(String text,String lang,float rate,float pitch){
+            MAIN.post(()->{if(!ready||tts==null)return;
+                tts.setLanguage(java.util.Locale.forLanguageTag(lang));
+                tts.setSpeechRate(rate);tts.setPitch(pitch);
+                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"v29-call");
+            });
+        }
+        @android.webkit.JavascriptInterface public void stop(){MAIN.post(()->{if(tts!=null)tts.stop();});}
+        @android.webkit.JavascriptInterface public boolean ready(){return ready;}
+    }
+    private static final SpeechBridge SPEECH=new SpeechBridge();
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
             Activity a=active.get();
@@ -32,6 +46,8 @@ public final class VoicePlayerStyler {
                         if(url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){
+                            w.getSettings().setMediaPlaybackRequiresUserGesture(false);
+                            w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.evaluateJavascript(injection,null);
                         }
                     }
@@ -45,6 +61,7 @@ public final class VoicePlayerStyler {
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
+        if(tts==null)tts=new android.speech.tts.TextToSpeech(a.getApplicationContext(),status->{ready=status==android.speech.tts.TextToSpeech.SUCCESS;});
         active=new WeakReference<>(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
