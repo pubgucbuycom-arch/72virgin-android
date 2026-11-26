@@ -20,8 +20,8 @@ public final class VoicePlayerStyler {
     private static WeakReference<Activity> active=new WeakReference<>(null);
     private static String injection;
     private static android.speech.tts.TextToSpeech tts;
-    private static boolean ready;
-    private static final class SpeechBridge {
+    private static volatile boolean ready;
+    public static final class SpeechBridge {
         @android.webkit.JavascriptInterface public void speak(String text,String lang,float rate,float pitch){
             MAIN.post(()->{if(!ready||tts==null)return;
                 tts.setLanguage(java.util.Locale.forLanguageTag(lang));
@@ -31,6 +31,7 @@ public final class VoicePlayerStyler {
         }
         @android.webkit.JavascriptInterface public void stop(){MAIN.post(()->{if(tts!=null)tts.stop();});}
         @android.webkit.JavascriptInterface public boolean ready(){return ready;}
+        @android.webkit.JavascriptInterface public boolean isSpeaking(){return tts!=null && tts.isSpeaking();}
     }
     private static final SpeechBridge SPEECH=new SpeechBridge();
     private static final Runnable REFRESH=new Runnable(){
