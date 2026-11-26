@@ -36,6 +36,22 @@ public final class VoicePlayerStyler {
         @android.webkit.JavascriptInterface public boolean ready(){return ready;}
         @android.webkit.JavascriptInterface public boolean isSpeaking(){return tts!=null && tts.isSpeaking();}
     }
+    public static final class PaymentBridge {
+        @android.webkit.JavascriptInterface public void open(String value){
+            MAIN.post(()->{
+                Activity a=active.get(); if(a==null)return;
+                try {
+                    android.net.Uri u=android.net.Uri.parse(value);
+                    String host=u.getHost();
+                    boolean upi="upi".equalsIgnoreCase(u.getScheme()) && "pay".equalsIgnoreCase(host);
+                    boolean paypal="https".equalsIgnoreCase(u.getScheme()) && host!=null && (host.equalsIgnoreCase("paypal.com")||host.toLowerCase(java.util.Locale.ROOT).endsWith(".paypal.com")||host.equalsIgnoreCase("paypal.me"));
+                    if(!upi&&!paypal)return;
+                    a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,u));
+                }catch(Exception e){android.widget.Toast.makeText(a,"No payment app available. Please install a UPI app or browser.",android.widget.Toast.LENGTH_LONG).show();}
+            });
+        }
+    }
+    private static final PaymentBridge PAYMENT=new PaymentBridge();
     private static final SpeechBridge SPEECH=new SpeechBridge();
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
@@ -52,6 +68,7 @@ public final class VoicePlayerStyler {
                                         url.startsWith("https://www.72virgin.com/"))){
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
                             w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
+                            w.addJavascriptInterface(PAYMENT,"VirginPayment");
                             w.evaluateJavascript(injection,null);
                         }
                     }
