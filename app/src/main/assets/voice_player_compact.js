@@ -425,6 +425,18 @@
       e.preventDefault();e.stopPropagation();
     });
   }
+  // Side padding taps use the existing website selection menu.
+  document.addEventListener('click',function(e){
+    const t=e.target;
+    if(!t || !t.closest)return;
+    const msg=t.closest('.message.voice-message');
+    if(!msg || msg.classList.contains('deleted') || !msg.dataset.msgId)return;
+    if(t.closest('.msg-time,.msg-status,.play-pause-btn,.voice-waveform,.voice-transcript-toggle,.voice-message-transcript,.call-recording-badge,.msg-quoted,.copy-icon-wrapper,.moderation-dot-wrapper,.reaction-badge,button,a,img,video,input'))return;
+    if(typeof enterSelectionMode!=='function'||typeof toggleMessageSelection!=='function'||typeof isSelectionMode==='undefined')return;
+    e.stopPropagation();
+    if(isSelectionMode)toggleMessageSelection(msg,msg.dataset.msgId);
+    else enterSelectionMode(msg,msg.dataset.msgId);
+  },true);
   function update(){
     document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
