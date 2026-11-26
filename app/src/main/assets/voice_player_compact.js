@@ -10,22 +10,17 @@
       const bridge=window.VirginCallSpeech;
       const synth=window.speechSynthesis || {};
       let current=null, timer=null;
-      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind,target:u});}}
-      function cancel(){bridge.stop();current=null;clearInterval(timer);timer=null;}
+      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind});}}
+      function cancel(){bridge.stop();finish('end');}
       function speak(u){if(current)cancel();current=u;let ticks=0,started=false,submitted=false;
         timer=setInterval(function(){
           if(current!==u)return;
-          if(!submitted){if(!bridge.ready()){if(++ticks>100)finish('end');return;}submitted=true;ticks=0;bridge.speak(String(u.text||''),u.lang||'en-US',Number(u.rate)||1,Number(u.pitch)||1);return;}
+          if(!submitted){if(!bridge.ready()){if(++ticks>100)finish('error');return;}submitted=true;ticks=0;bridge.speak(String(u.text||''),u.lang||'en-US',Number(u.rate)||1,Number(u.pitch)||1);return;}
           if(bridge.isSpeaking()){if(!started){started=true;if(typeof u.onstart==='function')u.onstart({type:'start'});}ticks=0;}
-          else if(++ticks>(started?2:30))finish('end');
+          else if(++ticks>(started?2:30))finish(started?'end':'error');
         },100);
       }
-      window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';this.voice=null;};
-      Object.defineProperty(synth,'getVoices',{value:()=>[{name:'Android native',lang:'hi-IN',localService:true,default:true},{name:'Android English',lang:'en-US',localService:true,default:false}],configurable:true});
-      if(typeof synth.pause!=='function')synth.pause=()=>bridge.stop();
-      if(typeof synth.resume!=='function')synth.resume=()=>{};
-      Object.defineProperty(synth,'pending',{get:()=>!!current,configurable:true});
-      Object.defineProperty(synth,'paused',{get:()=>false,configurable:true});
+      if(!window.SpeechSynthesisUtterance)window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';};
       Object.defineProperty(synth,'speak',{value:speak,configurable:true});
       Object.defineProperty(synth,'cancel',{value:cancel,configurable:true});
       Object.defineProperty(synth,'speaking',{get:()=>!!current,configurable:true});
