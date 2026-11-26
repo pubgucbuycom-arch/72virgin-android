@@ -11,12 +11,12 @@
       const synth=window.speechSynthesis || {};
       let current=null, timer=null;
       function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind});}}
-      function cancel(){bridge.stop();finish('end');}
+      function cancel(){bridge.stop();current=null;clearInterval(timer);timer=null;}
       function speak(u){if(current)cancel();current=u;let ticks=0,started=false,submitted=false;
         timer=setInterval(function(){
           if(current!==u)return;
           if(!submitted){if(!bridge.ready()){if(++ticks>100)finish('end');return;}submitted=true;ticks=0;bridge.speak(String(u.text||''),u.lang||'en-US',Number(u.rate)||1,Number(u.pitch)||1);return;}
-          if(bridge.isSpeaking()){if(!started){started=true;if(typeof u.onstart==='function')u.onstart({type:'start'});}ticks=0;}
+          if(bridge.isSpeaking()){if(!started){started=true;if(typeof u.onstart==='function')u.onstart({type:'start',target:u});}ticks=0;}
           else if(++ticks>(started?2:30))finish('end');
         },100);
       }
