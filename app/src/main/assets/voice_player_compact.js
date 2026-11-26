@@ -10,8 +10,8 @@
       const bridge=window.VirginCallSpeech;
       const synth=window.speechSynthesis || {};
       let current=null, timer=null;
-      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){if(typeof u.dispatchEvent==='function'){u.dispatchEvent(new Event(kind));}else{const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind});}}}
-      function cancel(){bridge.stop();current=null;clearInterval(timer);timer=null;}
+      function finish(kind){const u=current;current=null;clearInterval(timer);timer=null;if(u){const f=u['on'+kind];if(typeof f==='function')f.call(u,{type:kind});}}
+      function cancel(){bridge.stop();finish('end');}
       function speak(u){if(current)cancel();current=u;let ticks=0,started=false,submitted=false;
         timer=setInterval(function(){
           if(current!==u)return;
@@ -21,6 +21,11 @@
         },100);
       }
       if(!window.SpeechSynthesisUtterance)window.SpeechSynthesisUtterance=function(t){this.text=t;this.rate=1;this.pitch=1;this.lang='en-US';};
+      if(typeof synth.getVoices!=='function')synth.getVoices=()=>[];
+      if(typeof synth.pause!=='function')synth.pause=()=>bridge.stop();
+      if(typeof synth.resume!=='function')synth.resume=()=>{};
+      Object.defineProperty(synth,'pending',{get:()=>!!current,configurable:true});
+      Object.defineProperty(synth,'paused',{get:()=>false,configurable:true});
       Object.defineProperty(synth,'speak',{value:speak,configurable:true});
       Object.defineProperty(synth,'cancel',{value:cancel,configurable:true});
       Object.defineProperty(synth,'speaking',{get:()=>!!current,configurable:true});
