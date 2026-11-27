@@ -21,15 +21,28 @@ public final class VoicePlayerStyler {
     private static String injection;
     private static android.speech.tts.TextToSpeech tts;
     private static volatile boolean ready;
+    private static boolean initializing;
+    private static long lastInit;
+    private static void ensureSpeech(Activity a){
+        if(a==null||ready||initializing||android.os.SystemClock.elapsedRealtime()-lastInit<3000)return;
+        lastInit=android.os.SystemClock.elapsedRealtime();
+        if(tts!=null){tts.shutdown();tts=null;}
+        initializing=true;
+        tts=new android.speech.tts.TextToSpeech(a.getApplicationContext(),status->MAIN.post(()->{
+            initializing=false;
+            ready=status==android.speech.tts.TextToSpeech.SUCCESS;
+        }));
+        MAIN.postDelayed(()->{if(initializing){initializing=false;ready=false;}},10000);
+    }
     public static final class SpeechBridge {
         @android.webkit.JavascriptInterface public void speak(String text,String lang,float rate,float pitch){
-            MAIN.post(()->{if(!ready||tts==null)return;
+            MAIN.post(()->{if(!ready||tts==null){ensureSpeech(active.get());return;}
                 tts.setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 if(tts.setLanguage(java.util.Locale.forLanguageTag(lang))<0)tts.setLanguage(java.util.Locale.US);
                 tts.setSpeechRate(rate);tts.setPitch(pitch);
                 android.os.Bundle params=new android.os.Bundle();
                 params.putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME,1f);
-                tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,params,"v29-call");
+                if(tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,params,"v29-call")==android.speech.tts.TextToSpeech.ERROR){ready=false;ensureSpeech(active.get());}
             });
         }
         @android.webkit.JavascriptInterface public void stop(){MAIN.post(()->{if(tts!=null)tts.stop();});}
@@ -58,6 +71,7 @@ public final class VoicePlayerStyler {
             Activity a=active.get();
             if(a==null||a.isFinishing()||a.isDestroyed())return;
             try {
+                ensureSpeech(a);
                 if(injection==null)injection=readScript(a);
                 if(injection!=null){
                     WebView w=findWebView(a.getWindow().getDecorView());
@@ -82,7 +96,7 @@ public final class VoicePlayerStyler {
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
-        if(tts==null)tts=new android.speech.tts.TextToSpeech(a.getApplicationContext(),status->{ready=status==android.speech.tts.TextToSpeech.SUCCESS;});
+        ensureSpeech(a);
         active=new WeakReference<>(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
