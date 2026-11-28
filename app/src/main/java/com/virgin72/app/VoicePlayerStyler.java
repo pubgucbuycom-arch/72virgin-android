@@ -79,7 +79,9 @@ public final class VoicePlayerStyler {
                         String url=w.getUrl();
                         if(url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
-                                        url.startsWith("https://www.72virgin.com/"))){
+                                        url.startsWith("https://www.72virgin.com/") ||
+                                        url.equals("https://chat.72virgin.com") ||
+                                        url.startsWith("https://chat.72virgin.com/"))){
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
                             w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
