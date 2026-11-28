@@ -20,56 +20,51 @@
     const originalOpen=window.open;
     window.open=function(url){if(externalPayment(url))return null;return originalOpen.apply(this,arguments);};
   }
-  // APK /chat explicit-logout guard. Preserve persistent sign-in on ordinary
-  // app/tab close; only force a new sign-in after a deliberate chat logout.
+  // Handle both chat entry points: 72virgin.com/chat and chat.72virgin.com/.
+  // A deliberate logout must go to the PHP endpoint, not an AJAX route.
   if(!window.__virginChatLogoutNavigationFix){
     window.__virginChatLogoutNavigationFix=true;
     const KEY='v72_chat_explicitly_logged_out';
-    const chatPath=function(){return /^\\/chat\\/?$/.test(location.pathname);};
-    function getFlag(){try{return localStorage.getItem(KEY)==='1';}catch(e){return false;}}
-    function setFlag(on){try{if(on)localStorage.setItem(KEY,'1');else localStorage.removeItem(KEY);}catch(e){}}
+    const chatPage=()=>location.hostname==='chat.72virgin.com' ||
+      ((location.hostname==='72virgin.com'||location.hostname==='www.72virgin.com') &&
+       /^\\/chat\\/?$/.test(location.pathname));
+    const logoutUrl=()=>location.hostname==='chat.72virgin.com'
+      ? '/?logout=1&return_chat=1'
+      : '/chat?logout=1&return_chat=1';
+    function flag(){try{return localStorage.getItem(KEY)==='1';}catch(e){return false;}}
+    function mark(on){try{on?localStorage.setItem(KEY,'1'):localStorage.removeItem(KEY);}catch(e){}}
     function enforce(){
-      if(!chatPath() || location.search.indexOf('logout')!==-1 || !getFlag())return;
-      // A server-authenticated chat page must not be reused after logout.
-      // The unauthenticated /chat sign-in page does not contain this button.
+      if(!chatPage()||location.search.includes('logout')||!flag())return;
       if(document.querySelector('.notice-logout-btn')){
-        location.replace('/chat?logout=1&return_chat=1');
+        // Do not reuse an authenticated chat screen from the WebView cache.
+        location.replace(logoutUrl());
       }
     }
     document.addEventListener('click',function(event){
       const link=event.target.closest&&event.target.closest('a[href]');
-      if(link){
-        let target;
-        try{target=new URL(link.href,location.href);}catch(e){target=null;}
-        if(target && target.origin===location.origin &&
-           /^\\/chat\\/?$/.test(target.pathname) && target.searchParams.has('logout')){
-          if(!window.confirm('Logout from 72Virgin AI?')){
-            event.preventDefault();event.stopImmediatePropagation();return;
-          }
-          setFlag(true);
+      if(link&&chatPage()){
+        let url;
+        try{url=new URL(link.href,location.href);}catch(e){url=null;}
+        if(url&&url.origin===location.origin && url.searchParams.has('logout') &&
+           (url.pathname==='/'||/^\\/chat\\/?$/.test(url.pathname))){
+          // The website already owns its confirmation UI; do not add another.
+          mark(true);
           event.preventDefault();
           event.stopImmediatePropagation();
-          target.searchParams.set('return_chat','1');
-          location.replace(target.href);
+          location.replace(logoutUrl());
           return;
         }
       }
-      // Only an intentional sign-in interaction can lift the logout guard.
-      if(chatPath() && getFlag() && (event.target.closest('.g_id_signin') ||
-          event.target.closest('button[type="submit"]'))){
-        setFlag(false);
-      }
+      // Google sign-in widget is an intentional action, unlike auto-restore.
+      if(chatPage()&&flag()&&(event.target.closest('.g_id_signin')||
+          event.target.closest('button[type="submit"]')))mark(false);
     },true);
     document.addEventListener('submit',function(event){
-      if(chatPath() && getFlag() && event.target.closest('form')){
-        setFlag(false);
-      }
+      if(chatPage()&&flag()&&event.target.closest('form'))mark(false);
     },true);
-    // The existing native injection runs every ~1.6s; check again after AJAX
-    // navigation renders an authenticated chat screen without a page reload.
     window.__virginChatLogoutCheck=enforce;
     enforce();
-  } else if(window.__virginChatLogoutCheck){
+  }else if(window.__virginChatLogoutCheck){
     window.__virginChatLogoutCheck();
   }
   if(!document.head || !document.body) return;
