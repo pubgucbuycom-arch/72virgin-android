@@ -20,6 +20,24 @@
     const originalOpen=window.open;
     window.open=function(url){if(externalPayment(url))return null;return originalOpen.apply(this,arguments);};
   }
+  // A /chat logout must reach the PHP logout endpoint even when the site's
+  // AJAX navigation intercepts links inside the APK WebView.
+  if(!window.__virginChatLogoutNavigationFix){
+    window.__virginChatLogoutNavigationFix=true;
+    document.addEventListener('click',function(event){
+      const link=event.target.closest&&event.target.closest('a[href]');
+      if(!link)return;
+      let target;
+      try{target=new URL(link.href,location.href);}catch(e){return;}
+      if(target.origin!==location.origin || !target.searchParams.has('logout'))return;
+      if(target.pathname!=='/chat' && target.pathname!=='/chat/')return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // Bypass client-side routing and replace the cached authenticated page.
+      target.searchParams.set('return_chat','1');
+      location.replace(target.href);
+    },true);
+  }
   if(!document.head || !document.body) return;
 
   // Native speech fallback for Android WebView, including saved speech recordings.
