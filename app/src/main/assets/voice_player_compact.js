@@ -20,23 +20,57 @@
     const originalOpen=window.open;
     window.open=function(url){if(externalPayment(url))return null;return originalOpen.apply(this,arguments);};
   }
-  // A /chat logout must reach the PHP logout endpoint even when the site's
-  // AJAX navigation intercepts links inside the APK WebView.
+  // APK /chat explicit-logout guard. Preserve persistent sign-in on ordinary
+  // app/tab close; only force a new sign-in after a deliberate chat logout.
   if(!window.__virginChatLogoutNavigationFix){
     window.__virginChatLogoutNavigationFix=true;
+    const KEY='v72_chat_explicitly_logged_out';
+    const chatPath=function(){return /^\\/chat\\/?$/.test(location.pathname);};
+    function getFlag(){try{return localStorage.getItem(KEY)==='1';}catch(e){return false;}}
+    function setFlag(on){try{if(on)localStorage.setItem(KEY,'1');else localStorage.removeItem(KEY);}catch(e){}}
+    function enforce(){
+      if(!chatPath() || location.search.indexOf('logout')!==-1 || !getFlag())return;
+      // A server-authenticated chat page must not be reused after logout.
+      // The unauthenticated /chat sign-in page does not contain this button.
+      if(document.querySelector('.notice-logout-btn')){
+        location.replace('/chat?logout=1&return_chat=1');
+      }
+    }
     document.addEventListener('click',function(event){
       const link=event.target.closest&&event.target.closest('a[href]');
-      if(!link)return;
-      let target;
-      try{target=new URL(link.href,location.href);}catch(e){return;}
-      if(target.origin!==location.origin || !target.searchParams.has('logout'))return;
-      if(target.pathname!=='/chat' && target.pathname!=='/chat/')return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // Bypass client-side routing and replace the cached authenticated page.
-      target.searchParams.set('return_chat','1');
-      location.replace(target.href);
+      if(link){
+        let target;
+        try{target=new URL(link.href,location.href);}catch(e){target=null;}
+        if(target && target.origin===location.origin &&
+           /^\\/chat\\/?$/.test(target.pathname) && target.searchParams.has('logout')){
+          if(!window.confirm('Logout from 72Virgin AI?')){
+            event.preventDefault();event.stopImmediatePropagation();return;
+          }
+          setFlag(true);
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          target.searchParams.set('return_chat','1');
+          location.replace(target.href);
+          return;
+        }
+      }
+      // Only an intentional sign-in interaction can lift the logout guard.
+      if(chatPath() && getFlag() && (event.target.closest('.g_id_signin') ||
+          event.target.closest('button[type="submit"]'))){
+        setFlag(false);
+      }
     },true);
+    document.addEventListener('submit',function(event){
+      if(chatPath() && getFlag() && event.target.closest('form')){
+        setFlag(false);
+      }
+    },true);
+    // The existing native injection runs every ~1.6s; check again after AJAX
+    // navigation renders an authenticated chat screen without a page reload.
+    window.__virginChatLogoutCheck=enforce;
+    enforce();
+  } else if(window.__virginChatLogoutCheck){
+    window.__virginChatLogoutCheck();
   }
   if(!document.head || !document.body) return;
 
