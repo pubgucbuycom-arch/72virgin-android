@@ -520,3 +520,19 @@
   const header=document.getElementById('chatHeaderAvatar');
   if(header)window.__v29CompactVoiceObserver.observe(header,{attributes:true,attributeFilter:['src']});
 })();
+
+// APK-only main header shortcut; leave authentication and voice unchanged.
+(function(){
+ if(location.hostname!=='72virgin.com' && location.hostname!=='www.72virgin.com') return;
+ if(window.__virginChatShortcut) return;
+ window.__virginChatShortcut=true;
+ function refresh(){
+   document.querySelectorAll('button.article-header-btn').forEach(function(b){
+     b.setAttribute('onclick',"window.location.href='/chat'");
+     b.title='Chat'; b.setAttribute('aria-label','Chat');
+     var i=b.querySelector('i'); if(i) i.className='fas fa-comment-dots';
+   });
+ }
+ refresh();
+ new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
+})();
