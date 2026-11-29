@@ -1,5 +1,5 @@
 name: Build 72Virgin notification update
-# Rebuild requested after verifying bundled APK and Firebase source files.
+# Rebuild requested for v29 WebView login persistence fix.
 on: [push, workflow_dispatch]
 permissions:
   contents: read
