@@ -527,12 +527,16 @@
  if(!['72virgin.com','www.72virgin.com'].includes(location.hostname))return;
  if(window.__virginChatShortcut)return;
  window.__virginChatShortcut=true;
+ const shortcutStyle=document.createElement('style');
+ shortcutStyle.textContent='button.article-header-btn:not([data-v29-chat-ready]){visibility:hidden!important}';
+ (document.head||document.documentElement).appendChild(shortcutStyle);
  function refresh(){
    document.querySelectorAll('button.article-header-btn').forEach(function(b){
      b.removeAttribute('onclick');
      b.type='button';
      b.title='Chat';b.setAttribute('aria-label','Chat');
      var i=b.querySelector('i');if(i && i.className!=='fas fa-comment-dots')i.className='fas fa-comment-dots';
+     b.setAttribute('data-v29-chat-ready','1');
    });
  }
  window.addEventListener('click',function(e){
