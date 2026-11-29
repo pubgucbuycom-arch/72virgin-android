@@ -76,6 +76,8 @@ public final class VoicePlayerStyler {
                 if(injection!=null){
                     WebView w=findWebView(a.getWindow().getDecorView());
                     if(w!=null){
+                        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
+                        w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
                         if(url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
@@ -84,6 +86,7 @@ public final class VoicePlayerStyler {
                             w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
                             w.evaluateJavascript(injection,null);
+                            android.webkit.CookieManager.getInstance().flush();
                         }
                     }
                 }
@@ -96,12 +99,14 @@ public final class VoicePlayerStyler {
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true);
         ensureSpeech(a);
         active=new WeakReference<>(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
     }
     public static void pause(Activity a){
+        android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
             active.clear();
             MAIN.removeCallbacks(REFRESH);
