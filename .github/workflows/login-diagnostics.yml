@@ -1,0 +1,26 @@
+name: Native login diagnostics
+on:
+  push:
+    branches: [v29-voice-recovery-login-fix]
+    paths: ['.github/workflows/login-diagnostics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disassemble native DEX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsmali-java
+          mkdir -p diagnostics
+          for f in base/main.dex base/bridge.dex; do
+            java -cp '/usr/share/java/*' org.jf.baksmali.Main disassemble "$f" -o "diagnostics/$(basename "$f" .dex)"
+          done
+          grep -rilE 'google|oauth|CookieManager|chat\.72virgin' diagnostics > diagnostics/matching-files.txt || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-login-diagnostics
+          path: diagnostics
