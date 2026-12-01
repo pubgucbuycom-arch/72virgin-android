@@ -64,6 +64,41 @@ public final class VoicePlayerStyler {
             });
         }
     }
+
+    public static final class ImageBridge {
+        @android.webkit.JavascriptInterface public void shareImage(String data,String target){
+            Activity a=active.get(); if(a==null)return;
+            MAIN.post(()->{
+                try {
+                    if(data==null||!data.startsWith("data:image/png;base64,")||data.length()>28000000)throw new IllegalArgumentException();
+                    byte[] bytes=android.util.Base64.decode(data.substring(22),android.util.Base64.DEFAULT);
+                    if(bytes.length<8||bytes[0]!=(byte)137||bytes[1]!=80||bytes[2]!=78||bytes[3]!=71)throw new IllegalArgumentException();
+                    android.content.ContentValues v=new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"72Virgin-"+System.currentTimeMillis()+".png");
+                    v.put(android.provider.MediaStore.Images.Media.MIME_TYPE,"image/png");
+                    if(android.os.Build.VERSION.SDK_INT<29)throw new IllegalStateException("Android 10 required");
+                    v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/72Virgin");
+                    v.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+                    android.content.ContentResolver cr=a.getContentResolver();
+                    android.net.Uri uri=cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v);
+                    if(uri==null)throw new IllegalStateException();
+                    try {
+                        try(java.io.OutputStream out=cr.openOutputStream(uri)){if(out==null)throw new IllegalStateException();out.write(bytes);}
+                        v.clear();v.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);cr.update(uri,v,null,null);
+                    }catch(Exception e){cr.delete(uri,null,null);throw e;}
+                    android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    i.setType("image/png");i.putExtra(android.content.Intent.EXTRA_STREAM,uri);
+                    i.setClipData(android.content.ClipData.newRawUri("Image",uri));
+                    i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    String pkg="whatsapp".equalsIgnoreCase(target)?"com.whatsapp":"telegram".equalsIgnoreCase(target)?"org.telegram.messenger":"messenger".equalsIgnoreCase(target)?"com.facebook.orca":null;
+                    if(pkg!=null)i.setPackage(pkg);
+                    try{a.startActivity(pkg==null?android.content.Intent.createChooser(i,"Share image"):i);}
+                    catch(android.content.ActivityNotFoundException e){i.setPackage(null);a.startActivity(android.content.Intent.createChooser(i,"Share image"));}
+                }catch(Exception e){android.widget.Toast.makeText(a,"Unable to share image",android.widget.Toast.LENGTH_LONG).show();}
+            });
+        }
+    }
+    private static final ImageBridge IMAGE=new ImageBridge();
     private static final PaymentBridge PAYMENT=new PaymentBridge();
     private static final SpeechBridge SPEECH=new SpeechBridge();
     private static final Runnable REFRESH=new Runnable(){
@@ -85,6 +120,7 @@ public final class VoicePlayerStyler {
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
                             w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
+                            w.addJavascriptInterface(IMAGE,"P72Share");
                             w.evaluateJavascript(injection,null);
                         }
                     }
