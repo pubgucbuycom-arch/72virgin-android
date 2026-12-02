@@ -200,7 +200,7 @@ public final class VoicePlayerStyler {
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
-    private static long lastCacheCapture;
+    private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
         try {
             android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
@@ -306,9 +306,9 @@ public final class VoicePlayerStyler {
         }
     }
     private static void captureVisibleContent(Activity a,WebView w){
-        if(w==null||!hasConnection(a)||!hasSavedLogin(a)||cacheOwner(a)==null)return;
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastCacheCapture<8000)return;
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
+        String owner=cacheOwner(a);
+        if(owner==null)return;
         String url=w.getUrl();
         if(url==null)return;
         android.net.Uri uri=android.net.Uri.parse(url);
@@ -316,36 +316,50 @@ public final class VoicePlayerStyler {
         if(!"https".equalsIgnoreCase(uri.getScheme())||host==null||
             !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)||
               "chat.72virgin.com".equalsIgnoreCase(host)))return;
-        lastCacheCapture=now;
-        final String owner=cacheOwner(a);
         final String type="chat.72virgin.com".equalsIgnoreCase(host)?"chats":"home";
+        final String throttleKey=owner+"_"+type;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long previous=LAST_CACHE_CAPTURE.get(throttleKey);
+        if(previous!=null && now-previous<3000)return;
+        // The home and chat feeds need independent capture intervals.
+        LAST_CACHE_CAPTURE.put(throttleKey,now);
         String script="(function(){"+
             "if(document.readyState==='loading'||!document.body)return '[]';"+
             "var sel="+(type.equals("chats")
-               ? "'[data-msg-id],.message,.chat-message,.message-bubble'"
-               : "'article,.article-card,.post-card,.feed-item,.post-item'")+";"+
-            "var nodes=Array.from(document.querySelectorAll(sel)).filter(function(n){return n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'});"+
+               ? "'[data-msg-id],[data-message-id],[data-testid*=message],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,[class*=message-item],[class*=chat-message]'"
+               : "'article,[role=article],.article-card,.post-card,.feed-item,.post-item,[data-post-id],[data-article-id],[class*=feed-card],[class*=post-card]'")+";"+
+            "var nodes=Array.from(document.querySelectorAll(sel));"+
+            // Fall back to visible feed/chat container children if template classes change.
+            "if(!nodes.length){"+
+            "var roots=Array.from(document.querySelectorAll('main,[role=main],#chatMessages,#messages,.messages,.chat-messages,.feed,#feed,.feed-container')).filter(function(x){return x.getClientRects().length});"+
+            "roots.forEach(function(root){if(nodes.length)return;"+
+            "var children=Array.from(root.children).filter(function(x){return x.getClientRects().length});"+
+            "if(children.length>=2&&children.length<=100)nodes=children;});"+
+            "}"+
             "var seen=new Set(),out=[];"+
             "nodes.forEach(function(n){if(out.length>=25)return;"+
-            "if(n.querySelector('input[type=password],input[type=hidden]'))return;"+
+            "if(!n.getClientRects().length||getComputedStyle(n).visibility==='hidden')return;"+
+            "if(n.closest('nav,header,footer,aside,[role=navigation]'))return;"+
+            "if(n.matches('form,[role=form]')||n.querySelector('input[type=password],input[type=hidden],textarea,[contenteditable=true]'))return;"+
             "var t=(n.innerText||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
-            "if(t.length<8||seen.has(t))return;seen.add(t);out.push(t)});"+
+            "if(t.length<8||seen.has(t)||/^(home|chats|login|sign in|log out|retry connection)$/i.test(t))return;"+
+            "seen.add(t);out.push(t);});"+
             "return JSON.stringify(out);})()";
         try{
             w.evaluateJavascript(script,result->{
-                if(a.isFinishing()||a.isDestroyed()||owner==null||!owner.equals(cacheOwner(a)))return;
+                if(a.isFinishing()||a.isDestroyed()||!hasConnection(a)||!owner.equals(cacheOwner(a)))return;
                 try{
-                    // evaluateJavascript encodes the returned JSON string as a JS string.
                     String decoded=new org.json.JSONTokener(result).nextValue().toString();
                     org.json.JSONArray items=new org.json.JSONArray(decoded);
-                    if(items.length()==0)return; // never erase last good snapshot on blank page
+                    if(items.length()==0)return; // Never replace a good snapshot with an empty screen.
                     org.json.JSONArray clean=new org.json.JSONArray();
                     for(int i=0;i<Math.min(items.length(),25);i++){
                         String text=items.optString(i,"").trim();
                         if(text.length()>600)text=text.substring(0,600);
                         if(!text.isEmpty())clean.put(text);
                     }
-                    if(clean.length()>0)cachePrefs(a).edit().putString(owner+"_"+type,clean.toString()).apply();
+                    if(clean.length()>0)
+                        cachePrefs(a).edit().putString(owner+"_"+type,clean.toString()).apply();
                 }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot skipped",ex);}
             });
         }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot capture skipped",ex);}
