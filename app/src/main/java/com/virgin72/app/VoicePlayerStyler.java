@@ -199,6 +199,7 @@ public final class VoicePlayerStyler {
     private static long resumedAt;
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
+    private static long lastCacheCapture;
     private static boolean hasConnection(Activity a) {
         try {
             android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
@@ -234,6 +235,119 @@ public final class VoicePlayerStyler {
             }
             return uid&&remember&&!signedOut;
         }catch(Exception ignored){return false;}
+    }
+
+    // Cache only already-visible text, never cookies, tokens, forms or hidden elements.
+    // Keep data per signed-in account in application-private storage. This is a
+    // limited, read-only offline snapshot, not message sync or background delivery.
+    private static String cacheOwner(Activity a){
+        try{
+            String cookies=android.webkit.CookieManager.getInstance().getCookie("https://72virgin.com/");
+            if(cookies==null||!hasSavedLogin(a))return null;
+            for(String part:cookies.split(";")){
+                String p=part.trim();
+                if(p.startsWith("72virgin_user_id=")){
+                    String uid=p.substring("72virgin_user_id=".length()).trim();
+                    if(uid.isEmpty())return null;
+                    byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(uid.getBytes(StandardCharsets.UTF_8));
+                    StringBuilder out=new StringBuilder();
+                    for(byte b:digest)out.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+                    return out.toString();
+                }
+            }
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Account cache identification skipped",ex);}
+        return null;
+    }
+    private static android.content.SharedPreferences cachePrefs(Activity a){
+        return a.getSharedPreferences("offline_readonly_v1",android.content.Context.MODE_PRIVATE);
+    }
+    private static java.util.ArrayList<String> readCachedItems(Activity a,String type){
+        java.util.ArrayList<String> out=new java.util.ArrayList<>();
+        String owner=cacheOwner(a);
+        if(owner==null)return out;
+        try{
+            String raw=cachePrefs(a).getString(owner+"_"+type,"[]");
+            org.json.JSONArray items=new org.json.JSONArray(raw);
+            for(int i=0;i<Math.min(25,items.length());i++){
+                String text=items.optString(i,"").trim();
+                if(!text.isEmpty())out.add(text);
+            }
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Offline cache read skipped",ex);}
+        return out;
+    }
+    private static void renderCachedItems(Activity a,android.widget.LinearLayout list,String type){
+        list.removeAllViews();
+        java.util.ArrayList<String> entries=readCachedItems(a,type);
+        if(entries.isEmpty()){
+            android.widget.TextView empty=new android.widget.TextView(a);
+            empty.setText(type.equals("chats")?"No previously viewed chat messages saved on this device. Open chats online once to cache visible messages.":"No previously viewed posts saved on this device. Open Home online once to cache visible posts.");
+            empty.setTextSize(14);
+            empty.setGravity(android.view.Gravity.CENTER);
+            empty.setTextColor(android.graphics.Color.rgb(100,110,129));
+            empty.setPadding(dp(a,12),dp(a,22),dp(a,12),dp(a,22));
+            list.addView(empty);
+            return;
+        }
+        for(String entry:entries){
+            android.widget.TextView item=new android.widget.TextView(a);
+            item.setText(entry);
+            item.setTextColor(android.graphics.Color.rgb(31,41,59));
+            item.setTextSize(15);
+            item.setPadding(dp(a,16),dp(a,14),dp(a,16),dp(a,14));
+            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+            bg.setColor(android.graphics.Color.WHITE);
+            bg.setCornerRadius(dp(a,12));
+            bg.setStroke(dp(a,1),android.graphics.Color.rgb(224,228,234));
+            item.setBackground(bg);
+            android.widget.LinearLayout.LayoutParams p=new android.widget.LinearLayout.LayoutParams(-1,-2);
+            p.bottomMargin=dp(a,10);
+            list.addView(item,p);
+        }
+    }
+    private static void captureVisibleContent(Activity a,WebView w){
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a)||cacheOwner(a)==null)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastCacheCapture<8000)return;
+        String url=w.getUrl();
+        if(url==null)return;
+        android.net.Uri uri=android.net.Uri.parse(url);
+        String host=uri.getHost();
+        if(!"https".equalsIgnoreCase(uri.getScheme())||host==null||
+            !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)||
+              "chat.72virgin.com".equalsIgnoreCase(host)))return;
+        lastCacheCapture=now;
+        final String owner=cacheOwner(a);
+        final String type="chat.72virgin.com".equalsIgnoreCase(host)?"chats":"home";
+        String script="(function(){"+
+            "if(document.readyState==='loading'||!document.body)return '[]';"+
+            "var sel="+(type.equals("chats")
+               ? "'[data-msg-id],.message,.chat-message,.message-bubble'"
+               : "'article,.article-card,.post-card,.feed-item,.post-item'")+";"+
+            "var nodes=Array.from(document.querySelectorAll(sel)).filter(function(n){return n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'});"+
+            "var seen=new Set(),out=[];"+
+            "nodes.forEach(function(n){if(out.length>=25)return;"+
+            "if(n.querySelector('input[type=password],input[type=hidden]'))return;"+
+            "var t=(n.innerText||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
+            "if(t.length<8||seen.has(t))return;seen.add(t);out.push(t)});"+
+            "return JSON.stringify(out);})()";
+        try{
+            w.evaluateJavascript(script,result->{
+                if(a.isFinishing()||a.isDestroyed()||owner==null||!owner.equals(cacheOwner(a)))return;
+                try{
+                    // evaluateJavascript encodes the returned JSON string as a JS string.
+                    String decoded=new org.json.JSONTokener(result).nextValue().toString();
+                    org.json.JSONArray items=new org.json.JSONArray(decoded);
+                    if(items.length()==0)return; // never erase last good snapshot on blank page
+                    org.json.JSONArray clean=new org.json.JSONArray();
+                    for(int i=0;i<Math.min(items.length(),25);i++){
+                        String text=items.optString(i,"").trim();
+                        if(text.length()>600)text=text.substring(0,600);
+                        if(!text.isEmpty())clean.put(text);
+                    }
+                    if(clean.length()>0)cachePrefs(a).edit().putString(owner+"_"+type,clean.toString()).apply();
+                }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot skipped",ex);}
+            });
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot capture skipped",ex);}
     }
     // A bundled, native login shell is available even on a clean install
     // with no cached website. Google authentication itself requires internet.
@@ -309,6 +423,14 @@ public final class VoicePlayerStyler {
             android.widget.LinearLayout.LayoutParams dp2=new android.widget.LinearLayout.LayoutParams(-1,-2);
             dp2.topMargin=dp(a,12);
             main.addView(detail,dp2);
+            android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+            scroll.setFillViewport(false);
+            android.widget.LinearLayout cachedList=new android.widget.LinearLayout(a);
+            cachedList.setOrientation(android.widget.LinearLayout.VERTICAL);
+            scroll.addView(cachedList,new android.widget.ScrollView.LayoutParams(-1,-2));
+            android.widget.LinearLayout.LayoutParams scrollParams=new android.widget.LinearLayout.LayoutParams(-1,0,1f);
+            scrollParams.topMargin=dp(a,20);
+            main.addView(scroll,scrollParams);
             Runnable[] render=new Runnable[2];
             render[0]=()->{
                 homeTab.setTextColor(android.graphics.Color.rgb(27,85,207));
@@ -316,7 +438,8 @@ public final class VoicePlayerStyler {
                 chatTab.setTextColor(android.graphics.Color.rgb(110,119,137));
                 chatTab.setTypeface(null,android.graphics.Typeface.NORMAL);
                 message.setText("You're on Home");
-                detail.setText("Your sign-in is saved. New posts and content need an internet connection.");
+                detail.setText("Previously viewed posts (read-only). New content needs internet.");
+                renderCachedItems(a,cachedList,"home");
             };
             render[1]=()->{
                 chatTab.setTextColor(android.graphics.Color.rgb(27,85,207));
@@ -324,7 +447,8 @@ public final class VoicePlayerStyler {
                 homeTab.setTextColor(android.graphics.Color.rgb(110,119,137));
                 homeTab.setTypeface(null,android.graphics.Typeface.NORMAL);
                 message.setText("Chats");
-                detail.setText("No conversations stored offline yet. Connect to load your chat history.");
+                detail.setText("Previously viewed messages (read-only). Open chats online to update.");
+                renderCachedItems(a,cachedList,"chats");
             };
             homeTab.setOnClickListener(clicked->render[0].run());
             chatTab.setOnClickListener(clicked->render[1].run());
@@ -505,6 +629,7 @@ public final class VoicePlayerStyler {
                             w.evaluateJavascript(injection,null);
                             android.webkit.CookieManager.getInstance().flush();
                         }
+                        captureVisibleContent(a,w);
                     }
                 }
             } catch(Exception ex){
