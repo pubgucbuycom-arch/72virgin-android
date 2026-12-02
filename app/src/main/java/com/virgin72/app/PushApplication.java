@@ -139,7 +139,7 @@ public final class PushApplication extends Application implements Application.Ac
         if(!launcher(a)||a.isFinishing()||a.isDestroyed())return;
         if(!startingSurfaces.containsKey(a))return;
         android.webkit.WebView w=findWebView(a.getWindow().getDecorView());
-        if(w!=null && VoicePlayerStyler.offlineFallbackShown(a)){
+        if(VoicePlayerStyler.offlineFallbackShown(a)){
             releaseStartup(a);
             return;
         }
