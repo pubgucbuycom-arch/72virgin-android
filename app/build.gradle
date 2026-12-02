@@ -9,8 +9,8 @@ android {
         applicationId 'com.virgin72.app'
         minSdk 21
         targetSdk 36
-        versionCode 36
-        versionName '1.9.0'
+        versionCode 37
+        versionName '1.9.1'
         multiDexEnabled true
     }
     buildTypes { release { minifyEnabled false; shrinkResources false } }
