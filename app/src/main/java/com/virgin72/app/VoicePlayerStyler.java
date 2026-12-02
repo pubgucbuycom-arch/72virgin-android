@@ -190,6 +190,103 @@ public final class VoicePlayerStyler {
             });
         }catch(Exception ignored){GOOGLE_PROBING.remove(webView);}
     }
+
+    // Native offline fallback: only cover a blank/error WebView. A cached
+    // webpage remains visible and can still be read without a connection.
+    private static final java.util.WeakHashMap<Activity,android.view.View> OFFLINE_VIEWS=new java.util.WeakHashMap<>();
+    private static long resumedAt;
+    private static boolean hasConnection(Activity a) {
+        try {
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo info=cm==null?null:cm.getActiveNetworkInfo();
+            return info!=null&&info.isConnected();
+        }catch(SecurityException e){
+            android.util.Log.w("72VirginOffline","Network permission unavailable",e);
+            return true;
+        }
+    }
+    private static int dp(Activity a,float n) {
+        return (int)(n*a.getResources().getDisplayMetrics().density+0.5f);
+    }
+    private static void showOfflineFallback(Activity a,WebView w) {
+        if(OFFLINE_VIEWS.get(a)!=null)return;
+        android.view.View decor=a.getWindow().getDecorView();
+        if(!(decor instanceof android.widget.FrameLayout))return;
+        android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setGravity(android.view.Gravity.CENTER);
+        panel.setPadding(dp(a,28),dp(a,24),dp(a,28),dp(a,24));
+        panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
+        android.widget.TextView logo=new android.widget.TextView(a);
+        logo.setText("72Virgin");
+        logo.setTextSize(29);
+        logo.setTypeface(null,android.graphics.Typeface.BOLD);
+        logo.setTextColor(android.graphics.Color.rgb(23,32,48));
+        logo.setGravity(android.view.Gravity.CENTER);
+        panel.addView(logo);
+        android.widget.TextView heading=new android.widget.TextView(a);
+        heading.setText("You're offline");
+        heading.setTextSize(22);
+        heading.setTypeface(null,android.graphics.Typeface.BOLD);
+        heading.setTextColor(android.graphics.Color.rgb(23,32,48));
+        heading.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams hp=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        hp.topMargin=dp(a,28); panel.addView(heading,hp);
+        android.widget.TextView detail=new android.widget.TextView(a);
+        detail.setText("Connect to the internet to open the login page and sign in with Google. Previously loaded pages may still work offline.");
+        detail.setTextSize(15);
+        detail.setTextColor(android.graphics.Color.rgb(92,104,121));
+        detail.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams tp=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        tp.topMargin=dp(a,12); panel.addView(detail,tp);
+        android.widget.Button retry=new android.widget.Button(a);
+        retry.setText("Retry connection");
+        retry.setAllCaps(false);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(android.graphics.Color.rgb(28,81,211));
+        bg.setCornerRadius(dp(a,24));
+        retry.setBackground(bg);
+        retry.setTextColor(android.graphics.Color.WHITE);
+        android.widget.LinearLayout.LayoutParams bp=new android.widget.LinearLayout.LayoutParams(dp(a,210),dp(a,50));
+        bp.topMargin=dp(a,26);panel.addView(retry,bp);
+        retry.setOnClickListener(v->{
+            if(hasConnection(a)){
+                hideOfflineFallback(a);
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                w.reload();
+            }else{
+                android.widget.Toast.makeText(a,"No internet connection",android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        android.widget.FrameLayout.LayoutParams fp=new android.widget.FrameLayout.LayoutParams(-1,-1);
+        root.addView(panel,fp);
+        panel.bringToFront();
+        OFFLINE_VIEWS.put(a,panel);
+    }
+    private static void hideOfflineFallback(Activity a){
+        android.view.View v=OFFLINE_VIEWS.remove(a);
+        if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)v.getParent()).removeView(v);
+    }
+    private static void updateOfflineFallback(Activity a,WebView w){
+        if(hasConnection(a)){
+            boolean shown=OFFLINE_VIEWS.containsKey(a);
+            hideOfflineFallback(a);
+            if(shown){
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                w.reload();
+            }
+            return;
+        }
+        if(OFFLINE_VIEWS.containsKey(a)||android.os.SystemClock.elapsedRealtime()-resumedAt<2800)return;
+        w.evaluateJavascript("(function(){if(document.readyState==='loading')return 'loading';"+
+            "var b=document.body;if(!b)return 'blank';var t=(b.innerText||'').trim();"+
+            "return (!t||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(t))?'blank':'content';})()",
+            result->{if(active.get()!=a||hasConnection(a))return;
+                if("\"blank\"".equals(result))showOfflineFallback(a,w);
+            });
+    }
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
             Activity a=active.get();
@@ -200,6 +297,7 @@ public final class VoicePlayerStyler {
                 if(injection!=null){
                     WebView w=findWebView(a.getWindow().getDecorView());
                     if(w!=null){
+                        updateOfflineFallback(a,w);
                         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
                         w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
@@ -229,12 +327,14 @@ public final class VoicePlayerStyler {
         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
         ensureSpeech(a);
         active=new WeakReference<>(a);
+        resumedAt=android.os.SystemClock.elapsedRealtime();
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
+            hideOfflineFallback(a);
             active.clear();
             MAIN.removeCallbacks(REFRESH);
         }
