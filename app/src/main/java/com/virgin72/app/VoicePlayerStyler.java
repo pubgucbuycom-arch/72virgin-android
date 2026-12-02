@@ -181,10 +181,10 @@ public final class VoicePlayerStyler {
               "return typeof window.VirginGoogleSignIn==='undefined'?'reload':'ready';})()",state->{
                 GOOGLE_PROBING.remove(webView);
                 if(!isTrustedPage(webView))return;
-                if("\\"reload\\"".equals(state)){
+                if("\"reload\"".equals(state)){
                     GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
                     webView.reload();
-                }else if("\\"ready\\"".equals(state)){
+                }else if("\"ready\"".equals(state)){
                     GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
                 }
             });
