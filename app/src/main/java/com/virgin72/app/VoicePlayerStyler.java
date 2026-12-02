@@ -549,7 +549,8 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
-        if(!hasConnection(a)){showOfflineAtLaunch(a);return;}
+        // Offline does not imply an empty page: let the original chat service worker
+        // restore authenticated HTML and the existing IndexedDB chat history.
         WebView w=findWebView(a.getWindow().getDecorView());
         if(w==null){showStartupFailure(a);return;}
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
@@ -575,9 +576,11 @@ public final class VoicePlayerStyler {
     }
     // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
-        if(a!=null && !a.isFinishing() && !a.isDestroyed()
-            && "com.virgin72.app.MainActivity".equals(a.getClass().getName())
-            && !hasConnection(a))showOfflineFallback(a,null);
+        if(a==null||a.isFinishing()||a.isDestroyed()||
+            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
+        // A signed-in device should first try the locally saved ORIGINAL chat UI.
+        // Login fallback remains instant for devices that are signed out.
+        if(!hasSavedLogin(a))showOfflineFallback(a,null);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
@@ -586,7 +589,9 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            showOfflineAtLaunch(a);
+            if(!hasSavedLogin(a))showOfflineAtLaunch(a);
+            else if(android.os.SystemClock.elapsedRealtime()-resumedAt>7500)
+                checkStartupPage(a);
             return;
         }
         if(Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
