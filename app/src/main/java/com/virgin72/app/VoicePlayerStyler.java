@@ -182,8 +182,10 @@ public final class VoicePlayerStyler {
                 GOOGLE_PROBING.remove(webView);
                 if(!isTrustedPage(webView))return;
                 if("\"reload\"".equals(state)){
+                    // Avoid a forced WebView reload during the first ever login,
+                    // which could interrupt session initialization. The bridge
+                    // remains installed for the next normal navigation.
                     GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
-                    webView.reload();
                 }else if("\"ready\"".equals(state)){
                     GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
                 }
@@ -195,10 +197,18 @@ public final class VoicePlayerStyler {
     // webpage remains visible and can still be read without a connection.
     private static final java.util.WeakHashMap<Activity,android.view.View> OFFLINE_VIEWS=new java.util.WeakHashMap<>();
     private static long resumedAt;
+    private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static boolean hasConnection(Activity a) {
         try {
             android.net.ConnectivityManager cm=(android.net.ConnectivityManager)a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
             android.net.NetworkInfo info=cm==null?null:cm.getActiveNetworkInfo();
+            if(android.os.Build.VERSION.SDK_INT>=23){
+                android.net.Network active=cm==null?null:cm.getActiveNetwork();
+                android.net.NetworkCapabilities caps=active==null?null:cm.getNetworkCapabilities(active);
+                return caps!=null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            }
             return info!=null&&info.isConnected();
         }catch(SecurityException e){
             android.util.Log.w("72VirginOffline","Network permission unavailable",e);
@@ -252,7 +262,10 @@ public final class VoicePlayerStyler {
         android.widget.LinearLayout.LayoutParams t=new android.widget.LinearLayout.LayoutParams(-1,-2);
         t.topMargin=dp(a,25); panel.addView(title,t);
         android.widget.TextView status=new android.widget.TextView(a);
-        status.setText(savedLogin?"You are offline. Your sign-in is saved on this phone. Connect to sync your chats and continue.":"You are offline. Connect to the internet to sign in.");
+        boolean failed=Boolean.TRUE.equals(STARTUP_FAILED.get(a));
+        status.setText(failed
+            ? (savedLogin?"Your sign-in is saved, but the site could not load. Check internet and retry.":"The site could not load. Check internet and retry to sign in.")
+            : (savedLogin?"You are offline. Your sign-in is saved on this phone. Connect to sync your chats and continue.":"You are offline. Connect to the internet to sign in."));
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
@@ -283,11 +296,19 @@ public final class VoicePlayerStyler {
         rp.topMargin=dp(a,14);panel.addView(retry,rp);
         retry.setOnClickListener(v->{
             if(hasConnection(a)){
-                hideOfflineFallback(a);
                 WebView w=findWebView(a.getWindow().getDecorView());
                 if(w!=null){
+                    status.setText("Trying to connect...");
                     w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
                     w.reload();
+                    // Keep overlay up while retry is actually loading.
+                    MAIN.postDelayed(()->{
+                        if(OFFLINE_VIEWS.containsKey(a) && !a.isFinishing() && !a.isDestroyed()){
+                            checkStartupPage(a);
+                            if(OFFLINE_VIEWS.containsKey(a))
+                                status.setText("Still unable to connect. Please retry.");
+                        }
+                    },9000);
                 }
             }else{
                 android.widget.Toast.makeText(a,"No internet connection",android.widget.Toast.LENGTH_SHORT).show();
@@ -298,6 +319,33 @@ public final class VoicePlayerStyler {
         OFFLINE_VIEWS.put(a,panel);
     }
     public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
+    public static void checkStartupPage(Activity a){
+        if(a==null||a.isFinishing()||a.isDestroyed() ||
+            !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
+        if(!hasConnection(a)){showOfflineAtLaunch(a);return;}
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(w==null){showStartupFailure(a);return;}
+        if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
+        CHECKING_READY.put(w,Boolean.TRUE);
+        try{
+            w.evaluateJavascript("(function(){if(document.readyState==='loading'||!document.body)return 'wait';"+
+                "var text=(document.body.innerText||'').trim();"+
+                "if(!text||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(text))return 'wait';"+
+                "return text.length>20||document.querySelector('input,textarea,button')?'ready':'wait';})()",result->{
+                    CHECKING_READY.remove(w);
+                    if(a.isFinishing()||a.isDestroyed())return;
+                    if("\"ready\"".equals(result)){
+                        STARTUP_FAILED.remove(a);
+                        hideOfflineFallback(a);
+                    }else showStartupFailure(a);
+                });
+        }catch(Exception e){CHECKING_READY.remove(w);showStartupFailure(a);}
+    }
+    private static void showStartupFailure(Activity a){
+        if(a.isFinishing()||a.isDestroyed())return;
+        STARTUP_FAILED.put(a,Boolean.TRUE);
+        showOfflineFallback(a,null);
+    }
     // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
         if(a!=null && !a.isFinishing() && !a.isDestroyed()
@@ -311,13 +359,18 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            // Do not inspect the page: offline WebViews can remain in loading state forever.
             showOfflineAtLaunch(a);
             return;
         }
+        if(Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
+            // A connected network alone is not proof of a loaded page.
+            if(w!=null)checkStartupPage(a);
+            return;
+        }
         boolean wasOffline=OFFLINE_VIEWS.containsKey(a);
-        hideOfflineFallback(a);
         if(wasOffline && w!=null){
+            // Offline has ended. Reload before dismissing the fallback.
+            STARTUP_FAILED.put(a,Boolean.TRUE);
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             w.reload();
         }
@@ -371,6 +424,7 @@ public final class VoicePlayerStyler {
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
+            STARTUP_FAILED.remove(a);
             hideOfflineFallback(a);
             active.clear();
             MAIN.removeCallbacks(REFRESH);
