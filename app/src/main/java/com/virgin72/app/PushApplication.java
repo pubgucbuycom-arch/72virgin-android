@@ -29,6 +29,7 @@ public final class PushApplication extends Application implements Application.Ac
     @Override public void onActivityResumed(Activity a){
         configureOffline(a.getWindow().getDecorView());
         VoicePlayerStyler.resume(a);
+        VoicePlayerStyler.showOfflineAtLaunch(a);
         appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
             PollingPush.foreground(this,true);
@@ -139,6 +140,8 @@ public final class PushApplication extends Application implements Application.Ac
         if(!launcher(a)||a.isFinishing()||a.isDestroyed())return;
         if(!startingSurfaces.containsKey(a))return;
         android.webkit.WebView w=findWebView(a.getWindow().getDecorView());
+        // This surface must never trap the user behind "Opening..." offline.
+        VoicePlayerStyler.showOfflineAtLaunch(a);
         if(VoicePlayerStyler.offlineFallbackShown(a)){
             releaseStartup(a);
             return;
@@ -176,6 +179,8 @@ public final class PushApplication extends Application implements Application.Ac
     @Override public void onActivityCreated(Activity a,Bundle b){
         if(!launcher(a))return;
         addStartupSurface(a);
+        // Offline launch never waits for the remote WebView to finish loading.
+        VoicePlayerStyler.showOfflineAtLaunch(a);
         long started=android.os.SystemClock.elapsedRealtime();
         ui.postDelayed(()->probeStartup(a,started),120);
     }
