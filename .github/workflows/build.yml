@@ -54,6 +54,30 @@ jobs:
           name: 72Virgin-v29-installable-TEST-ONLY
           path: 72Virgin_v29_TEST_ONLY_signed.apk
 
+      - name: Build Android App Bundle with original native DEX
+        run: |
+          set -eu
+          gradle :app:bundleRelease --stacktrace
+          python3 - <<'PY'
+          import zipfile, re
+          from pathlib import Path
+          source = Path('app/build/outputs/bundle/release/app-release.aab')
+          with zipfile.ZipFile(source) as src, zipfile.ZipFile('72Virgin-release-unsigned.aab','w',zipfile.ZIP_DEFLATED) as dst:
+              for item in src.infolist():
+                  dst.writestr(item, src.read(item))
+              dex = [n for n in src.namelist() if re.fullmatch(r'base/dex/classes(\d*)\.dex',n)]
+              assert dex
+              for i,name in enumerate(['main.dex','bridge.dex'],len(dex)+1):
+                  dst.write(Path('base')/name,f'base/dex/classes{i}.dex')
+          PY
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o /tmp/bundletool.jar
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-release-unsigned.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-AAB-for-upload-signing
+          path: 72Virgin-release-unsigned.aab
+          if-no-files-found: error
+
       - name: Report APK build run ID for automated download
         if: always()
         env:
