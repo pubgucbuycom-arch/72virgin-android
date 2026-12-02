@@ -316,7 +316,11 @@ public final class VoicePlayerStyler {
         if(!"https".equalsIgnoreCase(uri.getScheme())||host==null||
             !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)||
               "chat.72virgin.com".equalsIgnoreCase(host)))return;
-        final String type="chat.72virgin.com".equalsIgnoreCase(host)?"chats":"home";
+        // Chat can be hosted on the main site under /chat or /messages.
+        String pathPart=uri.getPath()==null?"":uri.getPath().toLowerCase(java.util.Locale.ROOT);
+        boolean chatPage="chat.72virgin.com".equalsIgnoreCase(host) ||
+            pathPart.matches(".*/(?:chat|chats|messages|inbox)(?:/.*)?");
+        final String type=chatPage?"chats":"home";
         final String throttleKey=owner+"_"+type;
         long now=android.os.SystemClock.elapsedRealtime();
         Long previous=LAST_CACHE_CAPTURE.get(throttleKey);
@@ -326,12 +330,12 @@ public final class VoicePlayerStyler {
         String script="(function(){"+
             "if(document.readyState==='loading'||!document.body)return '[]';"+
             "var sel="+(type.equals("chats")
-               ? "'[data-msg-id],[data-message-id],[data-testid*=message],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,[class*=message-item],[class*=chat-message]'"
+               ? "'[data-msg-id],[data-message-id],[data-testid*=message],[data-testid*=bubble],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.bubble,.incoming,.outgoing,[class*=message-item],[class*=chat-message],[class*=messageBubble],[class*=message-bubble],[class*=bubble]'"
                : "'article,[role=article],.article-card,.post-card,.feed-item,.post-item,[data-post-id],[data-article-id],[class*=feed-card],[class*=post-card]'")+";"+
             "var nodes=Array.from(document.querySelectorAll(sel));"+
             // Fall back to visible feed/chat container children if template classes change.
             "if(!nodes.length){"+
-            "var roots=Array.from(document.querySelectorAll('main,[role=main],#chatMessages,#messages,.messages,.chat-messages,.feed,#feed,.feed-container')).filter(function(x){return x.getClientRects().length});"+
+            "var roots=Array.from(document.querySelectorAll('main,[role=main],#chatMessages,#messages,.messages,.chat-messages,.message-list,.conversation-messages,.chat-body,.feed,#feed,.feed-container')).filter(function(x){return x.getClientRects().length});"+
             "roots.forEach(function(root){if(nodes.length)return;"+
             "var children=Array.from(root.children).filter(function(x){return x.getClientRects().length});"+
             "if(children.length>=2&&children.length<=100)nodes=children;});"+
@@ -340,8 +344,8 @@ public final class VoicePlayerStyler {
             "nodes.forEach(function(n){if(out.length>=25)return;"+
             "if(!n.getClientRects().length||getComputedStyle(n).visibility==='hidden')return;"+
             "if(n.closest('nav,header,footer,aside,[role=navigation]'))return;"+
-            "if(n.matches('form,[role=form]')||n.querySelector('input[type=password],input[type=hidden],textarea,[contenteditable=true]'))return;"+
-            "var t=(n.innerText||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
+            "if(n.matches('form,[role=form],input,textarea,[contenteditable=true]')||n.querySelector('input[type=password]'))return;"+
+            "var t=(n.textContent||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
             "if(t.length<8||seen.has(t)||/^(home|chats|login|sign in|log out|retry connection)$/i.test(t))return;"+
             "seen.add(t);out.push(t);});"+
             "return JSON.stringify(out);})()";
