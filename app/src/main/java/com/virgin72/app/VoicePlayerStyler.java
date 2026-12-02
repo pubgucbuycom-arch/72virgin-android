@@ -167,6 +167,29 @@ public final class VoicePlayerStyler {
     private static final ImageBridge IMAGE=new ImageBridge();
     private static final PaymentBridge PAYMENT=new PaymentBridge();
     private static final SpeechBridge SPEECH=new SpeechBridge();
+    // A JavaScript interface registered after navigation becomes visible only on
+    // the *next* page load. Refresh once on a page containing the login widget.
+    // Leave the signed-in chat and other pages untouched.
+    private static final java.util.WeakHashMap<WebView,Boolean> GOOGLE_BOOTSTRAPPED=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<WebView,Boolean> GOOGLE_PROBING=new java.util.WeakHashMap<>();
+    private static void ensureGoogleBridgeReady(WebView webView){
+        if(GOOGLE_BOOTSTRAPPED.containsKey(webView)||GOOGLE_PROBING.containsKey(webView))return;
+        GOOGLE_PROBING.put(webView,Boolean.TRUE);
+        try{
+            webView.evaluateJavascript("(function(){if(document.readyState==='loading')return 'loading';"+
+              "if(!document.querySelector('.google-signin-wrap'))return 'absent';"+
+              "return typeof window.VirginGoogleSignIn==='undefined'?'reload':'ready';})()",state->{
+                GOOGLE_PROBING.remove(webView);
+                if(!isTrustedPage(webView))return;
+                if("\\"reload\\"".equals(state)){
+                    GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
+                    webView.reload();
+                }else if("\\"ready\\"".equals(state)){
+                    GOOGLE_BOOTSTRAPPED.put(webView,Boolean.TRUE);
+                }
+            });
+        }catch(Exception ignored){GOOGLE_PROBING.remove(webView);}
+    }
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
             Activity a=active.get();
@@ -188,6 +211,7 @@ public final class VoicePlayerStyler {
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
                             w.addJavascriptInterface(IMAGE,"VirginImageShare");
                             w.addJavascriptInterface(GOOGLE,"VirginGoogleSignIn");
+                            ensureGoogleBridgeReady(w);
                             w.evaluateJavascript(injection,null);
                             android.webkit.CookieManager.getInstance().flush();
                         }
