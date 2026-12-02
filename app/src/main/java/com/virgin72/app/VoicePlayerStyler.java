@@ -99,6 +99,71 @@ public final class VoicePlayerStyler {
             });
         }
     }
+    // Explicit Google button uses Android's device account chooser; the website keeps
+    // responsibility for verifying the ID token and creating its own session cookie.
+    private static final String GOOGLE_WEB_CLIENT_ID="778119589279-5u5h71qmf1fpuf8kp1o5d3mmoo6b0q4r.apps.googleusercontent.com";
+    private static boolean googleRequestActive;
+    private static boolean isTrustedPage(WebView w) {
+        if(w==null)return false;
+        try {
+            android.net.Uri u=android.net.Uri.parse(w.getUrl());
+            String host=u.getHost();
+            return "https".equalsIgnoreCase(u.getScheme()) &&
+                ("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)||"chat.72virgin.com".equalsIgnoreCase(host));
+        } catch(Exception e){return false;}
+    }
+    private static void googleReply(Activity a,String token,String message) {
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(!isTrustedPage(w))return;
+        String script= token!=null
+            ? "window.p72NativeGoogleComplete&&window.p72NativeGoogleComplete("+org.json.JSONObject.quote(token)+")"
+            : "window.p72NativeGoogleError&&window.p72NativeGoogleError("+org.json.JSONObject.quote(message==null?"Google sign-in failed":message)+")";
+        w.evaluateJavascript(script,null);
+    }
+    public static final class GoogleBridge {
+        @android.webkit.JavascriptInterface public void start() {
+            MAIN.post(()->{
+                Activity a=active.get();
+                if(a==null||a.isFinishing()||a.isDestroyed()||googleRequestActive)return;
+                WebView w=findWebView(a.getWindow().getDecorView());
+                if(!isTrustedPage(w))return;
+                googleRequestActive=true;
+                try {
+                    com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption option =
+                        new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(GOOGLE_WEB_CLIENT_ID).build();
+                    androidx.credentials.GetCredentialRequest request =
+                        new androidx.credentials.GetCredentialRequest.Builder().addCredentialOption(option).build();
+                    androidx.credentials.CredentialManager.create(a).getCredentialAsync(
+                        a,request,null,androidx.core.content.ContextCompat.getMainExecutor(a),
+                        new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse,androidx.credentials.exceptions.GetCredentialException>(){
+                            @Override public void onResult(androidx.credentials.GetCredentialResponse response) {
+                                googleRequestActive=false;
+                                try {
+                                    androidx.credentials.Credential credential=response.getCredential();
+                                    if(!(credential instanceof androidx.credentials.CustomCredential))throw new IllegalArgumentException("Unsupported credential");
+                                    androidx.credentials.CustomCredential custom=(androidx.credentials.CustomCredential)credential;
+                                    if(!com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(custom.getType()))
+                                        throw new IllegalArgumentException("Incorrect credential type");
+                                    String token=com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(custom.getData()).getIdToken();
+                                    googleReply(a,token,null);
+                                }catch(Exception ex){android.util.Log.w("72VirginGoogle","Credential parse failed",ex);googleReply(a,null,"Unable to sign in with Google. Please try again.");}
+                            }
+                            @Override public void onError(androidx.credentials.exceptions.GetCredentialException e) {
+                                googleRequestActive=false;
+                                if(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException){googleReply(a,null,"Google sign-in cancelled");return;}
+                                android.util.Log.w("72VirginGoogle","Native sign-in failed",e);
+                                googleReply(a,null,"Google sign-in unavailable. Check Google Play services and app configuration.");
+                            }
+                        });
+                }catch(Exception e){
+                    googleRequestActive=false;
+                    android.util.Log.w("72VirginGoogle","Cannot start account picker",e);
+                    googleReply(a,null,"Google sign-in unavailable on this phone.");
+                }
+            });
+        }
+    }
+    private static final GoogleBridge GOOGLE=new GoogleBridge();
     private static final ImageBridge IMAGE=new ImageBridge();
     private static final PaymentBridge PAYMENT=new PaymentBridge();
     private static final SpeechBridge SPEECH=new SpeechBridge();
@@ -122,6 +187,7 @@ public final class VoicePlayerStyler {
                             w.addJavascriptInterface(SPEECH,"VirginCallSpeech");
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
                             w.addJavascriptInterface(IMAGE,"VirginImageShare");
+                            w.addJavascriptInterface(GOOGLE,"VirginGoogleSignIn");
                             w.evaluateJavascript(injection,null);
                             android.webkit.CookieManager.getInstance().flush();
                         }
