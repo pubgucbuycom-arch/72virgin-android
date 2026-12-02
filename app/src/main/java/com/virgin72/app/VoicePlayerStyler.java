@@ -198,6 +198,7 @@ public final class VoicePlayerStyler {
     private static final java.util.WeakHashMap<Activity,android.view.View> OFFLINE_VIEWS=new java.util.WeakHashMap<>();
     private static long resumedAt;
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static long lastCacheCapture;
     private static boolean hasConnection(Activity a) {
@@ -589,9 +590,23 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            if(!hasSavedLogin(a))showOfflineAtLaunch(a);
-            else if(android.os.SystemClock.elapsedRealtime()-resumedAt>7500)
-                checkStartupPage(a);
+            if(!hasSavedLogin(a)){
+                showOfflineAtLaunch(a);
+            }else{
+                // The original chat app lives on a separate origin from the
+                // main site. Open it so its service worker can serve the
+                // previously cached PHP shell and IndexedDB conversations.
+                if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+                    OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
+                    String url=w.getUrl();
+                    if(url==null || !url.startsWith("https://chat.72virgin.com/")){
+                        w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                        w.loadUrl("https://chat.72virgin.com/");
+                    }
+                }
+                if(android.os.SystemClock.elapsedRealtime()-resumedAt>7500)
+                    checkStartupPage(a);
+            }
             return;
         }
         if(Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
