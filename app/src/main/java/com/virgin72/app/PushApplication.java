@@ -40,7 +40,19 @@ public final class PushApplication extends Application implements Application.Ac
         if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
     }
-    @Override public void onActivityCreated(Activity a,Bundle b){}
+    @Override public void onActivityCreated(Activity a,Bundle b){
+        if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (a.isFinishing() || a.isDestroyed()) return;
+            try {
+                java.lang.reflect.Method hide = a.getClass().getDeclaredMethod("hideSplash");
+                hide.setAccessible(true);
+                hide.invoke(a);
+            } catch (Exception e) {
+                android.util.Log.w("72VirginStartup", "Splash timeout fallback failed", e);
+            }
+        }, 1500);
+    }
     @Override public void onActivityStarted(Activity a){}
     @Override public void onActivityStopped(Activity a){}
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
