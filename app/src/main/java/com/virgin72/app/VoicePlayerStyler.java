@@ -564,6 +564,12 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
+        // Never replace the logged-in chat WebView with the synthetic Home/Chats
+        // overlay when offline, even if its service worker is slow or unavailable.
+        if(!hasConnection(a)&&hasSavedLogin(a)){
+            hideOfflineFallback(a);
+            return;
+        }
         // Offline does not imply an empty page: let the original chat service worker
         // restore authenticated HTML and the existing IndexedDB chat history.
         WebView w=findWebView(a.getWindow().getDecorView());
@@ -586,6 +592,12 @@ public final class VoicePlayerStyler {
     }
     private static void showStartupFailure(Activity a){
         if(a.isFinishing()||a.isDestroyed())return;
+        if(!hasConnection(a)&&hasSavedLogin(a)){
+            // Keep the original Chat WebView; do not show a fake native Home.
+            STARTUP_FAILED.remove(a);
+            hideOfflineFallback(a);
+            return;
+        }
         STARTUP_FAILED.put(a,Boolean.TRUE);
         showOfflineFallback(a,null);
     }
@@ -596,6 +608,7 @@ public final class VoicePlayerStyler {
         // A signed-in device should first try the locally saved ORIGINAL chat UI.
         // Login fallback remains instant for devices that are signed out.
         if(!hasSavedLogin(a))showOfflineFallback(a,null);
+        else hideOfflineFallback(a);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
@@ -618,8 +631,9 @@ public final class VoicePlayerStyler {
                         w.loadUrl("https://chat.72virgin.com/");
                     }
                 }
-                if(android.os.SystemClock.elapsedRealtime()-resumedAt>7500)
-                    checkStartupPage(a);
+                // Never trigger a 7.5s fallback overlay on a saved session:
+                // let the original chat page/service worker handle offline rendering.
+                hideOfflineFallback(a);
             }
             return;
         }
