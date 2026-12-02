@@ -27,6 +27,7 @@ public final class PushApplication extends Application implements Application.Ac
         registerReceiver(screenReceiver,filter);
     }
     @Override public void onActivityResumed(Activity a){
+        configureOffline(a.getWindow().getDecorView());
         VoicePlayerStyler.resume(a);
         appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
@@ -53,7 +54,18 @@ public final class PushApplication extends Application implements Application.Ac
             }
         }, 1500);
     }
-    @Override public void onActivityStarted(Activity a){}
+    private void configureOffline(android.view.View v) {
+        if (v instanceof android.webkit.WebView) {
+            android.webkit.WebView w = (android.webkit.WebView)v;
+            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            w.getSettings().setDomStorageEnabled(true);
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup)v;
+            for (int i=0;i<g.getChildCount();i++) configureOffline(g.getChildAt(i));
+        }
+    }
+    @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
     @Override public void onActivityStopped(Activity a){}
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
     @Override public void onActivityDestroyed(Activity a){}
