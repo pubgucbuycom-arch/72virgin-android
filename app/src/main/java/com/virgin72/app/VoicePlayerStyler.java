@@ -199,11 +199,11 @@ public final class VoicePlayerStyler {
     private static long resumedAt;
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,View> OPENING_VIEWS=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,android.animation.ObjectAnimator> OPENING_ANIMATORS=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_PAGE_READY=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Long> OFFLINE_OPENED_AT=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_TIMED_OUT=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,View> CHAT_LOADING=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,android.animation.ObjectAnimator> CHAT_PULSE=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Boolean> CHAT_READY=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Long> CHAT_STARTED=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Boolean> CHAT_FALLBACK=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
@@ -567,127 +567,101 @@ public final class VoicePlayerStyler {
     }
     public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
 
-    private static boolean offlineSignedIn(Activity a){
-        return !hasConnection(a) && hasSavedLogin(a);
-    }
-
-    private static void hideOpeningOverlay(Activity a){
-        android.animation.ObjectAnimator animator=OPENING_ANIMATORS.remove(a);
-        if(animator!=null)animator.cancel();
-        View panel=OPENING_VIEWS.remove(a);
-        if(panel!=null && panel.getParent() instanceof ViewGroup)
-            ((ViewGroup)panel.getParent()).removeView(panel);
-    }
-
-    // Show the original app bird while the offline Chat WebView boots. This is
-    // a non-blocking native cover, not a replacement chat screen.
-    private static void showOpeningOverlay(Activity a){
-        if(a==null||a.isFinishing()||a.isDestroyed()||OPENING_VIEWS.containsKey(a)||
-            Boolean.TRUE.equals(OFFLINE_TIMED_OUT.get(a))||Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
+    // Build #180 launch and navigation are preserved. Only its temporary
+    // synthetic Home/Chats screen is replaced by the bird loading cover.
+    private static void showChatLoading(Activity a){
+        if(CHAT_LOADING.containsKey(a)||Boolean.TRUE.equals(CHAT_READY.get(a))||
+            Boolean.TRUE.equals(CHAT_FALLBACK.get(a))||a.isFinishing()||a.isDestroyed())return;
         View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
-        android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
-        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
-        panel.setGravity(android.view.Gravity.CENTER);
-        panel.setPadding(dp(a,24),dp(a,24),dp(a,24),dp(a,24));
-        panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
+        android.widget.LinearLayout layout=new android.widget.LinearLayout(a);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setGravity(android.view.Gravity.CENTER);
+        layout.setPadding(dp(a,24),dp(a,24),dp(a,24),dp(a,24));
+        layout.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
         android.widget.ImageView bird=new android.widget.ImageView(a);
         bird.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
-        bird.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        panel.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,100),dp(a,100)));
-        android.animation.ObjectAnimator pulse=android.animation.ObjectAnimator.ofFloat(bird,"alpha",1f,0.62f,1f);
-        pulse.setDuration(1400);
-        pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        pulse.start();
-        OPENING_ANIMATORS.put(a,pulse);
-        android.widget.ProgressBar loader=new android.widget.ProgressBar(a);
-        android.widget.LinearLayout.LayoutParams progress=new android.widget.LinearLayout.LayoutParams(dp(a,32),dp(a,32));
-        progress.topMargin=dp(a,20);
-        panel.addView(loader,progress);
-        android.widget.TextView line=new android.widget.TextView(a);
-        line.setText("Opening your offline chat…");
-        line.setTextColor(android.graphics.Color.rgb(42,52,72));
-        line.setTextSize(17);
-        line.setGravity(android.view.Gravity.CENTER);
-        android.widget.LinearLayout.LayoutParams lineParams=new android.widget.LinearLayout.LayoutParams(-1,-2);
-        lineParams.topMargin=dp(a,20);
-        panel.addView(line,lineParams);
-        android.widget.TextView sub=new android.widget.TextView(a);
-        sub.setText("Getting things ready");
-        sub.setTextColor(android.graphics.Color.rgb(111,120,138));
-        sub.setTextSize(13);
-        sub.setGravity(android.view.Gravity.CENTER);
-        android.widget.LinearLayout.LayoutParams subParams=new android.widget.LinearLayout.LayoutParams(-1,-2);
-        subParams.topMargin=dp(a,8);
-        panel.addView(sub,subParams);
-        root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        panel.bringToFront();
-        OPENING_VIEWS.put(a,panel);
-        if(!OFFLINE_OPENED_AT.containsKey(a))OFFLINE_OPENED_AT.put(a,android.os.SystemClock.elapsedRealtime());
+        layout.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,100),dp(a,100)));
+        android.animation.ObjectAnimator anim=android.animation.ObjectAnimator.ofFloat(bird,"alpha",1f,0.65f,1f);
+        anim.setDuration(1550);
+        anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        anim.start();
+        CHAT_PULSE.put(a,anim);
+        android.widget.ProgressBar progress=new android.widget.ProgressBar(a);
+        android.widget.LinearLayout.LayoutParams pp=new android.widget.LinearLayout.LayoutParams(dp(a,32),dp(a,32));
+        pp.topMargin=dp(a,22);
+        layout.addView(progress,pp);
+        android.widget.TextView caption=new android.widget.TextView(a);
+        caption.setText("Opening your offline chat…");
+        caption.setTextSize(17);
+        caption.setTextColor(android.graphics.Color.rgb(41,51,70));
+        caption.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams cp=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        cp.topMargin=dp(a,18);
+        layout.addView(caption,cp);
+        root.addView(layout,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        layout.bringToFront();
+        CHAT_LOADING.put(a,layout);
+        if(!CHAT_STARTED.containsKey(a))CHAT_STARTED.put(a,android.os.SystemClock.elapsedRealtime());
     }
-
-    private static void showStartupFailure(Activity a){
-        if(a==null||a.isFinishing()||a.isDestroyed())return;
-        hideOpeningOverlay(a);
-        STARTUP_FAILED.put(a,Boolean.TRUE);
-        showOfflineFallback(a,null);
+    private static void hideChatLoading(Activity a){
+        android.animation.ObjectAnimator anim=CHAT_PULSE.remove(a);
+        if(anim!=null)anim.cancel();
+        View view=CHAT_LOADING.remove(a);
+        if(view!=null && view.getParent() instanceof ViewGroup)
+            ((ViewGroup)view.getParent()).removeView(view);
     }
-
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
-        if(offlineSignedIn(a) && Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
+        boolean offlineChat=!hasConnection(a)&&hasSavedLogin(a);
+        if(offlineChat&&Boolean.TRUE.equals(CHAT_READY.get(a)))return;
         WebView w=findWebView(a.getWindow().getDecorView());
-        if(w==null){
-            if(!offlineSignedIn(a))showStartupFailure(a);
-            return;
-        }
-        // Do not dismiss the bird cover for the old Home DOM before the
-        // one-time navigation to the actual Chat origin has taken effect.
-        if(offlineSignedIn(a)){
-            String current=w.getUrl();
-            if(current==null||!current.startsWith("https://chat.72virgin.com/"))return;
+        if(w==null)return;
+        // Do not mistake the old Home page for a successfully opened Chat.
+        if(offlineChat){
+            String url=w.getUrl();
+            if(url==null||!url.startsWith("https://chat.72virgin.com/"))return;
         }
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
         CHECKING_READY.put(w,Boolean.TRUE);
         try{
             w.evaluateJavascript("(function(){if(document.readyState==='loading'||!document.body)return 'wait';"+
-                "var t=(document.body.innerText||'').trim();"+
-                "if(!t||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(t))return 'wait';"+
-                "return t.length>20||document.querySelector('input,textarea,button')?'ready':'wait';})()",result->{
+                "var text=(document.body.innerText||'').trim();"+
+                "if(!text||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(text))return 'wait';"+
+                "return text.length>20||document.querySelector('input,textarea,button')?'ready':'wait';})()",result->{
                     CHECKING_READY.remove(w);
                     if(a.isFinishing()||a.isDestroyed())return;
                     if("\"ready\"".equals(result)){
-                        if(offlineSignedIn(a))OFFLINE_PAGE_READY.put(a,Boolean.TRUE);
+                        if(offlineChat)CHAT_READY.put(a,Boolean.TRUE);
                         STARTUP_FAILED.remove(a);
-                        hideOpeningOverlay(a);
+                        hideChatLoading(a);
                         hideOfflineFallback(a);
-                    }else if(offlineSignedIn(a)){
-                        Long since=OFFLINE_OPENED_AT.get(a);
-                        if(since!=null && android.os.SystemClock.elapsedRealtime()-since>=6500 &&
-                            !Boolean.TRUE.equals(OFFLINE_TIMED_OUT.get(a))){
-                            OFFLINE_TIMED_OUT.put(a,Boolean.TRUE);
-                            showStartupFailure(a);
-                        }
-                    }else showStartupFailure(a);
+                    }else if(!offlineChat)showStartupFailure(a);
                 });
         }catch(Exception e){
             CHECKING_READY.remove(w);
-            if(!offlineSignedIn(a))showStartupFailure(a);
+            if(!offlineChat)showStartupFailure(a);
         }
     }
-
+    private static void showStartupFailure(Activity a){
+        if(a.isFinishing()||a.isDestroyed())return;
+        STARTUP_FAILED.put(a,Boolean.TRUE);
+        hideChatLoading(a);
+        showOfflineFallback(a,null);
+    }
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
-        if(!hasSavedLogin(a)){
-            hideOpeningOverlay(a);
+        if(hasSavedLogin(a)){
+            if(!Boolean.TRUE.equals(CHAT_FALLBACK.get(a))){
+                hideOfflineFallback(a);
+                showChatLoading(a);
+            }
+        }else{
+            hideChatLoading(a);
             showOfflineFallback(a,null);
-        }else if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)) &&
-                 !Boolean.TRUE.equals(OFFLINE_TIMED_OUT.get(a))){
-            hideOfflineFallback(a);
-            showOpeningOverlay(a);
         }
     }
     private static void hideOfflineFallback(Activity a){
@@ -698,10 +672,8 @@ public final class VoicePlayerStyler {
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
             showOfflineAtLaunch(a);
-            if(!hasSavedLogin(a))return;
-            // Navigate only once for the lifetime of this Activity. Polling
-            // the WebView must never reload an already visible conversation.
-            if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+            // Keep the successful #180 one-time original Chat navigation.
+            if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
                 String current=w.getUrl();
                 if(current==null || !current.startsWith("https://chat.72virgin.com/")){
@@ -710,26 +682,24 @@ public final class VoicePlayerStyler {
                     w.loadUrl("https://chat.72virgin.com/");
                 }
             }
-            if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a))){
-                Long since=OFFLINE_OPENED_AT.get(a);
-                if(since!=null && android.os.SystemClock.elapsedRealtime()-since>=6500 &&
-                    !Boolean.TRUE.equals(OFFLINE_TIMED_OUT.get(a))){
-                    OFFLINE_TIMED_OUT.put(a,Boolean.TRUE);
+            if(hasSavedLogin(a) && !Boolean.TRUE.equals(CHAT_READY.get(a))){
+                Long started=CHAT_STARTED.get(a);
+                if(started!=null && android.os.SystemClock.elapsedRealtime()-started>8000 &&
+                    !Boolean.TRUE.equals(CHAT_FALLBACK.get(a))){
+                    CHAT_FALLBACK.put(a,Boolean.TRUE);
                     showStartupFailure(a);
                 }else if(w!=null)checkStartupPage(a);
             }
             return;
         }
-        hideOpeningOverlay(a);
-        OFFLINE_PAGE_READY.remove(a);
-        OFFLINE_OPENED_AT.remove(a);
-        OFFLINE_TIMED_OUT.remove(a);
-        // Reconnect once, not once on every refresh loop.
+        // The #180 reconnect is only a one-time event. Once the page is
+        // readable never re-show a native cover or keep navigating.
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             w.reload();
             return;
         }
+        if(CHAT_LOADING.containsKey(a))hideChatLoading(a);
         if(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
             if(w!=null)checkStartupPage(a);
         }
@@ -784,7 +754,7 @@ public final class VoicePlayerStyler {
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
-            hideOpeningOverlay(a);
+            hideChatLoading(a);
             STARTUP_FAILED.remove(a);
             hideOfflineFallback(a);
             active.clear();
