@@ -199,11 +199,9 @@ public final class VoicePlayerStyler {
     private static long resumedAt;
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,View> CHAT_LOADING=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,android.animation.ObjectAnimator> CHAT_PULSE=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Boolean> CHAT_READY=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Long> CHAT_STARTED=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Boolean> CHAT_FALLBACK=new java.util.WeakHashMap<>();
+    // Once cached Chat is readable, never flash the offline loading surface again.
+    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_READY=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,android.animation.ObjectAnimator> BIRD_PULSE=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
@@ -388,113 +386,25 @@ public final class VoicePlayerStyler {
         panel.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,108),dp(a,108)));
         boolean savedLogin=hasSavedLogin(a);
         if(savedLogin){
-            // Genuine offline landing: show a usable native Home/Chats shell
-            // instead of the misleading disabled "Chats available when online" page.
-            panel.removeAllViews();
-            panel.setPadding(0,0,0,0);
-            panel.setGravity(android.view.Gravity.TOP);
-            android.widget.LinearLayout header=new android.widget.LinearLayout(a);
-            header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(a,20),dp(a,18),dp(a,20),dp(a,16));
-            android.widget.ImageView logo=new android.widget.ImageView(a);
-            logo.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
-            header.addView(logo,new android.widget.LinearLayout.LayoutParams(dp(a,42),dp(a,42)));
-            android.widget.TextView brand=new android.widget.TextView(a);
-            brand.setText("72Virgin");
-            brand.setTextColor(android.graphics.Color.rgb(23,32,48));
-            brand.setTextSize(23);
-            brand.setTypeface(null,android.graphics.Typeface.BOLD);
-            android.widget.LinearLayout.LayoutParams bp=new android.widget.LinearLayout.LayoutParams(0,-2,1f);
-            bp.leftMargin=dp(a,12);
-            header.addView(brand,bp);
-            android.widget.TextView offlineLabel=new android.widget.TextView(a);
-            offlineLabel.setText("Offline");
-            offlineLabel.setTextColor(android.graphics.Color.rgb(100,110,129));
-            offlineLabel.setTextSize(13);
-            header.addView(offlineLabel);
-            panel.addView(header,new android.widget.LinearLayout.LayoutParams(-1,-2));
-            android.widget.LinearLayout tabs=new android.widget.LinearLayout(a);
-            tabs.setPadding(dp(a,16),dp(a,4),dp(a,16),dp(a,10));
-            android.widget.TextView homeTab=new android.widget.TextView(a);
-            android.widget.TextView chatTab=new android.widget.TextView(a);
-            for(android.widget.TextView tab:new android.widget.TextView[]{homeTab,chatTab}){
-                tab.setGravity(android.view.Gravity.CENTER);
-                tab.setTextSize(16);
-                tab.setPadding(dp(a,8),dp(a,12),dp(a,8),dp(a,12));
-                tabs.addView(tab,new android.widget.LinearLayout.LayoutParams(0,-2,1f));
-            }
-            homeTab.setText("Home");
-            chatTab.setText("Chats");
-            panel.addView(tabs);
-            android.widget.LinearLayout main=new android.widget.LinearLayout(a);
-            main.setOrientation(android.widget.LinearLayout.VERTICAL);
-            main.setGravity(android.view.Gravity.CENTER);
-            main.setPadding(dp(a,26),dp(a,22),dp(a,26),dp(a,30));
-            panel.addView(main,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
-            android.widget.TextView message=new android.widget.TextView(a);
-            message.setGravity(android.view.Gravity.CENTER);
-            message.setTextColor(android.graphics.Color.rgb(70,81,100));
-            message.setTextSize(16);
-            main.addView(message,new android.widget.LinearLayout.LayoutParams(-1,-2));
-            android.widget.TextView detail=new android.widget.TextView(a);
-            detail.setGravity(android.view.Gravity.CENTER);
-            detail.setTextColor(android.graphics.Color.rgb(110,119,137));
-            detail.setTextSize(14);
-            android.widget.LinearLayout.LayoutParams dp2=new android.widget.LinearLayout.LayoutParams(-1,-2);
-            dp2.topMargin=dp(a,12);
-            main.addView(detail,dp2);
-            android.widget.ScrollView scroll=new android.widget.ScrollView(a);
-            scroll.setFillViewport(false);
-            android.widget.LinearLayout cachedList=new android.widget.LinearLayout(a);
-            cachedList.setOrientation(android.widget.LinearLayout.VERTICAL);
-            scroll.addView(cachedList,new android.widget.ScrollView.LayoutParams(-1,-2));
-            android.widget.LinearLayout.LayoutParams scrollParams=new android.widget.LinearLayout.LayoutParams(-1,0,1f);
-            scrollParams.topMargin=dp(a,20);
-            main.addView(scroll,scrollParams);
-            Runnable[] render=new Runnable[2];
-            render[0]=()->{
-                homeTab.setTextColor(android.graphics.Color.rgb(27,85,207));
-                homeTab.setTypeface(null,android.graphics.Typeface.BOLD);
-                chatTab.setTextColor(android.graphics.Color.rgb(110,119,137));
-                chatTab.setTypeface(null,android.graphics.Typeface.NORMAL);
-                message.setText("You're on Home");
-                detail.setText("Previously viewed posts (read-only). New content needs internet.");
-                renderCachedItems(a,cachedList,"home");
-            };
-            render[1]=()->{
-                chatTab.setTextColor(android.graphics.Color.rgb(27,85,207));
-                chatTab.setTypeface(null,android.graphics.Typeface.BOLD);
-                homeTab.setTextColor(android.graphics.Color.rgb(110,119,137));
-                homeTab.setTypeface(null,android.graphics.Typeface.NORMAL);
-                message.setText("Chats");
-                detail.setText("Previously viewed messages (read-only). Open chats online to update.");
-                renderCachedItems(a,cachedList,"chats");
-            };
-            homeTab.setOnClickListener(clicked->render[0].run());
-            chatTab.setOnClickListener(clicked->render[1].run());
-            render[0].run();
-            android.widget.Button reconnect=new android.widget.Button(a);
-            reconnect.setText("Reconnect");
-            reconnect.setAllCaps(false);
-            reconnect.setTextColor(android.graphics.Color.WHITE);
-            reconnect.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(27,85,207)));
-            android.widget.LinearLayout.LayoutParams rp2=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
-            rp2.setMargins(dp(a,22),dp(a,12),dp(a,22),dp(a,26));
-            panel.addView(reconnect,rp2);
-            reconnect.setOnClickListener(clicked->{
-                if(!hasConnection(a)){
-                    android.widget.Toast.makeText(a,"No internet connection",android.widget.Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                WebView w=findWebView(a.getWindow().getDecorView());
-                if(w!=null){
-                    detail.setText("Connecting...");
-                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                    w.reload();
-                    // Do not dismiss until the page is actually ready.
-                    MAIN.postDelayed(()->{if(OFFLINE_VIEWS.containsKey(a))checkStartupPage(a);},4000);
-                }
-            });
+            // Minimal change to Build #180: use its existing native cover, but
+            // replace synthetic Home/Chats and Reconnect with a gentle loader.
+            android.widget.TextView opening=new android.widget.TextView(a);
+            opening.setText("Opening your offline chat…");
+            opening.setTextSize(17);
+            opening.setTextColor(android.graphics.Color.rgb(45,55,72));
+            opening.setGravity(android.view.Gravity.CENTER);
+            android.widget.LinearLayout.LayoutParams op=new android.widget.LinearLayout.LayoutParams(-1,-2);
+            op.topMargin=dp(a,24);
+            panel.addView(opening,op);
+            android.widget.ProgressBar wheel=new android.widget.ProgressBar(a);
+            android.widget.LinearLayout.LayoutParams wp=new android.widget.LinearLayout.LayoutParams(dp(a,34),dp(a,34));
+            wp.topMargin=dp(a,20);
+            panel.addView(wheel,wp);
+            android.animation.ObjectAnimator pulse=android.animation.ObjectAnimator.ofFloat(bird,"alpha",1f,0.65f,1f);
+            pulse.setDuration(1500);
+            pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            pulse.start();
+            BIRD_PULSE.put(a,pulse);
             root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
             panel.bringToFront();
             OFFLINE_VIEWS.put(a,panel);
@@ -566,64 +476,16 @@ public final class VoicePlayerStyler {
         OFFLINE_VIEWS.put(a,panel);
     }
     public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
-
-    // Build #180 launch and navigation are preserved. Only its temporary
-    // synthetic Home/Chats screen is replaced by the bird loading cover.
-    private static void showChatLoading(Activity a){
-        if(CHAT_LOADING.containsKey(a)||Boolean.TRUE.equals(CHAT_READY.get(a))||
-            Boolean.TRUE.equals(CHAT_FALLBACK.get(a))||a.isFinishing()||a.isDestroyed())return;
-        View decor=a.getWindow().getDecorView();
-        if(!(decor instanceof android.widget.FrameLayout))return;
-        android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
-        android.widget.LinearLayout layout=new android.widget.LinearLayout(a);
-        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
-        layout.setGravity(android.view.Gravity.CENTER);
-        layout.setPadding(dp(a,24),dp(a,24),dp(a,24),dp(a,24));
-        layout.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
-        android.widget.ImageView bird=new android.widget.ImageView(a);
-        bird.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
-        layout.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,100),dp(a,100)));
-        android.animation.ObjectAnimator anim=android.animation.ObjectAnimator.ofFloat(bird,"alpha",1f,0.65f,1f);
-        anim.setDuration(1550);
-        anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-        anim.start();
-        CHAT_PULSE.put(a,anim);
-        android.widget.ProgressBar progress=new android.widget.ProgressBar(a);
-        android.widget.LinearLayout.LayoutParams pp=new android.widget.LinearLayout.LayoutParams(dp(a,32),dp(a,32));
-        pp.topMargin=dp(a,22);
-        layout.addView(progress,pp);
-        android.widget.TextView caption=new android.widget.TextView(a);
-        caption.setText("Opening your offline chat…");
-        caption.setTextSize(17);
-        caption.setTextColor(android.graphics.Color.rgb(41,51,70));
-        caption.setGravity(android.view.Gravity.CENTER);
-        android.widget.LinearLayout.LayoutParams cp=new android.widget.LinearLayout.LayoutParams(-1,-2);
-        cp.topMargin=dp(a,18);
-        layout.addView(caption,cp);
-        root.addView(layout,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        layout.bringToFront();
-        CHAT_LOADING.put(a,layout);
-        if(!CHAT_STARTED.containsKey(a))CHAT_STARTED.put(a,android.os.SystemClock.elapsedRealtime());
-    }
-    private static void hideChatLoading(Activity a){
-        android.animation.ObjectAnimator anim=CHAT_PULSE.remove(a);
-        if(anim!=null)anim.cancel();
-        View view=CHAT_LOADING.remove(a);
-        if(view!=null && view.getParent() instanceof ViewGroup)
-            ((ViewGroup)view.getParent()).removeView(view);
-    }
     public static void checkStartupPage(Activity a){
-        if(a==null||a.isFinishing()||a.isDestroyed()||
+        if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
-        boolean offlineChat=!hasConnection(a)&&hasSavedLogin(a);
-        if(offlineChat&&Boolean.TRUE.equals(CHAT_READY.get(a)))return;
+        // Cached original HTML is preferred, but blank offline content must
+        // never be left visible. Inspect the page and keep native fallback
+        // until a real document is ready.
+        // Offline does not imply an empty page: let the original chat service worker
+        // restore authenticated HTML and the existing IndexedDB chat history.
         WebView w=findWebView(a.getWindow().getDecorView());
-        if(w==null)return;
-        // Do not mistake the old Home page for a successfully opened Chat.
-        if(offlineChat){
-            String url=w.getUrl();
-            if(url==null||!url.startsWith("https://chat.72virgin.com/"))return;
-        }
+        if(w==null){showStartupFailure(a);return;}
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
         CHECKING_READY.put(w,Boolean.TRUE);
         try{
@@ -634,45 +496,46 @@ public final class VoicePlayerStyler {
                     CHECKING_READY.remove(w);
                     if(a.isFinishing()||a.isDestroyed())return;
                     if("\"ready\"".equals(result)){
-                        if(offlineChat)CHAT_READY.put(a,Boolean.TRUE);
+                        // Do not consider the old Home page a loaded offline Chat.
+                        String loaded=w.getUrl();
+                        if(!hasConnection(a)&&hasSavedLogin(a) &&
+                            (loaded==null||!loaded.startsWith("https://chat.72virgin.com/")))return;
+                        if(!hasConnection(a)&&hasSavedLogin(a))OFFLINE_CHAT_READY.put(a,Boolean.TRUE);
                         STARTUP_FAILED.remove(a);
-                        hideChatLoading(a);
                         hideOfflineFallback(a);
-                    }else if(!offlineChat)showStartupFailure(a);
+                    }else if(!Boolean.TRUE.equals(OFFLINE_CHAT_READY.get(a)))showStartupFailure(a);
                 });
-        }catch(Exception e){
-            CHECKING_READY.remove(w);
-            if(!offlineChat)showStartupFailure(a);
-        }
+        }catch(Exception e){CHECKING_READY.remove(w);showStartupFailure(a);}
     }
     private static void showStartupFailure(Activity a){
         if(a.isFinishing()||a.isDestroyed())return;
+        // The original WebView can be entirely white when service-worker data
+        // was never cached. A visible offline fallback is safer than blank UI.
+        if(Boolean.TRUE.equals(OFFLINE_CHAT_READY.get(a)))return;
         STARTUP_FAILED.put(a,Boolean.TRUE);
-        hideChatLoading(a);
         showOfflineFallback(a,null);
     }
+    // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
-        if(hasSavedLogin(a)){
-            if(!Boolean.TRUE.equals(CHAT_FALLBACK.get(a))){
-                hideOfflineFallback(a);
-                showChatLoading(a);
-            }
-        }else{
-            hideChatLoading(a);
-            showOfflineFallback(a,null);
-        }
+        // Do not redraw a loading screen after Chat has already opened.
+        if(!Boolean.TRUE.equals(OFFLINE_CHAT_READY.get(a)))showOfflineFallback(a,null);
     }
     private static void hideOfflineFallback(Activity a){
-        View v=OFFLINE_VIEWS.remove(a);
-        if(v!=null&&v.getParent() instanceof ViewGroup)
-            ((ViewGroup)v.getParent()).removeView(v);
+        android.animation.ObjectAnimator pulse=BIRD_PULSE.remove(a);
+        if(pulse!=null)pulse.cancel();
+        android.view.View v=OFFLINE_VIEWS.remove(a);
+        if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)v.getParent()).removeView(v);
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
             showOfflineAtLaunch(a);
-            // Keep the successful #180 one-time original Chat navigation.
+            // Cold-start WebView is a fresh instance and does not remember the
+            // previous Chat DOM. Restore the actual chat origin from disk cache
+            // once per activity (not once per poll). A service worker can then
+            // restore its HTML/IndexedDB data without a live connection.
             if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
                 String current=w.getUrl();
@@ -682,26 +545,17 @@ public final class VoicePlayerStyler {
                     w.loadUrl("https://chat.72virgin.com/");
                 }
             }
-            if(hasSavedLogin(a) && !Boolean.TRUE.equals(CHAT_READY.get(a))){
-                Long started=CHAT_STARTED.get(a);
-                if(started!=null && android.os.SystemClock.elapsedRealtime()-started>8000 &&
-                    !Boolean.TRUE.equals(CHAT_FALLBACK.get(a))){
-                    CHAT_FALLBACK.put(a,Boolean.TRUE);
-                    showStartupFailure(a);
-                }else if(w!=null)checkStartupPage(a);
-            }
+            // Wait for a cached document, never expose a permanent white screen.
+            if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_READY.get(a)) &&
+                android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
+                checkStartupPage(a);
             return;
         }
-        // The #180 reconnect is only a one-time event. Once the page is
-        // readable never re-show a native cover or keep navigating.
-        if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
-            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            w.reload();
-            return;
-        }
-        if(CHAT_LOADING.containsKey(a))hideChatLoading(a);
-        if(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
+        // Transport reconnection must not reload a visible Chat or cause flicker.
+        OFFLINE_CHAT_NAVIGATED.remove(a);
+        if(OFFLINE_VIEWS.containsKey(a) || Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
             if(w!=null)checkStartupPage(a);
+            return;
         }
     }
     private static final Runnable REFRESH=new Runnable(){
@@ -754,7 +608,6 @@ public final class VoicePlayerStyler {
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
-            hideChatLoading(a);
             STARTUP_FAILED.remove(a);
             hideOfflineFallback(a);
             active.clear();
