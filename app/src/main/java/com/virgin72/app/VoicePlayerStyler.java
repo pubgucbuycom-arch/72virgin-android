@@ -208,59 +208,74 @@ public final class VoicePlayerStyler {
     private static int dp(Activity a,float n) {
         return (int)(n*a.getResources().getDisplayMetrics().density+0.5f);
     }
-    private static void showOfflineFallback(Activity a,WebView w) {
-        if(OFFLINE_VIEWS.get(a)!=null)return;
+    // A bundled, native login shell is available even on a clean install
+    // with no cached website. Google authentication itself requires internet.
+    private static void showOfflineFallback(Activity a,WebView unused) {
+        if(OFFLINE_VIEWS.get(a)!=null||a.isFinishing()||a.isDestroyed())return;
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
         android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
         panel.setOrientation(android.widget.LinearLayout.VERTICAL);
         panel.setGravity(android.view.Gravity.CENTER);
-        panel.setPadding(dp(a,28),dp(a,24),dp(a,28),dp(a,24));
+        panel.setPadding(dp(a,24),dp(a,24),dp(a,24),dp(a,24));
         panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
-        android.widget.TextView logo=new android.widget.TextView(a);
-        logo.setText("72Virgin");
-        logo.setTextSize(29);
-        logo.setTypeface(null,android.graphics.Typeface.BOLD);
-        logo.setTextColor(android.graphics.Color.rgb(23,32,48));
-        logo.setGravity(android.view.Gravity.CENTER);
-        panel.addView(logo);
-        android.widget.TextView heading=new android.widget.TextView(a);
-        heading.setText("You're offline");
-        heading.setTextSize(22);
-        heading.setTypeface(null,android.graphics.Typeface.BOLD);
-        heading.setTextColor(android.graphics.Color.rgb(23,32,48));
-        heading.setGravity(android.view.Gravity.CENTER);
-        android.widget.LinearLayout.LayoutParams hp=new android.widget.LinearLayout.LayoutParams(-1,-2);
-        hp.topMargin=dp(a,28); panel.addView(heading,hp);
-        android.widget.TextView detail=new android.widget.TextView(a);
-        detail.setText("Connect to the internet to open the login page and sign in with Google. Previously loaded pages may still work offline.");
-        detail.setTextSize(15);
-        detail.setTextColor(android.graphics.Color.rgb(92,104,121));
-        detail.setGravity(android.view.Gravity.CENTER);
-        android.widget.LinearLayout.LayoutParams tp=new android.widget.LinearLayout.LayoutParams(-1,-2);
-        tp.topMargin=dp(a,12); panel.addView(detail,tp);
+        android.widget.ImageView bird=new android.widget.ImageView(a);
+        bird.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
+        bird.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        bird.setContentDescription("72Virgin");
+        panel.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,108),dp(a,108)));
+        android.widget.TextView title=new android.widget.TextView(a);
+        title.setText("Welcome to 72Virgin");
+        title.setTextSize(23);
+        title.setTypeface(null,android.graphics.Typeface.BOLD);
+        title.setTextColor(android.graphics.Color.rgb(23,32,48));
+        title.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams t=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        t.topMargin=dp(a,25); panel.addView(title,t);
+        android.widget.TextView status=new android.widget.TextView(a);
+        status.setText("You're offline. Connect to the internet to sign in.");
+        status.setTextSize(14);
+        status.setTextColor(android.graphics.Color.rgb(90,101,119));
+        status.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams sp=new android.widget.LinearLayout.LayoutParams(-1,-2);
+        sp.topMargin=dp(a,14);panel.addView(status,sp);
+        android.widget.Button login=new android.widget.Button(a);
+        login.setText("Continue with Google");
+        login.setAllCaps(false);
+        login.setTextSize(15);
+        login.setTextColor(android.graphics.Color.rgb(112,121,139));
+        android.graphics.drawable.GradientDrawable loginBg=new android.graphics.drawable.GradientDrawable();
+        loginBg.setColor(android.graphics.Color.WHITE);
+        loginBg.setStroke(dp(a,1),android.graphics.Color.rgb(210,216,226));
+        loginBg.setCornerRadius(dp(a,24));
+        login.setBackground(loginBg);
+        login.setEnabled(false);
+        android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
+        lp.topMargin=dp(a,28);panel.addView(login,lp);
         android.widget.Button retry=new android.widget.Button(a);
         retry.setText("Retry connection");
         retry.setAllCaps(false);
-        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-        bg.setColor(android.graphics.Color.rgb(28,81,211));
-        bg.setCornerRadius(dp(a,24));
-        retry.setBackground(bg);
         retry.setTextColor(android.graphics.Color.WHITE);
-        android.widget.LinearLayout.LayoutParams bp=new android.widget.LinearLayout.LayoutParams(dp(a,210),dp(a,50));
-        bp.topMargin=dp(a,26);panel.addView(retry,bp);
+        android.graphics.drawable.GradientDrawable retryBg=new android.graphics.drawable.GradientDrawable();
+        retryBg.setColor(android.graphics.Color.rgb(27,85,207));
+        retryBg.setCornerRadius(dp(a,24));
+        retry.setBackground(retryBg);
+        android.widget.LinearLayout.LayoutParams rp=new android.widget.LinearLayout.LayoutParams(-1,dp(a,50));
+        rp.topMargin=dp(a,14);panel.addView(retry,rp);
         retry.setOnClickListener(v->{
             if(hasConnection(a)){
                 hideOfflineFallback(a);
-                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                w.reload();
+                WebView w=findWebView(a.getWindow().getDecorView());
+                if(w!=null){
+                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    w.reload();
+                }
             }else{
                 android.widget.Toast.makeText(a,"No internet connection",android.widget.Toast.LENGTH_SHORT).show();
             }
         });
-        android.widget.FrameLayout.LayoutParams fp=new android.widget.FrameLayout.LayoutParams(-1,-1);
-        root.addView(panel,fp);
+        root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
         panel.bringToFront();
         OFFLINE_VIEWS.put(a,panel);
     }
@@ -329,6 +344,7 @@ public final class VoicePlayerStyler {
         ensureSpeech(a);
         active=new WeakReference<>(a);
         resumedAt=android.os.SystemClock.elapsedRealtime();
+        if(!hasConnection(a))showOfflineFallback(a,null);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
     }
