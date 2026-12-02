@@ -609,6 +609,12 @@ public final class VoicePlayerStyler {
             }
             return;
         }
+        // On reconnection refresh the original cached chat page once to
+        // restart normal history synchronisation and pending network requests.
+        if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
+            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+            w.reload();
+        }
         if(Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
             // A connected network alone is not proof of a loaded page.
             if(w!=null)checkStartupPage(a);
