@@ -610,8 +610,20 @@ public final class VoicePlayerStyler {
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
             showOfflineAtLaunch(a);
-            // Check the existing WebView for cached, readable content, but do
-            // not replace its URL with a new offline network navigation.
+            // Cold-start WebView is a fresh instance and does not remember the
+            // previous Chat DOM. Restore the actual chat origin from disk cache
+            // once per activity (not once per poll). A service worker can then
+            // restore its HTML/IndexedDB data without a live connection.
+            if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+                OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
+                String current=w.getUrl();
+                if(current==null || !current.startsWith("https://chat.72virgin.com/")){
+                    w.getSettings().setDomStorageEnabled(true);
+                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                    w.loadUrl("https://chat.72virgin.com/");
+                }
+            }
+            // Wait for a cached document, never expose a permanent white screen.
             if(w!=null && android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
                 checkStartupPage(a);
             return;
