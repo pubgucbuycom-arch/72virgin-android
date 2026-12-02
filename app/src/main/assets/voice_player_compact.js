@@ -547,3 +547,54 @@
  refresh();
  new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
 })();
+
+/* APK-only native Google account chooser. Browser sign-in is unchanged. */
+(function(){
+  'use strict';
+  if(!window.VirginGoogleSignIn || window.__virginNativeGoogleInstalled)return;
+  if(!/^(?:72virgin\.com|www\.72virgin\.com|chat\.72virgin\.com)$/i.test(location.hostname))return;
+  window.__virginNativeGoogleInstalled=true;
+  let activeHandler=null;
+  const css=document.createElement('style');
+  css.textContent='.google-signin-wrap .g_id_signin{display:none!important}.virgin-native-google-btn{display:inline-flex;align-items:center;justify-content:center;gap:11px;width:300px;max-width:100%;min-height:42px;padding:8px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:22px;font:500 14px Arial,sans-serif;letter-spacing:.15px;cursor:pointer}.virgin-native-google-btn:active{background:#f1f3f4}.virgin-native-google-btn:focus-visible{outline:2px solid #4285f4;outline-offset:2px}.virgin-native-google-btn svg{width:20px;height:20px;flex:none}';
+  (document.head||document.documentElement).appendChild(css);
+  function error(message) {
+    const guest=activeHandler==='handleChatGoogleSignIn';
+    const box=document.getElementById(guest?'chatGoogleError':'googleErrorMsg');
+    if(box){
+      box.textContent=message||'Google sign-in failed. Please try again.';
+      if(guest)box.style.display='block';
+      else box.classList.add('show');
+    }
+  }
+  window.p72NativeGoogleComplete=function(token){
+    const callback=window[activeHandler] || window.handleGoogleSignIn || window.handleChatGoogleSignIn;
+    activeHandler=null;
+    if(typeof callback==='function' && typeof token==='string' && token.length>100){
+      callback({credential:token});
+    } else {error('Google sign-in could not finish. Please try again.');}
+  };
+  window.p72NativeGoogleError=function(message){error(message);activeHandler=null;};
+  function decorate(){
+    document.querySelectorAll('.google-signin-wrap').forEach(function(wrap){
+      if(wrap.querySelector('.virgin-native-google-btn'))return;
+      const original=wrap.querySelector('.g_id_signin');
+      if(!original)return;
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='virgin-native-google-btn';
+      button.setAttribute('aria-label','Sign in with Google');
+      button.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.25 5.48-4.77 7.18l7.73 6C44.42 38.01 46.98 31.82 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.12.76-4.59l-7.98-6.19A23.88 23.88 0 0 0 0 24c0 3.87.93 7.51 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.92-2.13 15.9-5.8l-7.73-6c-2.14 1.44-4.89 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.97 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span>Sign in with Google</span>';
+      button.addEventListener('click',function(event){
+        event.preventDefault();
+        activeHandler=(wrap.closest('#guestOverlay,.guest-overlay')||typeof window.handleGoogleSignIn!=='function')?'handleChatGoogleSignIn':'handleGoogleSignIn';
+        try{window.VirginGoogleSignIn.start();}
+        catch(e){error('Google account picker unavailable. Please try again.');}
+      });
+      original.parentNode.insertBefore(button,original);
+    });
+  }
+  decorate();
+  const observer=new MutationObserver(decorate);
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+})();
