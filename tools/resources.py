@@ -44,6 +44,7 @@ assert sum(
   and any(v.get(attr('name'))=='android.intent.category.LAUNCHER' for v in filter_node.findall('category'))
 )==1
 print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
+ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.ACCESS_NETWORK_STATE'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECEIVE_BOOT_COMPLETED'})
 settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettingsActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Material.Light.Dialog.Alert',attr('label'):'Phone notifications'})
