@@ -40,20 +40,6 @@ jobs:
         with:
           name: 72Virgin-v29-for-signing
           path: 72Virgin_v29_aligned_unsigned.apk
-      - name: Create a disposable test-only signing certificate
-        run: |
-          keytool -genkeypair -alias test72v -keyalg RSA -keysize 3072 -validity 3650 -dname "CN=72Virgin Test Build, O=Temporary Testing, C=IN" -keystore /tmp/v29-test.jks -storepass testonly72virgin -keypass testonly72virgin -noprompt
-      - name: Sign installable test APK and verify signatures
-        run: |
-          set -eu
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks /tmp/v29-test.jks --ks-key-alias test72v --ks-pass pass:testonly72virgin --key-pass pass:testonly72virgin --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out 72Virgin_v29_TEST_ONLY_signed.apk 72Virgin_v29_aligned_unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin_v29_TEST_ONLY_signed.apk
-          test -s 72Virgin_v29_TEST_ONLY_signed.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 72Virgin-v29-installable-TEST-ONLY
-          path: 72Virgin_v29_TEST_ONLY_signed.apk
-
       - name: Build Android App Bundle with original native DEX
         run: |
           set -eu
@@ -76,6 +62,35 @@ jobs:
         with:
           name: 72Virgin-AAB-for-upload-signing
           path: 72Virgin-release-unsigned.aab
+          if-no-files-found: error
+
+      - name: Sign APK and AAB with permanent release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure all four Android signing secrets before release signing."
+            exit 1
+          fi
+          umask 077
+          KS="$(mktemp)"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out 72Virgin-v30-release.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin-v30-release.apk
+          jarsigner -keystore "$KS" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar 72Virgin-v30-release.aab 72Virgin-release-unsigned.aab "$KEY_ALIAS"
+          jarsigner -verify 72Virgin-v30-release.aab
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-v30-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v30-permanent-signed
+          path: |
+            72Virgin-v30-release.apk
+            72Virgin-v30-release.aab
           if-no-files-found: error
 
       - name: Report APK build run ID for automated download
