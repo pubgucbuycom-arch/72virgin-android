@@ -485,7 +485,7 @@ public final class VoicePlayerStyler {
                 if(w!=null){
                     detail.setText("Connecting...");
                     w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                    w.loadUrl(hasSavedLogin(a)?"https://72virgin.com/chat":"https://72virgin.com/");
+                    w.loadUrl("https://72virgin.com/");
                     // Do not dismiss until the page is actually ready.
                     MAIN.postDelayed(()->{if(OFFLINE_VIEWS.containsKey(a))checkStartupPage(a);},4000);
                 }
@@ -542,7 +542,7 @@ public final class VoicePlayerStyler {
                 if(w!=null){
                     status.setText("Trying to connect...");
                     w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                    w.reload();
+                    w.loadUrl("https://72virgin.com/");
                     // Keep overlay up while retry is actually loading.
                     MAIN.postDelayed(()->{
                         if(OFFLINE_VIEWS.containsKey(a) && !a.isFinishing() && !a.isDestroyed()){
@@ -630,10 +630,10 @@ public final class VoicePlayerStyler {
         }
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            // Online signed-in users return to the main 72Virgin /chat route.
-            // Keep the separate cached chat origin unchanged for offline use.
-            if(hasSavedLogin(a))w.loadUrl("https://72virgin.com/chat");
-            else w.loadUrl("https://72virgin.com/");
+            // Restore the main 72Virgin entry point for every session.
+            // The website decides whether to show Chat or Login using cookies.
+            // Preserve the separate cached chat origin for offline use only.
+            w.loadUrl("https://72virgin.com/");
         }
         if(OFFLINE_VIEWS.containsKey(a) || Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
             if(w!=null)checkStartupPage(a);
