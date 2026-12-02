@@ -643,6 +643,12 @@ public final class VoicePlayerStyler {
             if(!offlineSignedIn(a))showStartupFailure(a);
             return;
         }
+        // Do not dismiss the bird cover for the old Home DOM before the
+        // one-time navigation to the actual Chat origin has taken effect.
+        if(offlineSignedIn(a)){
+            String current=w.getUrl();
+            if(current==null||!current.startsWith("https://chat.72virgin.com/"))return;
+        }
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
         CHECKING_READY.put(w,Boolean.TRUE);
         try{
