@@ -298,29 +298,29 @@ public final class VoicePlayerStyler {
         OFFLINE_VIEWS.put(a,panel);
     }
     public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
+    // Native offline home/login must appear without waiting for remote HTML or JS.
+    public static void showOfflineAtLaunch(Activity a){
+        if(a!=null && !a.isFinishing() && !a.isDestroyed()
+            && "com.virgin72.app.MainActivity".equals(a.getClass().getName())
+            && !hasConnection(a))showOfflineFallback(a,null);
+    }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
         if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
             ((android.view.ViewGroup)v.getParent()).removeView(v);
     }
     private static void updateOfflineFallback(Activity a,WebView w){
-        if(hasConnection(a)){
-            boolean shown=OFFLINE_VIEWS.containsKey(a);
-            hideOfflineFallback(a);
-            if(shown){
-                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                w.reload();
-            }
+        if(!hasConnection(a)){
+            // Do not inspect the page: offline WebViews can remain in loading state forever.
+            showOfflineAtLaunch(a);
             return;
         }
-        if(android.os.SystemClock.elapsedRealtime()-resumedAt<2800)return;
-        w.evaluateJavascript("(function(){if(document.readyState==='loading')return 'loading';"+
-            "var b=document.body;if(!b)return 'blank';var t=(b.innerText||'').trim();"+
-            "return (!t||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(t))?'blank':'content';})()",
-            result->{if(active.get()!=a||hasConnection(a))return;
-                if("\"blank\"".equals(result))showOfflineFallback(a,w);
-                else if("\"content\"".equals(result))hideOfflineFallback(a);
-            });
+        boolean wasOffline=OFFLINE_VIEWS.containsKey(a);
+        hideOfflineFallback(a);
+        if(wasOffline && w!=null){
+            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+            w.reload();
+        }
     }
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
@@ -329,14 +329,15 @@ public final class VoicePlayerStyler {
             try {
                 ensureSpeech(a);
                 if(injection==null)injection=readScript(a);
-                if(injection!=null){
+                // Connectivity UI must run even when reading optional JS assets fails.
+                {
                     WebView w=findWebView(a.getWindow().getDecorView());
+                    updateOfflineFallback(a,w);
                     if(w!=null){
-                        updateOfflineFallback(a,w);
                         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
                         w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
-                        if(url!=null && (url.startsWith("https://72virgin.com/") ||
+                        if(injection!=null && url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){
                             w.getSettings().setMediaPlaybackRequiresUserGesture(false);
@@ -363,7 +364,7 @@ public final class VoicePlayerStyler {
         ensureSpeech(a);
         active=new WeakReference<>(a);
         resumedAt=android.os.SystemClock.elapsedRealtime();
-        if(!hasConnection(a))showOfflineFallback(a,null);
+        showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
     }
