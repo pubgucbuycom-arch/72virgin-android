@@ -382,121 +382,10 @@ public final class VoicePlayerStyler {
         bird.setContentDescription("72Virgin");
         panel.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,108),dp(a,108)));
         boolean savedLogin=hasSavedLogin(a);
-        if(savedLogin){
-            // Genuine offline landing: show a usable native Home/Chats shell
-            // instead of the misleading disabled "Chats available when online" page.
-            panel.removeAllViews();
-            panel.setPadding(0,0,0,0);
-            panel.setGravity(android.view.Gravity.TOP);
-            android.widget.LinearLayout header=new android.widget.LinearLayout(a);
-            header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(a,20),dp(a,18),dp(a,20),dp(a,16));
-            android.widget.ImageView logo=new android.widget.ImageView(a);
-            logo.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
-            header.addView(logo,new android.widget.LinearLayout.LayoutParams(dp(a,42),dp(a,42)));
-            android.widget.TextView brand=new android.widget.TextView(a);
-            brand.setText("72Virgin");
-            brand.setTextColor(android.graphics.Color.rgb(23,32,48));
-            brand.setTextSize(23);
-            brand.setTypeface(null,android.graphics.Typeface.BOLD);
-            android.widget.LinearLayout.LayoutParams bp=new android.widget.LinearLayout.LayoutParams(0,-2,1f);
-            bp.leftMargin=dp(a,12);
-            header.addView(brand,bp);
-            android.widget.TextView offlineLabel=new android.widget.TextView(a);
-            offlineLabel.setText("Offline");
-            offlineLabel.setTextColor(android.graphics.Color.rgb(100,110,129));
-            offlineLabel.setTextSize(13);
-            header.addView(offlineLabel);
-            panel.addView(header,new android.widget.LinearLayout.LayoutParams(-1,-2));
-            android.widget.LinearLayout tabs=new android.widget.LinearLayout(a);
-            tabs.setPadding(dp(a,16),dp(a,4),dp(a,16),dp(a,10));
-            android.widget.TextView homeTab=new android.widget.TextView(a);
-            android.widget.TextView chatTab=new android.widget.TextView(a);
-            for(android.widget.TextView tab:new android.widget.TextView[]{homeTab,chatTab}){
-                tab.setGravity(android.view.Gravity.CENTER);
-                tab.setTextSize(16);
-                tab.setPadding(dp(a,8),dp(a,12),dp(a,8),dp(a,12));
-                tabs.addView(tab,new android.widget.LinearLayout.LayoutParams(0,-2,1f));
-            }
-            homeTab.setText("Home");
-            chatTab.setText("Chats");
-            panel.addView(tabs);
-            android.widget.LinearLayout main=new android.widget.LinearLayout(a);
-            main.setOrientation(android.widget.LinearLayout.VERTICAL);
-            main.setGravity(android.view.Gravity.CENTER);
-            main.setPadding(dp(a,26),dp(a,22),dp(a,26),dp(a,30));
-            panel.addView(main,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
-            android.widget.TextView message=new android.widget.TextView(a);
-            message.setGravity(android.view.Gravity.CENTER);
-            message.setTextColor(android.graphics.Color.rgb(70,81,100));
-            message.setTextSize(16);
-            main.addView(message,new android.widget.LinearLayout.LayoutParams(-1,-2));
-            android.widget.TextView detail=new android.widget.TextView(a);
-            detail.setGravity(android.view.Gravity.CENTER);
-            detail.setTextColor(android.graphics.Color.rgb(110,119,137));
-            detail.setTextSize(14);
-            android.widget.LinearLayout.LayoutParams dp2=new android.widget.LinearLayout.LayoutParams(-1,-2);
-            dp2.topMargin=dp(a,12);
-            main.addView(detail,dp2);
-            android.widget.ScrollView scroll=new android.widget.ScrollView(a);
-            scroll.setFillViewport(false);
-            android.widget.LinearLayout cachedList=new android.widget.LinearLayout(a);
-            cachedList.setOrientation(android.widget.LinearLayout.VERTICAL);
-            scroll.addView(cachedList,new android.widget.ScrollView.LayoutParams(-1,-2));
-            android.widget.LinearLayout.LayoutParams scrollParams=new android.widget.LinearLayout.LayoutParams(-1,0,1f);
-            scrollParams.topMargin=dp(a,20);
-            main.addView(scroll,scrollParams);
-            Runnable[] render=new Runnable[2];
-            render[0]=()->{
-                homeTab.setTextColor(android.graphics.Color.rgb(27,85,207));
-                homeTab.setTypeface(null,android.graphics.Typeface.BOLD);
-                chatTab.setTextColor(android.graphics.Color.rgb(110,119,137));
-                chatTab.setTypeface(null,android.graphics.Typeface.NORMAL);
-                message.setText("You're on Home");
-                detail.setText("Previously viewed posts (read-only). New content needs internet.");
-                renderCachedItems(a,cachedList,"home");
-            };
-            render[1]=()->{
-                chatTab.setTextColor(android.graphics.Color.rgb(27,85,207));
-                chatTab.setTypeface(null,android.graphics.Typeface.BOLD);
-                homeTab.setTextColor(android.graphics.Color.rgb(110,119,137));
-                homeTab.setTypeface(null,android.graphics.Typeface.NORMAL);
-                message.setText("Chats");
-                detail.setText("Previously viewed messages (read-only). Open chats online to update.");
-                renderCachedItems(a,cachedList,"chats");
-            };
-            homeTab.setOnClickListener(clicked->render[0].run());
-            chatTab.setOnClickListener(clicked->render[1].run());
-            render[0].run();
-            android.widget.Button reconnect=new android.widget.Button(a);
-            reconnect.setText("Reconnect");
-            reconnect.setAllCaps(false);
-            reconnect.setTextColor(android.graphics.Color.WHITE);
-            reconnect.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.rgb(27,85,207)));
-            android.widget.LinearLayout.LayoutParams rp2=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
-            rp2.setMargins(dp(a,22),dp(a,12),dp(a,22),dp(a,26));
-            panel.addView(reconnect,rp2);
-            reconnect.setOnClickListener(clicked->{
-                if(!hasConnection(a)){
-                    android.widget.Toast.makeText(a,"No internet connection",android.widget.Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                WebView w=findWebView(a.getWindow().getDecorView());
-                if(w!=null){
-                    detail.setText("Connecting...");
-                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                    w.loadUrl("https://72virgin.com/");
-                    // Do not dismiss until the page is actually ready.
-                    MAIN.postDelayed(()->{if(OFFLINE_VIEWS.containsKey(a))checkStartupPage(a);},4000);
-                }
-            });
-            root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
-            panel.bringToFront();
-            OFFLINE_VIEWS.put(a,panel);
-            return;
-        }
+        // Reuse the exact same centered offline layout for saved sessions and
+        // signed-out users; only the copy and reconnect destination differ.
         android.widget.TextView title=new android.widget.TextView(a);
-        title.setText(savedLogin?"72Virgin Home":"Welcome to 72Virgin");
+        title.setText(savedLogin?"Welcome back to 72Virgin":"Welcome to 72Virgin");
         title.setTextSize(23);
         title.setTypeface(null,android.graphics.Typeface.BOLD);
         title.setTextColor(android.graphics.Color.rgb(23,32,48));
@@ -506,15 +395,15 @@ public final class VoicePlayerStyler {
         android.widget.TextView status=new android.widget.TextView(a);
         boolean failed=Boolean.TRUE.equals(STARTUP_FAILED.get(a));
         status.setText(failed
-            ? (savedLogin?"Your sign-in is saved, but the site could not load. Check internet and retry.":"The site could not load. Check internet and retry to sign in.")
-            : (savedLogin?"You are offline. Your sign-in is saved on this phone. Connect to sync your chats and continue.":"You are offline. Connect to the internet to sign in."));
+            ? (savedLogin?"Your login is saved. Unable to reconnect right now. Check your internet and retry.":"The site could not load. Check internet and retry to sign in.")
+            : (savedLogin?"You are offline. Your login is saved. Reconnect to continue your chats.":"You are offline. Connect to the internet to sign in."));
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
         android.widget.LinearLayout.LayoutParams sp=new android.widget.LinearLayout.LayoutParams(-1,-2);
         sp.topMargin=dp(a,14);panel.addView(status,sp);
         android.widget.Button login=new android.widget.Button(a);
-        login.setText(savedLogin?"Chats available when online":"Continue with Google");
+        login.setText(savedLogin?"Continue to Chats":"Continue with Google");
         login.setAllCaps(false);
         login.setTextSize(15);
         login.setTextColor(android.graphics.Color.rgb(112,121,139));
@@ -570,7 +459,7 @@ public final class VoicePlayerStyler {
         // Offline does not imply an empty page: let the original chat service worker
         // restore authenticated HTML and the existing IndexedDB chat history.
         WebView w=findWebView(a.getWindow().getDecorView());
-        if(w==null){showStartupFailure(a);return;}
+        if(w==null){if(!hasConnection(a) || android.os.SystemClock.elapsedRealtime()-resumedAt>=15000)showStartupFailure(a);return;}
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
         CHECKING_READY.put(w,Boolean.TRUE);
         try{
@@ -583,7 +472,12 @@ public final class VoicePlayerStyler {
                     if("\"ready\"".equals(result)){
                         STARTUP_FAILED.remove(a);
                         hideOfflineFallback(a);
-                    }else showStartupFailure(a);
+                    }else if(!hasConnection(a) ||
+                            android.os.SystemClock.elapsedRealtime()-resumedAt>=15000){
+                        // A new install can take longer to load the first page.
+                        // Do not flash an offline/error panel while connected.
+                        showStartupFailure(a);
+                    }
                 });
         }catch(Exception e){CHECKING_READY.remove(w);showStartupFailure(a);}
     }
