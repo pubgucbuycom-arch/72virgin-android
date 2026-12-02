@@ -9,8 +9,8 @@ android {
         applicationId 'com.virgin72.app'
         minSdk 21
         targetSdk 36
-        versionCode 31
-        versionName '1.8.5'
+        versionCode 32
+        versionName '1.8.6'
         multiDexEnabled true
     }
     buildTypes { release { minifyEnabled false; shrinkResources false } }
@@ -20,4 +20,7 @@ android {
 dependencies {
     implementation 'com.google.firebase:firebase-messaging:24.1.2'
     implementation 'org.jsoup:jsoup:1.18.3'
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
 }
