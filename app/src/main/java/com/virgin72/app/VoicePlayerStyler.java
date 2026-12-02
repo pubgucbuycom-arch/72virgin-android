@@ -264,6 +264,7 @@ public final class VoicePlayerStyler {
         panel.bringToFront();
         OFFLINE_VIEWS.put(a,panel);
     }
+    public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
         if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
