@@ -564,12 +564,9 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
-        // Never replace the logged-in chat WebView with the synthetic Home/Chats
-        // overlay when offline, even if its service worker is slow or unavailable.
-        if(!hasConnection(a)&&hasSavedLogin(a)){
-            hideOfflineFallback(a);
-            return;
-        }
+        // Cached original HTML is preferred, but blank offline content must
+        // never be left visible. Inspect the page and keep native fallback
+        // until a real document is ready.
         // Offline does not imply an empty page: let the original chat service worker
         // restore authenticated HTML and the existing IndexedDB chat history.
         WebView w=findWebView(a.getWindow().getDecorView());
@@ -592,12 +589,8 @@ public final class VoicePlayerStyler {
     }
     private static void showStartupFailure(Activity a){
         if(a.isFinishing()||a.isDestroyed())return;
-        if(!hasConnection(a)&&hasSavedLogin(a)){
-            // Keep the original Chat WebView; do not show a fake native Home.
-            STARTUP_FAILED.remove(a);
-            hideOfflineFallback(a);
-            return;
-        }
+        // The original WebView can be entirely white when service-worker data
+        // was never cached. A visible offline fallback is safer than blank UI.
         STARTUP_FAILED.put(a,Boolean.TRUE);
         showOfflineFallback(a,null);
     }
@@ -605,10 +598,9 @@ public final class VoicePlayerStyler {
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
-        // A signed-in device should first try the locally saved ORIGINAL chat UI.
-        // Login fallback remains instant for devices that are signed out.
-        if(!hasSavedLogin(a))showOfflineFallback(a,null);
-        else hideOfflineFallback(a);
+        // Show a usable native landing immediately. Only dismiss it if the
+        // original cached WebView actually renders usable content.
+        showOfflineFallback(a,null);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
@@ -617,43 +609,20 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            if(!hasSavedLogin(a)){
-                showOfflineAtLaunch(a);
-            }else{
-                // The original chat app lives on a separate origin from the
-                // main site. Open it so its service worker can serve the
-                // previously cached PHP shell and IndexedDB conversations.
-                if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
-                    OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
-                    String url=w.getUrl();
-                    if(url==null || !url.startsWith("https://chat.72virgin.com/")){
-                        w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                        w.loadUrl("https://chat.72virgin.com/");
-                    }
-                }
-                // Never trigger a 7.5s fallback overlay on a saved session:
-                // let the original chat page/service worker handle offline rendering.
-                hideOfflineFallback(a);
-            }
+            showOfflineAtLaunch(a);
+            // Check the existing WebView for cached, readable content, but do
+            // not replace its URL with a new offline network navigation.
+            if(w!=null && android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
+                checkStartupPage(a);
             return;
         }
-        // On reconnection refresh the original cached chat page once to
-        // restart normal history synchronisation and pending network requests.
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             w.reload();
         }
-        if(Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
-            // A connected network alone is not proof of a loaded page.
+        if(OFFLINE_VIEWS.containsKey(a) || Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
             if(w!=null)checkStartupPage(a);
             return;
-        }
-        boolean wasOffline=OFFLINE_VIEWS.containsKey(a);
-        if(wasOffline && w!=null){
-            // Offline has ended. Reload before dismissing the fallback.
-            STARTUP_FAILED.put(a,Boolean.TRUE);
-            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            w.reload();
         }
     }
     private static final Runnable REFRESH=new Runnable(){
