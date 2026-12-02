@@ -208,6 +208,23 @@ public final class VoicePlayerStyler {
     private static int dp(Activity a,float n) {
         return (int)(n*a.getResources().getDisplayMetrics().density+0.5f);
     }
+    // Read the persisted website cookies to choose an offline landing.
+    // Offline state does not confer authenticated access to server data.
+    private static boolean hasSavedLogin(Activity a) {
+        try {
+            String cookies=android.webkit.CookieManager.getInstance().getCookie("https://72virgin.com/");
+            if(cookies==null)return false;
+            boolean uid=false,remember=false,signedOut=false;
+            for(String part:cookies.split(";")){
+                String item=part.trim();
+                if(item.startsWith("72virgin_user_id=") && item.length()>18)uid=true;
+                if(item.startsWith("72virgin_remember=") && item.length()>19)remember=true;
+                if(item.startsWith("p72_login_v2=") && item.length()>14)remember=true;
+                if(item.equals("72virgin_signed_out=1")||item.equals("72virgin_chat_signed_out=1"))signedOut=true;
+            }
+            return uid&&remember&&!signedOut;
+        }catch(Exception ignored){return false;}
+    }
     // A bundled, native login shell is available even on a clean install
     // with no cached website. Google authentication itself requires internet.
     private static void showOfflineFallback(Activity a,WebView unused) {
@@ -225,8 +242,9 @@ public final class VoicePlayerStyler {
         bird.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         bird.setContentDescription("72Virgin");
         panel.addView(bird,new android.widget.LinearLayout.LayoutParams(dp(a,108),dp(a,108)));
+        boolean savedLogin=hasSavedLogin(a);
         android.widget.TextView title=new android.widget.TextView(a);
-        title.setText("Welcome to 72Virgin");
+        title.setText(savedLogin?"72Virgin Home":"Welcome to 72Virgin");
         title.setTextSize(23);
         title.setTypeface(null,android.graphics.Typeface.BOLD);
         title.setTextColor(android.graphics.Color.rgb(23,32,48));
@@ -234,14 +252,14 @@ public final class VoicePlayerStyler {
         android.widget.LinearLayout.LayoutParams t=new android.widget.LinearLayout.LayoutParams(-1,-2);
         t.topMargin=dp(a,25); panel.addView(title,t);
         android.widget.TextView status=new android.widget.TextView(a);
-        status.setText("You're offline. Connect to the internet to sign in.");
+        status.setText(savedLogin?"You are offline. Your sign-in is saved on this phone. Connect to sync your chats and continue.":"You are offline. Connect to the internet to sign in.");
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
         android.widget.LinearLayout.LayoutParams sp=new android.widget.LinearLayout.LayoutParams(-1,-2);
         sp.topMargin=dp(a,14);panel.addView(status,sp);
         android.widget.Button login=new android.widget.Button(a);
-        login.setText("Continue with Google");
+        login.setText(savedLogin?"Chats available when online":"Continue with Google");
         login.setAllCaps(false);
         login.setTextSize(15);
         login.setTextColor(android.graphics.Color.rgb(112,121,139));
@@ -295,12 +313,13 @@ public final class VoicePlayerStyler {
             }
             return;
         }
-        if(OFFLINE_VIEWS.containsKey(a)||android.os.SystemClock.elapsedRealtime()-resumedAt<2800)return;
+        if(android.os.SystemClock.elapsedRealtime()-resumedAt<2800)return;
         w.evaluateJavascript("(function(){if(document.readyState==='loading')return 'loading';"+
             "var b=document.body;if(!b)return 'blank';var t=(b.innerText||'').trim();"+
             "return (!t||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(t))?'blank':'content';})()",
             result->{if(active.get()!=a||hasConnection(a))return;
                 if("\"blank\"".equals(result))showOfflineFallback(a,w);
+                else if("\"content\"".equals(result))hideOfflineFallback(a);
             });
     }
     private static final Runnable REFRESH=new Runnable(){
