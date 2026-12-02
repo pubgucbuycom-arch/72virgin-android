@@ -58,11 +58,12 @@ public final class PushApplication extends Application implements Application.Ac
             }
             VoicePlayerStyler.showOfflineAtLaunch(a);
         }, 1500);
-        // On first installs or unreachable servers, show a native fallback
+        // Give a connected first install time to finish initial WebView loading.
+        // On unreachable servers, show a native fallback
         // rather than exposing a blank WebView or the Chromium error page.
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if(!a.isFinishing() && !a.isDestroyed()) VoicePlayerStyler.checkStartupPage(a);
-        }, 9000);
+        }, 16000);
     }
     private void configureOffline(android.view.View v) {
         if (v instanceof android.webkit.WebView) {
