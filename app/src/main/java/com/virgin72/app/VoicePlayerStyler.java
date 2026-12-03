@@ -298,7 +298,7 @@ public final class VoicePlayerStyler {
     private static String safeFriendKey(String value){
         if(value==null)return null;
         String name=value.replaceAll("\\s+"," ").trim();
-        if(name.length()<2||name.length()>80)return null;
+        if(name.length()<1||name.length()>80)return null;
         try{
             byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
                  .digest(name.getBytes(StandardCharsets.UTF_8));
@@ -397,7 +397,7 @@ public final class VoicePlayerStyler {
               "if(!n)return;"+
               "var label=n.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
               "var text=(label?label.innerText:(n.innerText||'').split('\\n')[0]||'').replace(/\\s+/g,' ').trim().slice(0,80);"+
-              "if(text.length>=2&&text.length<=80){"+
+              "if(text.length>=1&&text.length<=80){"+
               "try{sessionStorage.setItem('__v72Friend',text);sessionStorage.setItem('__v72FriendAt',String(Date.now()))}catch(e){}"+
               "if(window.VirginOfflineArchive)window.VirginOfflineArchive.noteFriend(text);}"+
               "},true);})()",null);
@@ -580,7 +580,7 @@ public final class VoicePlayerStyler {
           "var weight=/^(normal|bold|[1-9]00)$/.test(f.weight)?f.weight:'normal';"+
           "var style=/^(normal|italic|oblique)$/.test(f.style)?f.style:'normal';"+
           "var fmt=/\\.woff2(?:[?#]|$)/i.test(f.url)?'woff2':/\\.woff(?:[?#]|$)/i.test(f.url)?'woff':/\\.ttf(?:[?#]|$)/i.test(f.url)?'truetype':'opentype';"+
-          "var rule='@font-face{font-family:\\\"'+fn+'\\\";src:url('+item.data+') format(\\\"'+fmt+'\\\");font-weight:'+weight+';font-style:'+style+';font-display:block}';"+
+          "var rule='@font-face{font-family:'+JSON.stringify(fn)+';src:url('+item.data+') format('+JSON.stringify(fmt)+');font-weight:'+weight+';font-style:'+style+';font-display:block}';"+
           "if(total+rule.length>2500000)return;total+=rule.length;css+=rule;"+
           "});"+
           "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
