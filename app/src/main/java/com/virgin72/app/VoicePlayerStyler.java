@@ -291,6 +291,164 @@ public final class VoicePlayerStyler {
         java.io.File f=archiveFile(a);
         return f!=null&&f.isFile()&&f.length()>1024&&f.length()<25000000;
     }
+    // Keep an offline archive for each *opened* conversation. These files
+    // survive activity recreation and process death, unlike the WebView DOM.
+    private static String clickedFriend;
+    private static long clickedFriendAt;
+    private static String safeFriendKey(String value){
+        if(value==null)return null;
+        String name=value.replaceAll("\\s+"," ").trim();
+        if(name.length()<2||name.length()>80)return null;
+        try{
+            byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+                 .digest(name.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex=new StringBuilder();
+            for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+            return hex.toString().substring(0,32);
+        }catch(Exception ex){return null;}
+    }
+    private static java.io.File conversationArchive(Activity a,String friend){
+        String owner=cacheOwner(a),key=safeFriendKey(friend);
+        return owner==null||key==null?null:
+            new java.io.File(a.getNoBackupFilesDir(),"offline_thread_"+owner+"_"+key+".mht");
+    }
+    private static java.util.ArrayList<String> savedFriends(Activity a){
+        java.util.ArrayList<String> friends=new java.util.ArrayList<>();
+        String owner=cacheOwner(a);
+        if(owner==null)return friends;
+        try{
+            org.json.JSONArray json=new org.json.JSONArray(cachePrefs(a).getString(owner+"_offline_friends","[]"));
+            for(int i=0;i<Math.min(json.length(),80);i++){
+                String name=json.optString(i,"");
+                java.io.File archive=conversationArchive(a,name);
+                if(archive!=null&&archive.isFile()&&archive.length()>1024)friends.add(name);
+            }
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Friend archive index unavailable",ex);}
+        return friends;
+    }
+    private static void indexSavedFriend(Activity a,String name){
+        String owner=cacheOwner(a);
+        if(owner==null||safeFriendKey(name)==null)return;
+        java.util.ArrayList<String> names=savedFriends(a);
+        names.remove(name);
+        names.add(0,name);
+        org.json.JSONArray arr=new org.json.JSONArray();
+        for(int i=0;i<Math.min(names.size(),80);i++)arr.put(names.get(i));
+        cachePrefs(a).edit().putString(owner+"_offline_friends",arr.toString()).apply();
+    }
+    // This interface never supplies online data. It can open only an existing
+    // private archive belonging to the account saved in local cookies.
+    private static final class OfflineArchiveBridge {
+        @android.webkit.JavascriptInterface public void noteFriend(String name){
+            MAIN.post(()->{
+                Activity a=active.get();
+                WebView w=a==null?null:findWebView(a.getWindow().getDecorView());
+                if(a==null||!hasConnection(a)||!isTrustedPage(w)||!hasSavedLogin(a)||
+                    safeFriendKey(name)==null)return;
+                clickedFriend=name.replaceAll("\\s+"," ").trim();
+                clickedFriendAt=android.os.SystemClock.elapsedRealtime();
+            });
+        }
+        @android.webkit.JavascriptInterface public void openFriend(String name){
+            MAIN.post(()->{
+                Activity a=active.get();
+                if(a==null||hasConnection(a)||!hasSavedLogin(a)||
+                    !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
+                java.io.File f=conversationArchive(a,name);
+                WebView w=findWebView(a.getWindow().getDecorView());
+                if(f==null||!f.isFile()||f.length()<1024||w==null)return;
+                w.getSettings().setJavaScriptEnabled(false);
+                w.loadUrl(android.net.Uri.fromFile(f).toString());
+                MAIN.postDelayed(()->installOfflineClickHandling(a,w),1100);
+            });
+        }
+        @android.webkit.JavascriptInterface public void goBack(){
+            MAIN.post(()->{
+                Activity a=active.get();
+                if(a==null||hasConnection(a)||!hasSavedLogin(a)||
+                    !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
+                WebView w=findWebView(a.getWindow().getDecorView());
+                java.io.File f=archiveFile(a);
+                if(w==null||f==null||!f.isFile())return;
+                w.getSettings().setJavaScriptEnabled(false);
+                w.loadUrl(android.net.Uri.fromFile(f).toString());
+                MAIN.postDelayed(()->installOfflineClickHandling(a,w),1100);
+            });
+        }
+    }
+    private static final OfflineArchiveBridge OFFLINE_BRIDGE=new OfflineArchiveBridge();
+    private static void installFriendCapture(WebView w){
+        try{
+            w.addJavascriptInterface(OFFLINE_BRIDGE,"VirginOfflineArchive");
+            w.evaluateJavascript("(function(){"+
+              "if(window.__v72FriendTapInstalled)return;window.__v72FriendTapInstalled=true;"+
+              "document.addEventListener('click',function(ev){"+
+              "var n=ev.target.closest('[data-user-id],[data-friend-id],.friend-item,.chat-item,.chat-list-item,.contact-item,.conversation-item,.user-row,.user-card,[role=listitem]');"+
+              "if(!n){n=ev.target;for(var i=0;i<4&&n&&n.parentElement;i++,n=n.parentElement){"+
+              "if(n.querySelector('img')&&n.querySelector('strong,b,h3,h4,.name,.username'))break;}}"+
+              "if(!n)return;"+
+              "var label=n.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
+              "var text=(label?label.innerText:(n.innerText||'').split('\\n')[0]||'').replace(/\\s+/g,' ').trim().slice(0,80);"+
+              "if(text.length>=2&&text.length<=80&&window.VirginOfflineArchive)window.VirginOfflineArchive.noteFriend(text);"+
+              "},true);})()",null);
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Friend click capture unavailable",ex);}
+    }
+    private static void captureOpenedConversation(Activity a,WebView w){
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a)||clickedFriend==null||
+           android.os.SystemClock.elapsedRealtime()-clickedFriendAt>60000)return;
+        final String name=clickedFriend;
+        final String owner=cacheOwner(a);
+        final java.io.File dest=conversationArchive(a,name);
+        if(dest==null||owner==null)return;
+        // Save only after an actual composer/conversation is visible, not
+        // while the friend list is still on screen.
+        try{
+            w.evaluateJavascript("(function(){"+
+                "if(document.readyState==='loading')return false;"+
+                "return !!document.querySelector('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input');"+
+                "})()",result->{
+                    if(!"true".equals(result)||!owner.equals(cacheOwner(a)))return;
+                    clickedFriend=null;
+                    try{
+                        java.io.File tmp=new java.io.File(dest.getParentFile(),dest.getName()+".tmp.mht");
+                        w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                            if(path==null||tmp.length()<1024||tmp.length()>25000000){
+                                tmp.delete();return;
+                            }
+                            if(tmp.renameTo(dest))indexSavedFriend(a,name);
+                            else tmp.delete();
+                        });
+                    }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive unavailable",ex);}
+                });
+        }catch(Exception ignored){}
+    }
+    private static void installOfflineClickHandling(Activity a,WebView w){
+        if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
+           !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
+        try{
+            org.json.JSONArray names=new org.json.JSONArray();
+            for(String friend:savedFriends(a))names.put(friend);
+            // Keep the archive's own JavaScript disabled during load, then
+            // attach only our click handlers to its already-rendered DOM.
+            w.getSettings().setJavaScriptEnabled(true);
+            String js="(function(){"+
+              "if(window.__v72OfflineNavInstalled)return;window.__v72OfflineNavInstalled=true;"+
+              "var names="+names.toString()+";"+
+              "document.addEventListener('click',function(e){"+
+              "var row=e.target;for(var i=0;i<5&&row;i++,row=row.parentElement){"+
+              "var text=(row.innerText||'').replace(/\\s+/g,' ').trim();"+
+              "var found=names.find(function(n){return text===n||text.indexOf(n+' ')==0||text.indexOf(n+'\\n')==0});"+
+              "if(found){e.preventDefault();e.stopImmediatePropagation();"+
+              "VirginOfflineArchive.openFriend(found);return;}}"+
+              "},true);"+
+              "var back=document.createElement('button');back.textContent='‹ Chats';"+
+              "back.style.cssText='position:fixed;top:8px;right:8px;z-index:2147483647;padding:8px 12px;border-radius:18px;background:#1555cf;color:white;border:0;font-size:14px';"+
+              "back.onclick=function(e){e.preventDefault();VirginOfflineArchive.goBack()};"+
+              "document.body.appendChild(back);"+
+              "})()";
+            w.evaluateJavascript(js,null);
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Offline navigation unavailable",ex);}
+    }
     private static void captureWebArchive(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
         String url=w.getUrl();
@@ -431,7 +589,9 @@ public final class VoicePlayerStyler {
                 w.getSettings().setJavaScriptEnabled(false);
                 w.getSettings().setAllowFileAccess(true);
                 w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ONLY);
+                w.addJavascriptInterface(OFFLINE_BRIDGE,"VirginOfflineArchive");
                 w.loadUrl(android.net.Uri.fromFile(archive).toString());
+                MAIN.postDelayed(()->installOfflineClickHandling(a,w),1100);
                 STARTUP_FAILED.remove(a);
                 hideOfflineFallback(a);
                 return true;
@@ -816,6 +976,10 @@ public final class VoicePlayerStyler {
                         captureVisibleContent(a,w);
                         capturePageSnapshot(a,w);
                         captureWebArchive(a,w);
+                        if(hasConnection(a)){
+                            installFriendCapture(w);
+                            captureOpenedConversation(a,w);
+                        }
                     }
                 }
             } catch(Exception ex){
