@@ -322,7 +322,8 @@ public final class VoicePlayerStyler {
                         java.util.ArrayList<String> remove=new java.util.ArrayList<>();
                         for(org.jsoup.nodes.Attribute attr:e.attributes()){
                             String key=attr.getKey().toLowerCase(java.util.Locale.ROOT);
-                            if(key.startsWith("on")||key.startsWith("data-")||
+                            if(key.startsWith("on")||
+                               (key.startsWith("data-")&&!key.equals("data-offline-readonly"))||
                                key.equals("srcdoc")||key.equals("nonce")||
                                (key.equals("href")||key.equals("src"))&&
                                attr.getValue().trim().toLowerCase(java.util.Locale.ROOT).startsWith("javascript:"))
