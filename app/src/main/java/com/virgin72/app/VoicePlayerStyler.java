@@ -578,7 +578,7 @@ public final class VoicePlayerStyler {
     }
 
     private static boolean isAiLanding(Activity a,WebView web){
-        return mainActivity(a)&&!AI_EXITING.containsKey(a)&&(AI_PENDING.containsKey(a)||AI_OFFLINE.containsKey(a)||
+        return mainActivity(a)&&!AI_EXITING.containsKey(a)&&(AI_PENDING.containsKey(a)||AI_OFFLINE.containsKey(a)||AiOfflineArchive.hasPanel(a)||
             (web!=null&&!aiSurface(web.getUrl()).isEmpty()));
     }
 
@@ -628,11 +628,23 @@ public final class VoicePlayerStyler {
             return;
         }
         if(!hasConnection(a)){
+            String mode=current.isEmpty()?pending:current;
+            if(mode!=null&&AiOfflineArchive.keepTemporary(a,web,mode)){
+                hideAiOffline(a);
+                return;
+            }
             if(pending==null&&!current.isEmpty())AI_PENDING.put(a,current);
             if(isAiLanding(a,web)){
                 AI_LOAD_ISSUED.remove(a);
-                showAiOffline(a);
+                hideOfflineFallback(a);
+                if(AiOfflineArchive.show(a,web,mode))hideAiOffline(a);else showAiOffline(a);
             }
+            return;
+        }
+        if(AiOfflineArchive.reconnect(a,web)){
+            AI_PENDING.remove(a);
+            AI_LOAD_ISSUED.remove(a);
+            hideAiOffline(a);
             return;
         }
         if(pending!=null&&!AI_LOAD_ISSUED.containsKey(a)){
@@ -664,6 +676,7 @@ public final class VoicePlayerStyler {
         AI_PENDING.remove(a);
         AI_LOAD_ISSUED.remove(a);
         rememberAiLanding(a,"",true);
+        AiOfflineArchive.hide(a);
         hideAiOffline(a);
         if(hasConnection(a)&&web!=null){
             web.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
@@ -1235,7 +1248,13 @@ public final class VoicePlayerStyler {
     private static void showStartupFailure(Activity a){
         if(a.isFinishing()||a.isDestroyed())return;
         STARTUP_FAILED.put(a,Boolean.TRUE);
-        if(isAiLanding(a,findWebView(a.getWindow().getDecorView()))){showAiOffline(a);return;}
+        WebView aiWeb=findWebView(a.getWindow().getDecorView());
+        if(isAiLanding(a,aiWeb)){
+            String mode=aiSurface(aiWeb==null?null:aiWeb.getUrl());
+            if(mode.isEmpty())mode=AI_PENDING.get(a);
+            if(AiOfflineArchive.show(a,aiWeb,mode))hideAiOffline(a);else showAiOffline(a);
+            return;
+        }
         if(!showMainArchive(a))showOfflineFallback(a,null);
     }
     public static void showOfflineAtLaunch(Activity a){
@@ -1243,7 +1262,7 @@ public final class VoicePlayerStyler {
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
         WebView web=findWebView(a.getWindow().getDecorView());
         updateAiLanding(a,web);
-        if(isAiLanding(a,web)){showAiOffline(a);return;}
+        if(isAiLanding(a,web))return;
         if(!showMainArchive(a))showOfflineFallback(a,null);
     }
     private static void hideOfflineFallback(Activity a){
@@ -1329,6 +1348,9 @@ public final class VoicePlayerStyler {
                         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
                         w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
+                        String aiMode=aiSurface(url);
+                        if(mainActivity(a)&&hasConnection(a)&&!aiMode.isEmpty()&&!LAUNCH_COVERS.containsKey(a)&&
+                            !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a))AiOfflineArchive.capture(a,w,aiMode);
                         if(injection!=null && url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){

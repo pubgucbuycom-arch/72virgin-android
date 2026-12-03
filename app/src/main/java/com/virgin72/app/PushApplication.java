@@ -80,5 +80,5 @@ public final class PushApplication extends Application implements Application.Ac
     @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
     @Override public void onActivityStopped(Activity a){}
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
-    @Override public void onActivityDestroyed(Activity a){}
+    @Override public void onActivityDestroyed(Activity a){AiOfflineArchive.release(a);}
 }
