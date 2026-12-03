@@ -347,7 +347,7 @@ public final class VoicePlayerStyler {
     private static final int MAX_OFFLINE_CHATS=16, MAX_OFFLINE_MESSAGES=80;
     private static final java.util.WeakHashMap<WebView,Boolean> CHAT_CAPTURE_BUSY=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,WeakReference<OfflineScreen>> SAVED_SCREENS=new java.util.WeakHashMap<>();
-    private static final String CHAT_CAPTURE="(function(){\n  if (!document.body || document.readyState === 'loading' ||\n      !/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin) ||\n      document.querySelector('input[type=password]') ||\n      /just a moment|cloudflare|attention required|web page not available/i.test(document.title)) return null;\n  const visible = n => !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[hidden],[aria-hidden=true]'));\n  const clean = (s, max) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0,max);\n  const id = x => /^[A-Za-z0-9_-]{1,100}$/.test(x || '') ? x : '';\n  const first = (scope,sel) => Array.from(scope.querySelectorAll(sel)).find(visible);\n  const stack = first(document,'#chatMessages,#chat-messages,#messageList,#message-list,#messagesList,#chatBox .messages,#messages,.chat-messages,.message-list,.conversation-messages,[data-testid=message-list],[data-message-list]');\n  if (!stack) return null;\n  const pane = stack.closest('[data-conversation-id],[data-thread-id],[data-chat-id],#chatWindow,#chatPanel,#chatBox,#chatScreen,.conversation-pane,.chat-window,.chat-panel,.chat-area,.chat-main,.chat-content,main') || stack.parentElement;\n  if (!pane) return null;\n  const header = first(pane,'[data-conversation-title],#chatHeader,#chat-header,.chat-header,.conversation-header,.message-header,[data-testid=conversation-header]') ||\n                 first(document,'#chatHeader,#chat-header,#conversationHeader,.conversation-header,.chat-header');\n  const ids=['conversationId','conversation_id','threadId','thread_id','chatId','chat_id','groupId','group_id','recipientId','recipient_id','userId','user_id','chat_user','user','id','uid','to'];\n  function route(url){\n    const u = new URL(url,location.origin);\n    if (u.origin !== location.origin) return '';\n    const p=u.pathname.match(/^\\/(messages?|chats?|inbox|conversations?|threads?|groups?|c)(?:\\.php)?(?:\\/(?:user|group))?\\/([A-Za-z0-9_-]{1,100})\\/?$/i);\n    if (p) return (/^groups?$/i.test(p[1]) || /\\/group\\//i.test(u.pathname) ? 'group:' : 'thread:')+p[2];\n    if (!/^\\/(?:(?:messages?|chats?|inbox|conversations?|threads?|groups?)(?:\\.php)?\\/?)?$/i.test(u.pathname)) return '';\n    for(const k of ids){\n      const v=id(u.searchParams.get(k));\n      if(v) return (/group/i.test(k) || /^\\/groups?/i.test(u.pathname) ? 'group:' : 'thread:')+v;\n    }\n    return '';\n  }\n  const attrs = ['data-conversation-id','data-thread-id','data-chat-id','data-group-id','data-recipient-id','data-user-id','data-userid','data-peer-id','data-id'];\n  function domKey(n,keys){\n    for(const k of keys){const v=n && id(n.getAttribute(k));if(v) return (k.includes('group')?'group:':'thread:')+v;}\n    return '';\n  }\n  const active = first(document,'[data-conversation-id][aria-selected=true],[data-chat-id].active,[data-conversation-id].active,[data-thread-id].active,.chat-item.active,.conversation-item.active,.chat-list-item.active,.user-list-item.active,[data-recipient-id][aria-current=true]');\n  const composeId=pane.querySelector('input[name=recipient_id],input[name=conversation_id],input[name=chat_id],input[name=group_id],input[name=to_id],input[name=receiver_id],#currentChatUserId,#chat-user-id');\n  const explicit=attrs.slice(0,-1);\n  const key=domKey(stack,explicit) || domKey(pane,explicit) || domKey(header,attrs) ||\n      (composeId && id(composeId.value) ? (/group/.test(composeId.name)?'group:':'thread:')+composeId.value : '') ||\n      route(location.href) || domKey(active,attrs) || (active && active.href && route(active.href));\n  if(!key) return null;\n  const heading=header && (first(header,'[data-conversation-title],.chat-name,.chat-user-name,.conversation-name,.username,.chat-header-name,.chat-username,h1,h2,h3,h4,strong,a') || header);\n  const activeName=active && first(active,'.chat-name,.conversation-name,.username,.name,strong,[data-conversation-title]');\n  const label=clean((heading && (heading.getAttribute('data-conversation-title') || heading.innerText)) ||\n                    (activeName && activeName.innerText),90);\n  if (!label || /^(72virgin|chat|chats|messages|new chat|offline|inbox)$/i.test(label)) return null;\n  const selector='[data-message-id],[data-msg-id],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.message-row,.message-item,.message-wrapper,.bubble,[data-testid=message]';\n  const candidates = Array.from(stack.querySelectorAll(selector)).filter(n=>visible(n) &&\n    !n.closest('header,footer,nav,aside,form,button,input,[contenteditable=true],[role=navigation]') &&\n    !n.querySelector('input,textarea,[contenteditable=true]'));\n  const selected = new Set(candidates);\n  const nodes=candidates.filter(n=>{for(let p=n.parentElement;p&&p!==stack;p=p.parentElement){if(selected.has(p))return false;}return true;});\n  const rows=[];\n  nodes.slice(-80).forEach(n=>{\n    const bubble=first(n,'[data-message-text],.message-text,.msg-text,.message-content,.bubble-text,.message-body,.message-bubble,.msg-bubble,.bubble');\n    const text=clean((bubble || n).innerText,1200);\n    if(!text) return;\n    const k=id(n.getAttribute('data-message-id')) || id(n.getAttribute('data-msg-id')) || id(n.id);\n    const own=n.matches('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]') ||\n      !!n.querySelector('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]');\n    rows.push({i:k,t:text,o:own});\n  });\n  return rows.length ? JSON.stringify({k:key,l:label,m:rows}) : null;\n})()";
+    private static final String CHAT_CAPTURE="(function(){\n  if (!document.body || document.readyState === 'loading' ||\n      !/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin) ||\n      document.querySelector('input[type=password]') ||\n      /just a moment|cloudflare|attention required|web page not available/i.test(document.title)) return null;\n  const visible = n => !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[hidden],[aria-hidden=true]'));\n  const clean = (s, max) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0,max);\n  const id = x => /^[A-Za-z0-9_-]{1,100}$/.test(x || '') ? x : '';\n  const first = (scope,sel) => Array.from(scope.querySelectorAll(sel)).find(visible);\n  const stack = first(document,'#messagesContainer,#chatMessages,#chat-messages,#messageList,#message-list,#messagesList,#chatBox .messages,#messages,.chat-messages,.message-list,.conversation-messages,[data-testid=message-list],[data-message-list]');\n  if (!stack) return null;\n  const pane = stack.closest('[data-conversation-id],[data-thread-id],[data-chat-id],#chatWindow,#chatPanel,#chatBox,#chatScreen,.conversation-pane,.chat-window,.chat-panel,.chat-area,.chat-main,.chat-content,main') || stack.parentElement;\n  if (!pane) return null;\n  const header = first(pane,'[data-conversation-title],#chatWindowHeader,#chatHeader,#chat-header,.chat-header,.conversation-header,.message-header,[data-testid=conversation-header]') ||\n                 first(document,'#chatWindowHeader,#chatHeader,#chat-header,#conversationHeader,.conversation-header,.chat-header');\n  const ids=['conversationId','conversation_id','threadId','thread_id','chatId','chat_id','groupId','group_id','recipientId','recipient_id','userId','user_id','chat_user','chat','user','id','uid','to'];\n  function route(url){\n    const u = new URL(url,location.origin);\n    if (u.origin !== location.origin) return '';\n    const p=u.pathname.match(/^\\/(messages?|chats?|inbox|conversations?|threads?|groups?|c)(?:\\.php)?(?:\\/(?:user|group))?\\/([A-Za-z0-9_-]{1,100})\\/?$/i);\n    if (p) return (/^groups?$/i.test(p[1]) || /\\/group\\//i.test(u.pathname) ? 'group:' : 'thread:')+p[2];\n    if (!/^\\/(?:(?:messages?|chats?|inbox|conversations?|threads?|groups?)(?:\\.php)?\\/?)?$/i.test(u.pathname)) return '';\n    for(const k of ids){\n      const v=id(u.searchParams.get(k));\n      if(v) return (/group/i.test(k) || /^\\/groups?/i.test(u.pathname) ? 'group:' : 'thread:')+v;\n    }\n    return '';\n  }\n  const attrs = ['data-conversation-id','data-thread-id','data-chat-id','data-group-id','data-recipient-id','data-user-id','data-userid','data-peer-id','data-id'];\n  function domKey(n,keys){\n    for(const k of keys){const v=n && id(n.getAttribute(k));if(v) return (k.includes('group')?'group:':'thread:')+v;}\n    return '';\n  }\n  const active = first(document,'[data-conversation-id][aria-selected=true],[data-chat-id].active,[data-conversation-id].active,[data-thread-id].active,.chat-item.active,.conversation-item.active,.chat-list-item.active,.user-list-item.active,[data-recipient-id][aria-current=true]');\n  const composeId=pane.querySelector('input[name=recipient_id],input[name=conversation_id],input[name=chat_id],input[name=group_id],input[name=to_id],input[name=receiver_id],#currentChatUserId,#chat-user-id');\n  const explicit=attrs.slice(0,-1);\n  const key=domKey(stack,explicit) || domKey(pane,explicit) || domKey(header,attrs) ||\n      (composeId && id(composeId.value) ? (/group/.test(composeId.name)?'group:':'thread:')+composeId.value : '') ||\n      route(location.href) || domKey(active,attrs) || (active && active.href && route(active.href));\n  if(!key) return null;\n  const exactName=first(pane,'#chatHeaderName .chat-name-text');\n  const heading=exactName || header && (first(header,'[data-conversation-title],.chat-name-text,#chatHeaderName,.chat-name,.chat-user-name,.conversation-name,.username,.chat-header-name,.chat-username,h1,h2,h3,h4,strong,a') || header);\n  const activeName=active && first(active,'.chat-name,.conversation-name,.username,.name,strong,[data-conversation-title]');\n  const label=clean((heading && (heading.getAttribute('data-conversation-title') || heading.innerText)) ||\n                    (activeName && activeName.innerText),90);\n  if (!label || /^(72virgin|chat|chats|messages|new chat|offline|inbox)$/i.test(label)) return null;\n  const empty=first(stack,'.empty-chat-state');\n  if(empty && /you cleared this chat/i.test(empty.innerText || '')) return JSON.stringify({k:key,l:label,m:[],clear:true});\n  const selector='[data-message-id],[data-msg-id],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.message-row,.message-item,.message-wrapper,.bubble,[data-testid=message]';\n  const candidates = Array.from(stack.querySelectorAll(selector)).filter(n=>visible(n) &&\n    !n.closest('header,footer,nav,aside,form,button,input,[contenteditable=true],[role=navigation]') &&\n    !n.querySelector('input,textarea,[contenteditable=true]'));\n  const selected = new Set(candidates);\n  const nodes=candidates.filter(n=>{for(let p=n.parentElement;p&&p!==stack;p=p.parentElement){if(selected.has(p))return false;}return true;});\n  const rows=[];\n  nodes.slice(-80).forEach(n=>{\n    const bubble=first(n,'[data-message-text],.message-text,.msg-text,.message-content,.bubble-text,.message-body,.message-bubble,.msg-bubble,.bubble');\n    const media=n.classList && n.classList.contains('voice-message') ? 'Voice message' :\n        (n.querySelector('video') ? 'Video' : (n.querySelector('img') && !bubble ? 'Image' : ''));\n    if(n.classList&&(n.classList.contains('deleted-message')||n.classList.contains('message-deleted'))) return;\n    const base=String((bubble || (media ? null : n))?.innerText || '').trim();\n    const sender=first(n,'.msg-sender');\n    const text=clean((sender?(sender.innerText + ': '):'')+(base||media),1200);\n    if(!text) return;\n    const k=id(n.getAttribute('data-message-id')) || id(n.getAttribute('data-msg-id')) || id(n.id);\n    const own=n.matches('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]') ||\n      !!n.querySelector('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]');\n    rows.push({i:k,t:text,o:own});\n  });\n  return rows.length ? JSON.stringify({k:key,l:label,m:rows}) : null;\n})()";
     private static android.util.AtomicFile chatsFile(Activity a,String owner){
         return new android.util.AtomicFile(new java.io.File(a.getNoBackupFilesDir(),"offline-chats-v2-"+owner+".json"));
     }
@@ -365,7 +365,17 @@ public final class VoicePlayerStyler {
         String label=conversation.optString("l","").trim();
         org.json.JSONArray received=conversation.optJSONArray("m");
         if(!key.matches("(?:thread|group):[A-Za-z0-9_-]{1,100}")||
-            label.isEmpty()||label.length()>90||received==null||received.length()==0)return;
+            label.isEmpty()||label.length()>90||received==null)return;
+        if(conversation.optBoolean("clear")){
+            org.json.JSONArray old=readChats(a,owner), kept=new org.json.JSONArray();
+            for(int i=0;i<old.length();i++){
+                org.json.JSONObject item=old.optJSONObject(i);
+                if(item!=null&&!key.equals(item.optString("k")))kept.put(item);
+            }
+            if(kept.length()!=old.length())writeChats(a,owner,kept);
+            return;
+        }
+        if(received.length()==0)return;
         org.json.JSONArray msgs=new org.json.JSONArray();
         for(int i=Math.max(0,received.length()-MAX_OFFLINE_MESSAGES);i<received.length();i++){
             org.json.JSONObject row=received.optJSONObject(i);
@@ -385,9 +395,12 @@ public final class VoicePlayerStyler {
             org.json.JSONObject old=previous.optJSONObject(i);
             if(old!=null&&!key.equals(old.optString("k")))next.put(old);
         }
+        writeChats(a,owner,next);
+    }
+    private static void writeChats(Activity a,String owner,org.json.JSONArray chats)throws Exception{
         android.util.AtomicFile target=chatsFile(a,owner);
         java.io.FileOutputStream out=target.startWrite();
-        try{out.write(next.toString().getBytes(StandardCharsets.UTF_8));target.finishWrite(out);}
+        try{out.write(chats.toString().getBytes(StandardCharsets.UTF_8));target.finishWrite(out);}
         catch(Exception e){target.failWrite(out);throw e;}
     }
     private static void captureConversation(Activity a,WebView w,String owner){
@@ -434,19 +447,33 @@ public final class VoicePlayerStyler {
             panel.setTag("offline-local-view");
             panel.setOrientation(android.widget.LinearLayout.VERTICAL);
             panel.setClickable(true);
-            panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
+            panel.setBackgroundColor(0xfff5f8fa);
+            android.widget.LinearLayout brand=new android.widget.LinearLayout(a);
+            brand.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            brand.setPadding(dp(a,16),0,dp(a,16),0);
+            brand.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{0xffc2185b,0xffad1457}));
+            android.widget.ImageView mark=new android.widget.ImageView(a);
+            mark.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
+            brand.addView(mark,new android.widget.LinearLayout.LayoutParams(dp(a,34),dp(a,34)));
+            android.widget.TextView appName=offlineText(a,"72Virgin",19);
+            appName.setTextColor(android.graphics.Color.WHITE);
+            appName.setPadding(dp(a,10),0,0,0);
+            brand.addView(appName,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+            android.widget.TextView status=offlineText(a,"Offline",13);
+            status.setTextColor(android.graphics.Color.WHITE);
+            brand.addView(status,new android.widget.LinearLayout.LayoutParams(-2,-2));
+            panel.addView(brand,new android.widget.LinearLayout.LayoutParams(-1,dp(a,60)));
             android.widget.LinearLayout tabs=new android.widget.LinearLayout(a);
             android.widget.Button chats=offlineButton(a,"Chats",android.R.drawable.ic_dialog_email);
             android.widget.Button home=offlineButton(a,"Home",android.R.drawable.ic_menu_view);
-            android.widget.TextView status=offlineText(a,"Offline",13);
             tabs.setGravity(android.view.Gravity.CENTER_VERTICAL);
             tabs.addView(chats,new android.widget.LinearLayout.LayoutParams(0,dp(a,54),1));
             tabs.addView(home,new android.widget.LinearLayout.LayoutParams(0,dp(a,54),1));
-            status.setPadding(dp(a,8),0,dp(a,12),0);
-            tabs.addView(status,new android.widget.LinearLayout.LayoutParams(-2,-2));
-            panel.addView(tabs,new android.widget.LinearLayout.LayoutParams(-1,-2));
+            tabs.setBackgroundColor(android.graphics.Color.WHITE);
             body=new android.widget.FrameLayout(a);
             panel.addView(body,new android.widget.LinearLayout.LayoutParams(-1,0,1));
+            panel.addView(tabs,new android.widget.LinearLayout.LayoutParams(-1,-2));
             if(file!=null){
                 archive=new WebView(a);
                 archive.getSettings().setJavaScriptEnabled(false);
@@ -490,7 +517,12 @@ public final class VoicePlayerStyler {
             for(int i=0;i<rows.length();i++){
                 org.json.JSONObject row=rows.optJSONObject(i);
                 if(row==null||row.optJSONArray("m")==null)continue;
-                android.widget.Button b=offlineButton(a,row.optString("l"),android.R.drawable.ic_dialog_email);
+                org.json.JSONArray messages=row.optJSONArray("m");
+                org.json.JSONObject last=messages.optJSONObject(messages.length()-1);
+                String preview=last==null?"":last.optString("t","");
+                if(preview.length()>72)preview=preview.substring(0,72)+"…";
+                android.widget.Button b=offlineButton(a,row.optString("l")+(preview.isEmpty()?"":"\n"+preview),
+                    android.R.drawable.ic_dialog_email);
                 b.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
                 b.setMaxLines(2);
                 b.setOnClickListener(v->{if(valid(a))showConversation(a,row);});
@@ -515,7 +547,7 @@ public final class VoicePlayerStyler {
                 bubble.setPadding(dp(a,12),dp(a,8),dp(a,12),dp(a,8));
                 android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
                 bg.setCornerRadius(dp(a,14));
-                bg.setColor(own?0xffdbeafe:0xffffffff);
+                bg.setColor(own?0xffd1f2eb:0xffffffff);
                 bubble.setBackground(bg);
                 android.widget.LinearLayout.LayoutParams p=new android.widget.LinearLayout.LayoutParams(-2,-2);
                 p.gravity=own?android.view.Gravity.END:android.view.Gravity.START;
