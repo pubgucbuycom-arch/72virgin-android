@@ -37,8 +37,12 @@ public final class PushApplication extends Application implements Application.Ac
         }
     }
     @Override public void onActivityPaused(Activity a){
-        VoicePlayerStyler.pause(a);
+        // A swipe from Recents can kill MainActivity before onStopped.
+        // Start an icon-faithful save as soon as it leaves the foreground,
+        // while its WebView is still alive. Do not wait for process teardown.
         appVisible=false;
+        VoicePlayerStyler.captureOfflineAfterStop(a);
+        VoicePlayerStyler.pause(a);
         if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
     }
