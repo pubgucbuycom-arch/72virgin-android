@@ -58,7 +58,8 @@ final class AiOfflineArchive {
         android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
         String beforeSettings="/";
         JSONObject settingsChrome,aiChrome;
-        String aiRoute="/";
+        String aiRoute="/",beforeTemporary="/";
+        volatile boolean imageOpen;
         String route;
         long retryAt;
         boolean checking;
@@ -78,7 +79,8 @@ final class AiOfflineArchive {
             return x.toString();
         }catch(Exception e){return "";}
     }
-    private static String owner(String mode){
+    private static String owner(String mode){return identity(mode,null);}
+    private static String identity(String mode,String expectedOwner){
         try{
             String line=CookieManager.getInstance().getCookie(domain(mode)+("legacy".equals(mode)?"/chat":"/"));
             if(line==null)return "";
@@ -103,7 +105,8 @@ final class AiOfflineArchive {
                 remember=verified.substring(id.length()+1);
                 if(!remember.matches("(?i)[0-9a-f]{32,160}"))return "";
             }
-            return hash(mode+"\n"+id+"\n"+remember);
+            String account=hash(mode+"\n"+id+"\n"+remember);
+            return expectedOwner==null?account:expectedOwner.equals(account)?id:"";
         }catch(Exception ignored){return "";}
     }
     private static String cleanRoute(String requested){
@@ -187,6 +190,7 @@ final class AiOfflineArchive {
             for(String k:new String[]{"css","rootClass","bodyClass","rootStyle","bodyStyle","dark"})
                 if(chrome.has(k))out.put(k,chrome.get(k));
             out.put("html",panel).put("scrollTop",0);
+            if(saved!=null)out.put("returnRoute",cleanRoute(saved.optString("returnRoute")));
             return out;
         }catch(Exception e){return null;}
     }
@@ -283,6 +287,7 @@ final class AiOfflineArchive {
         if(state.capturing||(url.equals(state.previousUrl)&&now-state.capturedAt<UPDATE_EVERY))return;
         String asset=asset(a);if(asset.isEmpty())return;
         state.previousUrl=url;state.capturedAt=now;state.capturing=true;
+        syncLiveTheme(a,live,mode,owner,()->{});
         try{
             live.evaluateJavascript(asset,result->{
                 state.capturing=false;
@@ -367,6 +372,49 @@ final class AiOfflineArchive {
         return value!=null&&value.length()<500&&value.matches("[A-Za-z0-9_ -]*")?value:"";
     }
     private static final String THEME_STORE="p72-ai-offline-theme";
+    private static final String LIVE_THEME=
+        "if(location.origin!=='https://chat.72virgin.com'||location.href!==url||document.readyState!=='complete'||"+
+        "!document.body||document.querySelector('.guest-shell,#guestSide')||!document.getElementById('cgHeader')||"+
+        "!document.getElementById('chatContainer')||!document.getElementById('sidebarContent')||"+
+        "typeof salaamHistoryScope72!=='string'||salaamHistoryScope72!==account)return '';"+
+        "var before=document.body.classList.contains('dark');"+
+        // Do not use the website's global localStorage 'theme' for a private offline choice.
+        "var key='p72ArchiveTheme:'+account,scoped='';try{scoped=localStorage.getItem(key)||'';}catch(e){}"+
+        "if(!pending&&(scoped==='dark'||scoped==='light'))desired=scoped;"+
+        "if(desired&&(pending||window.__p72ArchiveThemeUser!==account)){"+
+        "var dark=desired==='dark';document.body.classList.toggle('dark',dark);"+
+        "var button=document.getElementById('themeBtn');if(button)button.textContent=dark?'☀️':'🌙';"+
+        "var select=document.querySelector('#cgFull #cgThemeSelect');if(select)select.value=desired;"+
+        "before=dark;}"+
+        "function saveTheme(){if(location.origin==='https://chat.72virgin.com'&&salaamHistoryScope72===account){try{localStorage.setItem(key,document.body.classList.contains('dark')?'dark':'light');}catch(e){}}}"+
+        "if(window.__p72ArchiveThemeUser!==account){"+
+        "if(window.__p72ArchiveThemeObserver)window.__p72ArchiveThemeObserver.disconnect();"+
+        "var lastTone=before;window.__p72ArchiveThemeObserver=new MutationObserver(function(){var tone=document.body.classList.contains('dark');if(tone!==lastTone){lastTone=tone;saveTheme();}});"+
+        "window.__p72ArchiveThemeObserver.observe(document.body,{attributes:true,attributeFilter:['class']});"+
+        "window.__p72ArchiveThemeUser=account;}"+
+        "if(pending||!scoped)saveTheme();return before?'dark':'light';";
+    private static void syncLiveTheme(Activity a,WebView w,String mode,String owner,Runnable complete){
+        final String url=w.getUrl();
+        final String account="legacy".equals(mode)||routeFor(mode,url).isEmpty()?"":identity(mode,owner);
+        if(owner.isEmpty()||account.isEmpty()){complete.run();return;}
+        android.content.SharedPreferences prefs=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE);
+        final String pendingKey="pending:"+owner;
+        final String pending=prefs.getString(pendingKey,""),desired=prefs.getString(owner,"");
+        String script="(function(url,account,desired,pending){"+LIVE_THEME+"})("+
+            JSONObject.quote(url)+","+JSONObject.quote(account)+","+
+            JSONObject.quote(("dark".equals(desired)||"light".equals(desired))?desired:"")+","+(!pending.isEmpty())+")";
+        try{
+            w.evaluateJavascript(script,result->{
+                if(!a.isDestroyed()&&url.equals(w.getUrl())&&account.equals(identity(mode,owner))&&
+                   pending.equals(prefs.getString(pendingKey,""))&&desired.equals(prefs.getString(owner,""))){
+                    String chosen="\"dark\"".equals(result)?"dark":"\"light\"".equals(result)?"light":"";
+                    if(!chosen.isEmpty()&&(!chosen.equals(desired)||!pending.isEmpty()))
+                        prefs.edit().putString(owner,chosen).remove(pendingKey).apply();
+                }
+                complete.run();
+            });
+        }catch(Exception e){complete.run();}
+    }
     private static boolean replayDark(Activity a,String owner,JSONObject snapshot){
         String preference=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).getString(owner,"");
         return "dark".equals(preference)||(!"light".equals(preference)&&snapshot.optBoolean("dark"));
@@ -385,7 +433,7 @@ final class AiOfflineArchive {
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
-            "<script nonce=\""+nonce+"\">"+OFFLINE_ACTIONS+"\n"+
+            "<script nonce=\""+nonce+"\">"+(!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
             (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
                 JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
@@ -394,6 +442,20 @@ final class AiOfflineArchive {
         if(css.length()>12000||css.indexOf('<')>=0)return "";
         return css.replace("&","&amp;").replace("\"","&quot;");
     }
+    private static final String OFFLINE_MESSAGE_ACTIONS=
+        "function messageNotice(text){var n=document.querySelector('.p72-offline-label');if(!n)return;n.textContent=text;clearTimeout(n._p72Timer);n._p72Timer=setTimeout(function(){n.textContent='Offline';},1800);}"+
+        "function localCopy(text){if(!text)return;function fallback(){var t=document.createElement('textarea');t.setAttribute('readonly','');t.style.cssText='position:fixed;left:-9999px;top:0';t.value=text;document.body.append(t);t.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}t.remove();messageNotice(ok?'Copied':'Copy unavailable');}"+
+        "if(navigator.clipboard&&navigator.clipboard.writeText){try{navigator.clipboard.writeText(text).then(function(){messageNotice('Copied');},fallback);return;}catch(e){}}fallback();}"+
+        "function messageAction(e){var target=e.target;if(!target.closest)return false;"+
+        "var n=target.closest('#chatContainer [data-p72-action]');if(!n)return false;var x=n.getAttribute('data-p72-action');"+
+        "if(!/^(copy-code|copy-response|code-expand|message-online)$/.test(x))return false;"+
+        "e.preventDefault();e.stopImmediatePropagation();"+
+        "if(x==='copy-code'){var block=n.closest('.p72-response-block'),code=block&&block.querySelector('.p72-block-body');if(code)localCopy(code.textContent);}"+
+        "else if(x==='copy-response'){var msg=n.closest('.ai-message'),body=msg&&msg.querySelector('.ai-response');if(body){var clean=body.cloneNode(true);for(var c of clean.querySelectorAll('button,img,.p72-block-head,.message-actions,.image-actions'))c.remove();"+
+        "clean.style.cssText='position:fixed;left:-9999px;top:0;width:'+Math.max(1,body.offsetWidth)+'px';document.body.append(clean);var text=clean.innerText.trim();clean.remove();localCopy(text);}}"+
+        "else if(x==='code-expand'){var codeBlock=n.closest('.p72-code');if(codeBlock){var open=codeBlock.classList.toggle('p72-expanded');n.textContent=open?'Show less':'Show full code';n.setAttribute('aria-expanded',String(open));var contents=codeBlock.querySelector('.p72-block-body');if(contents&&!open)contents.scrollTop=0;}}"+
+        "else messageNotice('Connect to the internet for this action');return true;}";
+
     private static final String OFFLINE_ACTIONS=
         "(function(){function menu(on){var s=document.getElementById('sidebar'),o=document.getElementById('backdrop'),m=document.getElementById('mainContainer'),t=document.getElementById('cgSidebar'),h=document.getElementById('headerToggle');"+
         "if(s)s.classList.toggle('open',on);if(o)o.classList.toggle('show',on);if(m)m.classList.toggle('cg-side-open',on);"+
@@ -407,22 +469,179 @@ final class AiOfflineArchive {
         "if(settingsTheme)settingsTheme.addEventListener('change',function(){if(this.value==='light'||this.value==='dark')setTheme(this.value==='dark');});"+
         "if(document.body.hasAttribute('data-p72-temp')){menu(false);var main=document.getElementById('mainContainer'),box=document.getElementById('chatContainer'),settings=document.getElementById('cgFull');"+
         "for(var key of ['sidebarContent','cgPinnedContent']){var historyList=document.getElementById(key);if(historyList)historyList.textContent='';}"+
-        "if(main){main.classList.remove('cg-started');main.classList.add('p72-temp-active');}if(settings)settings.hidden=true;"+
+        "document.documentElement.classList.remove('cg-group-open','cg-group-route','cg-initial-home');"+
+        "if(main){main.classList.remove('cg-started','cg-image-mode');main.classList.add('p72-temp-active');}if(settings)settings.hidden=true;"+
         "if(box){box.textContent='';var welcome=document.createElement('div');welcome.className='welcome-container p72-temp-welcome';"+
-        "var h=document.createElement('h2');h.textContent='Temporary Chat';var p=document.createElement('p');p.textContent='This chat will not appear in history. Connect to the internet to start.';welcome.append(h,p);box.append(welcome);}"+
-        "for(var id of ['cgTemp','tempChatBtn']){var b=document.getElementById(id);if(b){b.classList.add('active');b.setAttribute('data-p72-route','/');b.setAttribute('aria-label','Exit temporary chat');}}}"+
-        "document.addEventListener('click',function(e){var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
+        "var h=document.createElement('h2');h.textContent='Temporary Chat';var p=document.createElement('p');p.style.cssText='max-width:none;font-size:14px';p.textContent=\"This chat won't appear in your history. Connect to the internet to start a new Temporary Chat.\";welcome.append(h,p);box.append(welcome);}"+
+        "for(var id of ['cgTemp','tempChatBtn']){var b=document.getElementById(id);if(b){b.classList.add('active');b.removeAttribute('data-p72-route');b.setAttribute('data-p72-action','temporary-back');b.setAttribute('aria-label','Exit temporary chat');}}}"+
+        OFFLINE_MESSAGE_ACTIONS+
+        "document.addEventListener('click',function(e){if(messageAction(e))return;var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
         "e.preventDefault();e.stopImmediatePropagation();var r=n.getAttribute('data-p72-route'),x=n.getAttribute('data-p72-action');"+
         "if(n.matches('#themeBtn,#sidebar button[title=\"Change theme\"],#p72Rail button[title=\"Change theme\"]'))setTheme(!document.body.classList.contains('dark'));"+
         "else if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
         "else if(x==='history-online')location.href='/open?history=online';"+
         "else if(x==='settings-back')location.href='/open?back=settings';"+
-        "else if(x==='sidebar-search'){var input=document.getElementById('cgHistorySearch');if(input)input.hidden=!input.hidden;}"+
+        "else if(x==='temporary-back')location.href='/open?back=temporary';"+
+        "else if(x==='sidebar-search'){var input=document.getElementById('cgHistorySearch');if(input){input.hidden=!input.hidden;"+
+        "n.setAttribute('aria-expanded',String(!input.hidden));if(!input.hidden)input.focus();else{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));}}}"+
         "else if(x==='sidebar-toggle'){var s=document.getElementById('sidebar');if(!document.body.hasAttribute('data-p72-temp'))menu(!!s&&!s.classList.contains('open'));}else if(x==='sidebar-close')menu(false);},true);"+
+        "var historySearch=document.getElementById('cgHistorySearch'),historyToggle=document.getElementById('cgSearchToggle');"+
+        "if(historySearch&&historyToggle)historyToggle.setAttribute('aria-expanded',String(!historySearch.hidden));"+
         "document.addEventListener('input',function(e){var n=e.target,q=(n.value||'').toLowerCase().trim(),sel='';"+
         "if(n.id==='cgHistorySearch')sel='#sidebarContent .history-item,#cgPinnedContent .history-item';else if(n.classList.contains('p72AppSearch'))sel='#cgFull .p72AppRow';"+
-        "if(sel)for(var row of document.querySelectorAll(sel))row.hidden=!row.textContent.toLowerCase().includes(q);});"+
+        "if(sel)for(var row of document.querySelectorAll(sel)){var show=row.textContent.toLowerCase().includes(q);if(n.classList.contains('p72AppSearch'))row.style.display=show?'':'none';else row.hidden=!show;}});"+
         "document.addEventListener('submit',function(e){e.preventDefault();},true);})();";
+
+    /** Only attached to the local default-deny archive WebView, never to a remote page. */
+    private static final class OfflinePhotoActions {
+        private final java.lang.ref.WeakReference<Activity> activity;
+        private final Panel panel;
+        OfflinePhotoActions(Activity a,Panel p){activity=new java.lang.ref.WeakReference<>(a);panel=p;}
+        private boolean active(Activity a){
+            State state=STATES.get(a);
+            return state!=null&&state.panel==panel&&!a.isFinishing()&&!a.isDestroyed()&&
+                panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route)&&
+                panel.owner.equals(owner(panel.mode));
+        }
+        @android.webkit.JavascriptInterface public void view(boolean open){
+            Activity a=activity.get();if(a==null)return;
+            a.runOnUiThread(()->{if(active(a))panel.imageOpen=open;});
+        }
+        @android.webkit.JavascriptInterface public void exportImage(String data,boolean share){
+            Activity a=activity.get();if(a==null||data==null||data.length()>180000)return;
+            int split=data.indexOf(',');
+            if(split<1)return;
+            String mime,ext;
+            switch(data.substring(0,split)){
+                case "data:image/png;base64": mime="image/png";ext=".png";break;
+                case "data:image/jpeg;base64": mime="image/jpeg";ext=".jpg";break;
+                case "data:image/webp;base64": mime="image/webp";ext=".webp";break;
+                default:return;
+            }
+            a.runOnUiThread(()->{
+                if(!active(a))return;
+                if(Build.VERSION.SDK_INT<29){
+                    Toast.makeText(a,"Offline image export needs Android 10 or later",Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                DISK.execute(()->write(a,data.substring(split+1),mime,ext,share));
+            });
+        }
+        @android.annotation.TargetApi(29)
+        private void write(Activity a,String payload,String mime,String extension,boolean share){
+            Uri uri=null;
+            android.content.ContentResolver resolver=a.getContentResolver();
+            try{
+                byte[] bytes=android.util.Base64.decode(payload,android.util.Base64.DEFAULT);
+                android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();
+                opts.inJustDecodeBounds=true;
+                android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+                if(!mime.equals(opts.outMimeType)||opts.outWidth<1||opts.outHeight<1||
+                   opts.outWidth>960||opts.outHeight>960)throw new IOException("Invalid saved image");
+                android.content.ContentValues values=new android.content.ContentValues();
+                values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME,"72Virgin-"+System.currentTimeMillis()+extension);
+                values.put(android.provider.MediaStore.Images.Media.MIME_TYPE,mime);
+                values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,"Pictures/72Virgin");
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING,1);
+                uri=resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+                if(uri==null)throw new IOException("No destination");
+                try(OutputStream out=resolver.openOutputStream(uri)){if(out==null)throw new IOException("Cannot write");out.write(bytes);}
+                values.clear();values.put(android.provider.MediaStore.Images.Media.IS_PENDING,0);
+                resolver.update(uri,values,null,null);
+                Uri ready=uri;
+                a.runOnUiThread(()->{
+                    if(a.isDestroyed()||a.isFinishing())return;
+                    if(!share||!active(a)){
+                        Toast.makeText(a,"Image saved to Pictures/72Virgin",Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try{
+                        android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                        intent.setType(mime);intent.putExtra(android.content.Intent.EXTRA_STREAM,ready);
+                        intent.setClipData(android.content.ClipData.newUri(resolver,"Saved image",ready));
+                        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        a.startActivity(android.content.Intent.createChooser(intent,"Share image"));
+                    }catch(Exception e){
+                        Toast.makeText(a,"Image saved. Sharing is unavailable",Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }catch(Exception e){
+                if(uri!=null)try{resolver.delete(uri,null,null);}catch(Exception ignored){}
+                a.runOnUiThread(()->{if(!a.isDestroyed())Toast.makeText(a,"Unable to save this image",Toast.LENGTH_SHORT).show();});
+            }
+        }
+    }
+
+    private static final String OFFLINE_MEDIA=
+        "(function(){"+
+        "var srcPattern=/^data:image\\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i, overlay=null;"+
+        "var paths={"+
+        "Close:'M6 6l12 12M18 6L6 18',"+
+        "Download:'M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',"+
+        "Share:'M12 16V3m-5 5 5-5 5 5M5 12H4v8h16v-8h-1'"+
+        "};"+
+        "function call(action,value){"+
+        "if(!window.P72OfflinePhoto)return;"+
+        "if(action==='view')window.P72OfflinePhoto.view(value);"+
+        "else window.P72OfflinePhoto.exportImage(value,action==='share');"+
+        "}"+
+        "function close(){"+
+        "if(!overlay)return false;"+
+        "overlay.remove();overlay=null;document.documentElement.classList.remove('p72-editor-open');call('view',false);return true;"+
+        "}"+
+        "window.p72CloseOfflineImage=close;"+
+        "function formatButton(label,action){"+
+        "var b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);"+
+        "var svg=document.createElementNS('http://www.w3.org/2000/svg','svg');"+
+        "svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');"+
+        "svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','2');"+
+        "svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');"+
+        "var path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',paths[label]);svg.appendChild(path);"+
+        "b.appendChild(svg);b.addEventListener('click',action,true);return b;"+
+        "}"+
+        "function valid(img){"+
+        "var data=img&&img.getAttribute('src');"+
+        "return data&&data.length<=180000&&srcPattern.test(data)?data:'';"+
+        "}"+
+        "function open(img){"+
+        "var data=valid(img);if(!data)return;"+
+        "close();"+
+        "overlay=document.createElement('section');overlay.id='p72Editor';overlay.className='p72-native-view';"+
+        "overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Saved image');"+
+        "var top=document.createElement('nav');top.className='p72-view-top';"+
+        "top.append(formatButton('Close',close),formatButton('Download',function(){call('download',data);}),formatButton('Share',function(){call('share',data);}));"+
+        "var stage=document.createElement('div');stage.className='p72-stage';"+
+        "var picture=document.createElement('img');picture.src=data;picture.alt=img.alt||'Saved image';"+
+        "picture.style.cssText='display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain';"+
+        "stage.appendChild(picture);overlay.append(top,stage);document.body.appendChild(overlay);"+
+        "document.documentElement.classList.add('p72-editor-open');call('view',true);"+
+        "}"+
+        "document.addEventListener('click',function(e){"+
+        "var element=e.target.closest('#p72Editor.p72-native-view,'+"+
+        "'#chatContainer img[data-p72-photo],#chatContainer .p72-photo-tools button');"+
+        "if(!element)return;"+
+        "if(element===overlay){"+
+        "var b=e.target.closest('button');if(!b)return;"+
+        "e.preventDefault();e.stopImmediatePropagation();"+
+        "var label=b.getAttribute('aria-label');"+
+        "if(label==='Close')close();"+
+        "else if(label==='Download'||label==='Share'){"+
+        "var data=valid(overlay.querySelector('img'));if(data)call(label==='Share'?'share':'download',data);"+
+        "}"+
+        "return;"+
+        "}"+
+        "e.preventDefault();e.stopImmediatePropagation();"+
+        "if(element.tagName==='IMG'){open(element);return;}"+
+        "var title=(element.getAttribute('aria-label')||element.title||'').toLowerCase();"+
+        "var data=valid(element.closest('.p72-photo-card')?.querySelector('img'));"+
+        "if(data&&title.includes('share'))call('share',data);"+
+        "else if(data&&title.includes('download'))call('download',data);"+
+        "},true);"+
+        "document.addEventListener('keydown',function(e){"+
+        "if(e.key==='Escape'&&close())e.preventDefault();"+
+        "else if((e.key==='Enter'||e.key===' ')&&e.target.matches('img[data-p72-photo]')){e.preventDefault();open(e.target);}"+
+        "},true);"+
+        "})();";
 
     private static final String SIDEBAR_HISTORY=
         "function sidebarHistory(rows,mode,route){"+
@@ -465,11 +684,21 @@ final class AiOfflineArchive {
         "}"+
         "sidebarHistory(HISTORY_ROWS,HISTORY_MODE,HISTORY_ROUTE);";
 
-    /** Consume one Back step in the offline settings route hierarchy. Do not exit AI here. */
+    /** Consume one Back step in the offline AI screen, before leaving the surface. */
     static boolean goBackFromSettings(Activity a){
         State s=STATES.get(a);
         Panel p=s==null?null:s.panel;
-        if(p==null||p.route==null||!settingsRoute(p.route)||!p.owner.equals(owner(p.mode)))return false;
+        if(p==null||p.route==null||!p.owner.equals(owner(p.mode)))return false;
+        if(p.imageOpen){
+            p.imageOpen=false;
+            p.offline.evaluateJavascript("window.p72CloseOfflineImage && window.p72CloseOfflineImage()",null);
+            return true;
+        }
+        if("/temporary".equals(p.route)){
+            openPreviousFromTemporary(a,p);
+            return true;
+        }
+        if(!settingsRoute(p.route))return false;
         boolean toAi="/settings".equals(p.route);
         String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?"/profile":"/settings";
         JSONObject data=replay(a,p.owner,next,p.settingsChrome);
@@ -486,10 +715,24 @@ final class AiOfflineArchive {
         return true;
     }
 
+    private static void openPreviousFromTemporary(Activity a,Panel p){
+        String next=p.beforeTemporary;
+        JSONObject data=read(a,p.owner,next);
+        if(data==null){next="/";data=read(a,p.owner,next);}
+        if(data==null&&p.aiChrome!=null){next=p.aiRoute;data=p.aiChrome;}
+        if(data!=null)showPage(a,p,next,data);
+        else Toast.makeText(a,"Open AI chat online once to save it",Toast.LENGTH_SHORT).show();
+    }
     private static void showPage(Activity a,Panel panel,String route,JSONObject j){
-        if(settingsRoute(route)&&panel.route!=null&&!settingsRoute(panel.route))
+        if(settingsRoute(route)&&panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route))
             panel.beforeSettings=panel.route;
-        panel.route=route;panel.retryAt=0;panel.checking=false;
+        else if(settingsRoute(route)&&panel.route==null){
+            String previous=cleanRoute(j.optString("returnRoute"));
+            if(!previous.isEmpty()&&!settingsRoute(previous)&&!"/temporary".equals(previous))panel.beforeSettings=previous;
+        }
+        if("/temporary".equals(route)&&panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route))
+            panel.beforeTemporary=panel.route;
+        panel.route=route;panel.retryAt=0;panel.checking=false;panel.imageOpen=false;
         panel.settingsChrome=j;
         if(!settingsRoute(route)&&!"/temporary".equals(route)){panel.aiRoute=route;panel.aiChrome=j;}
         String nonce=UUID.randomUUID().toString().replace("-","");
@@ -534,6 +777,7 @@ final class AiOfflineArchive {
         }
         panelView.setBackgroundColor(replayDark(a,owner,data)?0xff212121:0xffffffff);
         final Panel panel=new Panel(panelView,mode,owner,(ViewGroup)decor,live);
+        panelView.addJavascriptInterface(new OfflinePhotoActions(a,panel),"P72OfflinePhoto");
         panelView.setWebViewClient(new WebViewClient(){
             private boolean go(Uri u){
                 if(!"https".equals(u.getScheme())||!"ai-offline.72virgin.invalid".equals(u.getHost())||
@@ -541,7 +785,8 @@ final class AiOfflineArchive {
                 String theme=u.getQueryParameter("theme");
                 if(theme!=null){
                     if("dark".equals(theme)||"light".equals(theme)){
-                        a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).edit().putString(panel.owner,theme).apply();
+                        a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).edit().putString(panel.owner,theme)
+                            .putString("pending:"+panel.owner,UUID.randomUUID().toString()).apply();
                         panel.offline.setBackgroundColor("dark".equals(theme)?0xff212121:0xffffffff);
                     }
                     return true;
@@ -552,6 +797,10 @@ final class AiOfflineArchive {
                 }
                 if("settings".equals(u.getQueryParameter("back"))){
                     goBackFromSettings(a);
+                    return true;
+                }
+                if("temporary".equals(u.getQueryParameter("back"))){
+                    if("/temporary".equals(panel.route))openPreviousFromTemporary(a,panel);
                     return true;
                 }
                 String route=cleanRoute(u.getQueryParameter("path"));
@@ -625,16 +874,20 @@ final class AiOfflineArchive {
         p.checking=true;
         try{
             live.evaluateJavascript(LIVE_READY,result->{
+                if(a.isDestroyed()||s.panel!=p||!wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl()))){p.checking=false;return;}
+                if("\"guest\"".equals(result)){p.checking=false;hide(a);live.loadUrl(domain(p.mode)+("legacy".equals(p.mode)?"/chat":"/"));return;}
+                if(!"\"signed\"".equals(result)){p.checking=false;return;}
+                syncLiveTheme(a,live,p.mode,p.owner,()->{
                 p.checking=false;
-                if(a.isDestroyed()||s.panel!=p||!wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl())))return;
-                if("\"guest\"".equals(result)){hide(a);live.loadUrl(domain(p.mode)+("legacy".equals(p.mode)?"/chat":"/"));return;}
-                if(!"\"signed\"".equals(result))return;
+                if(a.isDestroyed()||s.panel!=p||!p.owner.equals(owner(p.mode))||
+                   !wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl())))return;
                 if(Build.VERSION.SDK_INT>=23)live.postVisualStateCallback(72,new WebView.VisualStateCallback(){
                     @Override public void onComplete(long id){
                         if(!a.isDestroyed()&&s.panel==p&&p.owner.equals(owner(p.mode))&&
                            wanted.equals(p.route)&&wanted.equals(routeFor(p.mode,live.getUrl())))hide(a);
                     }
                 });else hide(a);
+                });
             });
         }catch(Exception ignored){p.checking=false;}
         return true;
@@ -645,6 +898,7 @@ final class AiOfflineArchive {
         if(p.original!=null)p.original.setImportantForAccessibility(p.oldA11y);
         if(p.layout!=null&&p.decor.getViewTreeObserver().isAlive())p.decor.getViewTreeObserver().removeOnGlobalLayoutListener(p.layout);
         p.decor.removeView(p.offline);
+        p.offline.removeJavascriptInterface("P72OfflinePhoto");
         p.offline.stopLoading();p.offline.destroy();
     }
     static void release(Activity a){hide(a);STATES.remove(a);}

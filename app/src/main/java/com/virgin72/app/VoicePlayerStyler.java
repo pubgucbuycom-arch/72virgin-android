@@ -698,6 +698,7 @@ public final class VoicePlayerStyler {
         "try {"+
         "var h=location.hostname,p=location.pathname.replace(/\\/+$/,'')||'/';"+
         "if(location.protocol!=='https:'||(h!=='chat.72virgin.com'&&!((h==='72virgin.com'||h==='www.72virgin.com')&&p==='/chat')))return false;"+
+        "if(typeof window.p72HandleViewerBack==='function'&&window.p72HandleViewerBack())return true;"+
         "var full=document.getElementById('cgFull');"+
         "if(!full||full.hidden||full.getClientRects().length===0)return false;"+
         "var edit=full.querySelector('#cgEditPanel #cgEditCancel');"+
