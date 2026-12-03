@@ -44,8 +44,9 @@ public final class PushApplication extends Application implements Application.Ac
     }
     @Override public void onActivityCreated(Activity a,Bundle b){
         if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
-        // Restore the known-working 1.5s native splash timeout. The old
-        // splash should never depend on a JavaScript readiness probe.
+        // Install the combined bird and title before the activity can draw.
+        VoicePlayerStyler.showLaunchCover(a);
+        // The legacy overlay can finish underneath this single branded cover.
         VoicePlayerStyler.showOfflineAtLaunch(a);
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if (a.isFinishing() || a.isDestroyed()) return;

@@ -47,6 +47,19 @@ print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
 for component in app.findall('activity'):
  if component.get(attr('name'))==package+'.MainActivity':
   component.set(attr('enableOnBackInvokedCallback'),'true')
+  parent_theme=component.get(attr('theme')) or app.get(attr('theme')) or '@android:style/Theme.Material.Light.NoActionBar'
+  component.set(attr('theme'),'@style/P72SingleLaunchTheme')
+  # A silent system window avoids Android 12+ drawing a separate bird-only splash.
+  for qualifier,modern in [('values',False),('values-v31',True)]:
+   target=src/'res'/qualifier/'p72_single_launch.xml'
+   target.parent.mkdir(parents=True,exist_ok=True)
+   values=ET.Element('resources')
+   style=ET.SubElement(values,'style',{'name':'P72SingleLaunchTheme','parent':parent_theme})
+   ET.SubElement(style,'item',{'name':'android:windowBackground'}).text='@android:color/white'
+   if modern:
+    ET.SubElement(style,'item',{'name':'android:windowSplashScreenBackground'}).text='@android:color/white'
+    ET.SubElement(style,'item',{'name':'android:windowSplashScreenAnimatedIcon'}).text='@android:color/transparent'
+   ET.ElementTree(values).write(target,encoding='utf-8',xml_declaration=True)
 if not any(x.get(attr('name'))=='android.permission.RECORD_AUDIO' for x in root.findall('uses-permission')):
  ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECORD_AUDIO'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.ACCESS_NETWORK_STATE'})
