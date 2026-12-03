@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 286
+      - name: Install the exact signed APK from build 288
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47047017582 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47048615705 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -300,8 +300,8 @@ jobs:
               'W+e9/na/ykVagbDvQa+qsSFnGc2jo7Ps6Cw7OsuOzrKjs+zoLDs6y/6fnGXmqbejr+zoKzv6yo6+sqOv7OgrO/rKjr6yo6/s'
               '6Cv79fjKvjn6yhq+sp//Dz98xXqJwQAA'
           )))
-          ids={'Alice':'aaaaaaaaaaaaaaaa','Bina':'bbbbbbbbbbbbbbbb'}
-          colours={'Alice':(188,35,92),'Bina':(28,145,129)}
+          ids={'Alice':'aaaaaaaaaaaaaaaa','Bina':'bbbbbbbbbbbbbbbb','Voice':'cccccccccccccccc','Call':'dddddddddddddddd'}
+          colours={'Alice':(188,35,92),'Bina':(28,145,129),'Voice':(50,73,206),'Call':(224,132,29)}
           def png(col):
               def enc(k,v):
                   return struct.pack('!I',len(v))+k+v+struct.pack('!I',zlib.crc32(k+v))
@@ -311,6 +311,12 @@ jobs:
           for filename,names in [('inbox.html',['Alice','Bina']),('thread-77.html',['Alice']),('thread-88.html',['Bina'])]:
               it=iter(names)
               data[filename]=re.sub(r'<div class="avatar">.*?</div>',lambda m:new_avatar(next(it)),data[filename],count=len(names),flags=re.S)
+          cards=''
+          for n,label in [('Voice','Voice message sample'),('Call','Call Recording sample')]:
+              cards+=('<div class="message voice-message received" style="min-width:68%"><img class="v29-voice-avatar" width="34" height="34" alt="Voice sender profile" style="vertical-align:middle;display:inline-block;border-radius:50%" data-offline-avatar="'+ids[n]+'"> <span>'+label+'</span></div>')
+          data['thread-77.html']=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+cards,data['thread-77.html'],count=1)
+          badge='<span class="verified-badge-small" title="Verified Account" style="display:inline-flex;justify-content:center;align-items:center;background:#1DA1F2;color:white;width:16px;height:16px;border-radius:50%;font-size:10px"><i class="fas fa-check"></i></span>'
+          data['thread-77.html']=data['thread-77.html'].replace('Offline Alice fixture</span>','Offline Alice fixture</span>'+badge,1)
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
               file.write_text(text)
@@ -326,6 +332,8 @@ jobs:
               expect(label)
           tap('Offline Alice fixture')
           expect('Previously loaded message A')
+          expect('Voice message sample')
+          expect('Call Recording sample')
           expect('Voice Call')
           pathlib.Path('/tmp/offline-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           adb('shell','input','keyevent','KEYCODE_BACK')
