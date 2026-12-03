@@ -198,6 +198,9 @@ public final class VoicePlayerStyler {
     private static final java.util.WeakHashMap<Activity,android.view.View> OFFLINE_VIEWS=new java.util.WeakHashMap<>();
     private static long resumedAt;
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
+    // Prevent the offline polling loop from re-adding an overlay after the
+    // original cached Chat WebView has already rendered successfully.
+    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_PAGE_READY=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
@@ -475,6 +478,7 @@ public final class VoicePlayerStyler {
                     if(a.isFinishing()||a.isDestroyed())return;
                     if("\"ready\"".equals(result)){
                         STARTUP_FAILED.remove(a);
+                        if(!hasConnection(a))OFFLINE_PAGE_READY.put(a,Boolean.TRUE);
                         hideOfflineFallback(a);
                     }else if(!hasConnection(a) ||
                             android.os.SystemClock.elapsedRealtime()-resumedAt>=15000){
@@ -495,7 +499,8 @@ public final class VoicePlayerStyler {
     // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
-            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
+            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a)||
+            Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
         // Show a usable native landing immediately. Only dismiss it if the
         // original cached WebView actually renders usable content.
         showOfflineFallback(a,null);
@@ -507,7 +512,9 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            showOfflineAtLaunch(a);
+            // The original offline chat has already been validated: never
+            // cover it again just because the periodic refresh runs.
+            if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))showOfflineAtLaunch(a);
             // Cold-start WebView is a fresh instance and does not remember the
             // previous Chat DOM. Restore the actual chat origin from disk cache
             // once per activity (not once per poll). A service worker can then
@@ -526,6 +533,7 @@ public final class VoicePlayerStyler {
                 checkStartupPage(a);
             return;
         }
+        OFFLINE_PAGE_READY.remove(a);
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             // Restore the main 72Virgin entry point for every session.
