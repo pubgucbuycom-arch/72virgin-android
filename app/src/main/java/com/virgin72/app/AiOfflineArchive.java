@@ -453,9 +453,8 @@ final class AiOfflineArchive {
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
-            "<script nonce=\""+nonce+"\">"+
-            (!composerJs.isEmpty()?composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);\n":"")+
-            (!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
+            (!composerJs.isEmpty()?"<script nonce=\""+nonce+"\">"+composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);</script>":"")+
+            "<script nonce=\""+nonce+"\">"+(!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
             (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
                 JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";

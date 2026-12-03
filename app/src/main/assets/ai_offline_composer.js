@@ -45,7 +45,7 @@
       svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
       var path=document.createElementNS(icon,'path');
       path.setAttribute('d',has?'M12 19V5M5 12l7-7 7 7':'M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4');
-      svg.appendChild(path);send.replaceChildren(svg);
+      svg.appendChild(path);send.textContent='';send.appendChild(svg);
     }
     send.title=has?'Send message':'Start voice chat';
     send.setAttribute('aria-label',send.title);
