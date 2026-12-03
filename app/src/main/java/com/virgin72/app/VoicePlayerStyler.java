@@ -417,13 +417,15 @@ public final class VoicePlayerStyler {
     private static void captureOpenedConversationNow(Activity a,WebView w,String name){
         final String owner=cacheOwner(a);
         final java.io.File dest=conversationArchive(a,name);
-        if(dest==null||owner==null||dest.exists())return;
+        if(dest==null||owner==null)return;
+        // Refresh saved conversations as the user reads new messages online.
+        if(dest.exists()&&System.currentTimeMillis()-dest.lastModified()<45000)return;
         // Save only after an actual composer/conversation is visible, not
         // while the friend list is still on screen.
         try{
             w.evaluateJavascript("(function(){"+
                 "if(document.readyState==='loading')return false;"+
-                "return !!document.querySelector('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input');"+
+                "return Array.from(document.querySelectorAll('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input')).some(function(n){return !!n.getClientRects().length});"+
                 "})()",result->{
                     if(!"true".equals(result)||!owner.equals(cacheOwner(a)))return;
                     clickedFriend=null;
@@ -433,18 +435,44 @@ public final class VoicePlayerStyler {
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
                             }
-                            if(tmp.renameTo(dest)){
+                            boolean saved=tmp.renameTo(dest);
+                            if(!saved){
+                                try(java.io.FileInputStream in=new java.io.FileInputStream(tmp);
+                                    java.io.FileOutputStream out=new java.io.FileOutputStream(dest)){
+                                    byte[] buf=new byte[8192];int n;
+                                    while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                                    out.getFD().sync();saved=true;
+                                }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive copy failed",ex);}
+                                tmp.delete();
+                            }
+                            if(saved){
                                 indexSavedFriend(a,name);
                                 try{w.evaluateJavascript("try{sessionStorage.removeItem('__v72Friend');sessionStorage.removeItem('__v72FriendAt')}catch(e){}",null);}catch(Exception ignored){}
-                            }else tmp.delete();
+                            }
                         });
                     }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive unavailable",ex);}
                 });
         }catch(Exception ignored){}
     }
     private static void installOfflineClickHandling(Activity a,WebView w){
+        installOfflineClickHandling(a,w,0);
+    }
+    private static void installOfflineClickHandling(Activity a,WebView w,int attempt){
         if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
            !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
+        try{
+            w.evaluateJavascript("(function(){return !!(document.readyState!=='loading'&&document.body&&(document.body.innerText||'').trim().length>25)})()",ready->{
+                if(!"true".equals(ready)&&attempt<12){
+                    MAIN.postDelayed(()->installOfflineClickHandling(a,w,attempt+1),550);
+                    return;
+                }
+                if(!"true".equals(ready))return;
+                attachOfflineClickHandler(a,w);
+            });
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Offline archive readiness check failed",ex);}
+    }
+    private static void attachOfflineClickHandler(Activity a,WebView w){
+        if(a.isFinishing()||a.isDestroyed()||hasConnection(a))return;
         try{
             org.json.JSONArray names=new org.json.JSONArray();
             for(String friend:savedFriends(a))names.put(friend);
@@ -495,7 +523,7 @@ public final class VoicePlayerStyler {
                 "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return false;"+
                 // Only the friends list belongs in the main archive. Never
                 // overwrite it with a single open conversation.
-                "if(document.querySelector('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input'))return false;"+
+                "if(Array.from(document.querySelectorAll('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input')).some(function(n){return !!n.getClientRects().length}))return false;"+
                 "return true;})()",result->{
                     if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
                         !owner.equals(cacheOwner(a))){
