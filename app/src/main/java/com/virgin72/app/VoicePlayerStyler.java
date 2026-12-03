@@ -520,7 +520,7 @@ public final class VoicePlayerStyler {
                 checkStartupPage(a);
                 // The async readiness callback will show fallback if needed.
             }else showOfflineFallback(a,null);
-        },2800);
+        },650);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
@@ -656,14 +656,14 @@ public final class VoicePlayerStyler {
         showLaunchCover(a);
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
-        MAIN.postDelayed(REFRESH,450);
+        MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
             STARTUP_FAILED.remove(a);
             removeLaunchCover(a);
-            hideOfflineFallback(a);
+            // Keep the existing offline panel across minimize/resume to avoid a flash.
             active.clear();
             MAIN.removeCallbacks(REFRESH);
         }
