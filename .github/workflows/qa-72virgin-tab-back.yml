@@ -666,17 +666,7 @@ jobs:
               tap('Test Notifications',button=True)
               expect('Notifications screen marker',button=True)
               adb('shell','input','keyevent','KEYCODE_BACK')
-          adb('install','-r','/tmp/baseline/72Virgin-v30-release.apk')
-          online_flow()
-          try:
-              expect('Feed screen marker',seconds=9,button=True)
-          except AssertionError:
-              print('Baseline: no Feed after the first Back in this fixture',flush=True)
-          else:
-              print('REPRODUCED #346: one Back from Notifications reopens Feed',flush=True)
-              screenshot('preview-baseline-reopens-feed')
-          stop()
-          adb('install','-r','/tmp/signed/72Virgin-v30-release.apk')
+          # Verify the candidate first: swapping packages must not block its regression test.
           online_flow()
           expect('Live same inbox fixture',seconds=15,button=True)
           screenshot('preview-fixed-returns-to-chats')
@@ -686,6 +676,17 @@ jobs:
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Live same inbox fixture',seconds=15,button=True)
           print('PASS one Android Back from Feed returns directly to Chats',flush=True)
+          stop()
+          try:
+              install=subprocess.run(('adb','install','--no-streaming','-r','/tmp/baseline/72Virgin-v30-release.apk'),check=True,capture_output=True,text=True,timeout=90)
+              print('Baseline install:',install.stdout.strip(),flush=True)
+              online_flow()
+              expect('Feed screen marker',seconds=12,button=True)
+          except (subprocess.SubprocessError,AssertionError) as exc:
+              print('Baseline reproduction not verified:',str(exc)[:600],flush=True)
+          else:
+              print('REPRODUCED #346: one Back from Notifications reopens Feed',flush=True)
+              screenshot('preview-baseline-reopens-feed')
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
