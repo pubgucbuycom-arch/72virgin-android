@@ -309,8 +309,69 @@ public final class VoicePlayerStyler {
             list.addView(item,p);
         }
     }
+    private static final java.util.WeakHashMap<WebView,Long> ARCHIVE_LAST=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<WebView,Boolean> ARCHIVE_BUSY=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,WebView> ARCHIVE_VIEWS=new java.util.WeakHashMap<>();
+    private static java.io.File archiveFile(Activity a,String owner){
+        return new java.io.File(a.getNoBackupFilesDir(),"offline-main-"+owner+".mht");
+    }
+    private static void saveMainArchive(Activity a,WebView w){
+        String owner=cacheOwner(a),url=w.getUrl();
+        if(owner==null||url==null||!hasConnection(a)||!url.startsWith("https://72virgin.com/")||ARCHIVE_BUSY.containsKey(w))return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long last=ARCHIVE_LAST.get(w);
+        if(last!=null&&now-last<5000)return;
+        ARCHIVE_LAST.put(w,now);
+        ARCHIVE_BUSY.put(w,true);
+        try{
+            w.evaluateJavascript("(function(){return document.readyState==='complete' && document.body && document.body.innerText.trim().length>30 && !document.querySelector('input[type=password]') && !/cloudflare|web page not available|ERR_INTERNET_DISCONNECTED/i.test(document.title);})()",ready->{
+                if(!"true".equals(ready)||!owner.equals(cacheOwner(a))||!hasConnection(a)){ARCHIVE_BUSY.remove(w);return;}
+                java.io.File tmp=new java.io.File(a.getNoBackupFilesDir(),"offline-temp-"+owner+".mht");
+                try{
+                    w.saveWebArchive(tmp.getAbsolutePath(),false,result->{
+                        ARCHIVE_BUSY.remove(w);
+                        if(result!=null&&owner.equals(cacheOwner(a))&&tmp.isFile()&&tmp.length()>1024&&tmp.length()<50L*1024*1024){
+                            tmp.renameTo(archiveFile(a,owner));
+                        }
+                        if(tmp.exists())tmp.delete();
+                    });
+                }catch(Exception e){ARCHIVE_BUSY.remove(w);tmp.delete();}
+            });
+        }catch(Exception e){ARCHIVE_BUSY.remove(w);}
+    }
+    private static void removeArchiveView(Activity a){
+        WebView v=ARCHIVE_VIEWS.remove(a);
+        if(v!=null){
+            if(v.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)v.getParent()).removeView(v);
+            v.destroy();
+        }
+    }
+    private static boolean showMainArchive(Activity a){
+        String owner=cacheOwner(a);
+        if(owner==null||hasConnection(a)){removeArchiveView(a);return false;}
+        if(ARCHIVE_VIEWS.containsKey(a))return true;
+        java.io.File file=archiveFile(a,owner);
+        if(!file.isFile()||file.length()<1024)return false;
+        android.view.View decor=a.getWindow().getDecorView();
+        if(!(decor instanceof android.widget.FrameLayout))return false;
+        WebView v=new WebView(a);
+        v.getSettings().setJavaScriptEnabled(false);
+        v.getSettings().setAllowFileAccess(true);
+        v.getSettings().setAllowContentAccess(false);
+        v.getSettings().setBlockNetworkLoads(true);
+        v.setWebViewClient(new android.webkit.WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view,android.webkit.WebResourceRequest request){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return true;}
+        });
+        hideOfflineFallback(a);
+        ((android.widget.FrameLayout)decor).addView(v,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        ARCHIVE_VIEWS.put(a,v);
+        v.loadUrl(android.net.Uri.fromFile(file).toString());
+        return true;
+    }
     private static void captureVisibleContent(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
+        saveMainArchive(a,w);
         String owner=cacheOwner(a);
         if(owner==null)return;
         String url=w.getUrl();
@@ -375,7 +436,7 @@ public final class VoicePlayerStyler {
     // A bundled, native login shell is available even on a clean install
     // with no cached website. Google authentication itself requires internet.
     private static void showOfflineFallback(Activity a,WebView unused) {
-        if(OFFLINE_VIEWS.get(a)!=null||a.isFinishing()||a.isDestroyed())return;
+        if(ARCHIVE_VIEWS.containsKey(a)||OFFLINE_VIEWS.get(a)!=null||a.isFinishing()||a.isDestroyed())return;
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
@@ -528,7 +589,9 @@ public final class VoicePlayerStyler {
             ((android.view.ViewGroup)v.getParent()).removeView(v);
     }
     private static void updateOfflineFallback(Activity a,WebView w){
+        if(hasConnection(a))removeArchiveView(a);
         if(!hasConnection(a)){
+            if(showMainArchive(a))return;
             // The original offline chat has already been validated: never
             // cover it again just because the periodic refresh runs.
             if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))showOfflineAtLaunch(a);
@@ -654,7 +717,7 @@ public final class VoicePlayerStyler {
         active=new WeakReference<>(a);
         resumedAt=android.os.SystemClock.elapsedRealtime();
         showLaunchCover(a);
-        showOfflineAtLaunch(a);
+        if(!showMainArchive(a))showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
     }
