@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 321
+      - name: Install the exact signed APK from build 323
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47098691568 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47100997345 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -541,7 +541,7 @@ jobs:
           openssl=lambda *a:subprocess.run(('openssl',*a),check=True,capture_output=True,text=True,timeout=10).stdout.strip()
           openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=72Virgin Android QA Root','-keyout','/tmp/qa-ca.key','-out','/tmp/qa-ca.pem')
           openssl('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=72virgin.com','-keyout','/tmp/qa-leaf.key','-out','/tmp/qa-leaf.csr')
-          pathlib.Path('/tmp/qa-ext.cnf').write_text('subjectAltName=DNS:72virgin.com,DNS:www.72virgin.com\nextendedKeyUsage=serverAuth\n')
+          pathlib.Path('/tmp/qa-ext.cnf').write_text('subjectAltName=DNS:72virgin.com,DNS:www.72virgin.com,DNS:chat.72virgin.com\nextendedKeyUsage=serverAuth\n')
           openssl('x509','-req','-days','1','-in','/tmp/qa-leaf.csr','-CA','/tmp/qa-ca.pem','-CAkey','/tmp/qa-ca.key','-CAcreateserial','-out','/tmp/qa-leaf.pem','-extfile','/tmp/qa-ext.cnf')
           rootname=openssl('x509','-subject_hash_old','-noout','-in','/tmp/qa-ca.pem')+'.0'
           posts=[]
@@ -553,6 +553,11 @@ jobs:
                   if isinstance(b,str): b=b.encode()
                   self.send_response(200);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
               def do_GET(self):
+                  host=self.headers.get('Host','').split(':',1)[0]
+                  if host=='chat.72virgin.com':
+                      name='AI conversation deep-link fixture' if self.path.startswith('/c/') else 'AI chat reopen fixture'
+                      html='<!doctype html><title>'+name+'</title><meta name="viewport" content="width=device-width,initial-scale=1"><h1>'+name+'</h1><textarea placeholder="Message" aria-label="Message"></textarea><button>Sign in</button><p><a href="/c/qa-resume-123">Open a test AI conversation</a></p>'
+                      return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                   if self.path.startswith('/api'):
                       if 'offline_outbox_v1' in q: capability_probes.append(self.path);return self.send_error(403)
@@ -581,7 +586,7 @@ jobs:
                     });
                   }</script>"""
                   if not key:
-                      script='<a href="/profile/4242" style="position:fixed;top:100px;left:12px;z-index:300;background:white">Open my test profile</a>'
+                      script='<a href="/profile/4242" style="position:fixed;top:100px;left:12px;z-index:300;background:white">Open my test profile</a><a href="https://chat.72virgin.com/" style="position:fixed;top:135px;left:12px;z-index:300;background:white">Open test AI chat</a>'
                   return self.reply('text/html','<!doctype html><title>72Virgin QA</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style><div class="container"><div class="app-body">'+body+companion+'</div></div><div style="position:fixed;top:55px;left:10px;background:white;color:black;z-index:100"><button>'+marker+'</button></div>'+script)
               def do_POST(self):
                   assert self.path=='/api?ajax_send=1',self.path
@@ -639,7 +644,7 @@ jobs:
                       errors.append(str(err.output))
               raise AssertionError('Could not mount emulator fixture '+dst+': '+repr(errors))
           bind_fixture('/data/local/tmp/qa-cacerts','/system/etc/security/cacerts')
-          pathlib.Path('/tmp/qa-hosts').write_text('127.0.0.1 localhost 72virgin.com www.72virgin.com\n::1 ip6-localhost\n')
+          pathlib.Path('/tmp/qa-hosts').write_text('127.0.0.1 localhost 72virgin.com www.72virgin.com chat.72virgin.com\n::1 ip6-localhost\n')
           adb('push','/tmp/qa-hosts','/data/local/tmp/qa-hosts')
           adb('shell','chmod','644','/data/local/tmp/qa-hosts')
           bind_fixture('/data/local/tmp/qa-hosts','/system/etc/hosts')
@@ -709,6 +714,35 @@ jobs:
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Live same inbox fixture')
           print('PASS signed Android own-online-profile toolbar Back and system Back both return to Chats',flush=True)
+          tap('Open test AI chat')
+          expect('AI chat reopen fixture')
+          tap('Open a test AI conversation')
+          expect('AI conversation deep-link fixture')
+          time.sleep(2)
+          stop()
+          start()
+          expect('AI chat reopen fixture',seconds=40)
+          path=pathlib.Path('/tmp/ai-chat-reopened.png')
+          path.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Live same inbox fixture')
+          stop()
+          start()
+          expect('Live same inbox fixture')
+          print('PASS AI Chat selection persisted across force-stop as the AI entry, not the conversation; Android Back returned to Chats and reset the next cold start',flush=True)
+          tap('Open test AI chat')
+          expect('AI chat reopen fixture')
+          time.sleep(2)
+          adb('reverse','--remove','tcp:443')
+          adb('shell','cmd','connectivity','airplane-mode','enable')
+          adb('shell','svc','wifi','disable')
+          adb('shell','svc','data','disable')
+          stop()
+          start()
+          expect('Waiting for internet to open AI chat.',seconds=30)
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Offline Alice fixture')
+          print('PASS offline AI reopens to its honest offline screen, and Android Back still opens cached Chats',flush=True)
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
           adb('shell','svc','data','disable')
@@ -735,6 +769,7 @@ jobs:
             /tmp/reconnect-*.png
             /tmp/offline-diagnostic.xml
             /tmp/offline-media-pending.png
+            /tmp/ai-chat-reopened.png
             /tmp/offline-feed-skeleton.png
             /tmp/offline-calls-cached.png
             /tmp/offline-status-header.png
