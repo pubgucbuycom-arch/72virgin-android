@@ -671,7 +671,7 @@ jobs:
         if: failure()
         run: |
           tail -80 "$RUNNER_TEMP/emulator.log" || true
-          timeout 15 adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline || true
+          timeout 15 adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline 72VirginVoice chromium || true
 
 
 
