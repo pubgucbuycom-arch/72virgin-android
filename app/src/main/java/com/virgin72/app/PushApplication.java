@@ -77,7 +77,11 @@ public final class PushApplication extends Application implements Application.Ac
         }
     }
     @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
-    @Override public void onActivityStopped(Activity a){}
+    @Override public void onActivityStopped(Activity a){
+        // Capture original glyphs only after the Chat screen is hidden.
+        // Never alter its dimensions while a user opens Inbox/Chats.
+        VoicePlayerStyler.captureOfflineAfterStop(a);
+    }
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
     @Override public void onActivityDestroyed(Activity a){}
 }
