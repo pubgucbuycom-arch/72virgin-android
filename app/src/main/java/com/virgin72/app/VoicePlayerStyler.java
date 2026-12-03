@@ -539,10 +539,10 @@ public final class VoicePlayerStyler {
             if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
                 String current=w.getUrl();
-                if(current==null || !current.startsWith("https://chat.72virgin.com/")){
-                    w.getSettings().setDomStorageEnabled(true);
-                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                    w.loadUrl("https://chat.72virgin.com/");
+                w.getSettings().setDomStorageEnabled(true);
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
+                if(current==null || !(current.startsWith("https://72virgin.com/") || current.equals("https://72virgin.com") || current.startsWith("https://www.72virgin.com/"))){
+                    w.loadUrl("https://72virgin.com/");
                 }
             }
             // Wait for a cached document, never expose a permanent white screen.
