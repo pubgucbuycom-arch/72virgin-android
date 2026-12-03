@@ -451,7 +451,13 @@ public final class VoicePlayerStyler {
                         // Foreground save is visually inert. On stop, use
                         // Build #219's original rendered-icon capture.
                         boolean offscreen=!PushApplication.isAppVisible();
-                        Runnable save=()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        Runnable save=()->{
+                            if(offscreen&&!Boolean.TRUE.equals(ICON_CAPTURE_SUCCESS.get(w))){
+                                restoreLiveOriginalIcons(w);
+                                tmp.delete();
+                                return;
+                            }
+                            w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
                             if(offscreen)restoreLiveOriginalIcons(w);
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
@@ -468,7 +474,8 @@ public final class VoicePlayerStyler {
                                 // this exact conversation with original icons.
                                 // A different friend tap replaces this key.
                             }
-                        });
+                            });
+                        };
                         if(offscreen)prepareExactOfflineIcons(w,save);
                         else save.run();
                     }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive unavailable",ex);}
@@ -739,7 +746,16 @@ public final class VoicePlayerStyler {
                         java.io.File tmp=new java.io.File(destination.getParentFile(),destination.getName()+".tmp.mht");
                         // Chromium writes an MHTML archive of the actual
                         // rendered page, including styles and inline resources.
-                        Runnable save=()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        Runnable save=()->{
+                            // Do not overwrite an existing Inbox with an
+                            // iconless MHTML after process interruption.
+                            if(offscreen&&!Boolean.TRUE.equals(ICON_CAPTURE_SUCCESS.get(w))){
+                                restoreLiveOriginalIcons(w);
+                                ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                                tmp.delete();
+                                return;
+                            }
+                            w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
                             if(offscreen)restoreLiveOriginalIcons(w);
                             ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                             if(path==null||!owner.equals(cacheOwner(a))){
@@ -760,7 +776,8 @@ public final class VoicePlayerStyler {
                                     cachePrefs(a).edit().putBoolean(owner+"_verified_inbox_v3",true).apply();
                                 android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
                             }
-                        });
+                            });
+                        };
                         if(offscreen)prepareExactOfflineIcons(w,save);
                         else save.run();
                     }catch(Exception ex){
