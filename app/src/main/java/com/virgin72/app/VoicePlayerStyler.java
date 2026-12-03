@@ -623,8 +623,18 @@ public final class VoicePlayerStyler {
           "ctx.fillText(glyph,width/2,height/2);"+
           "var data;try{data=canvas.toDataURL('image/png')}catch(e){return}"+
           "if(!data||data.length<180)return;"+
-          "saved.push({el:el,css:el.style.cssText,attr:el.getAttribute('data-v72-exact-icon')});"+
+          "var rect=el.getBoundingClientRect();if(rect.width<5||rect.height<5)return;"+
+          "var img=document.createElement('img');img.src=data;img.alt='';"+
+          "img.setAttribute('data-v72-icon-pixels','1');"+
+          "img.style.cssText='position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:contain!important;pointer-events:none!important';"+
+          "saved.push({el:el,img:img,css:el.style.cssText,attr:el.getAttribute('data-v72-exact-icon')});"+
           "el.setAttribute('data-v72-exact-icon','1');"+
+          // Keep icon pixel geometry from the original online page.
+          "el.style.setProperty('position','relative','important');"+
+          "if(c.display==='inline'){el.style.setProperty('display','inline-block','important');"+
+          "el.style.setProperty('width',rect.width+'px','important');"+
+          "el.style.setProperty('height',rect.height+'px','important')}"+
+          "el.appendChild(img);"+
           "el.style.setProperty('background-image','url('+data+')','important');"+
           "el.style.setProperty('background-repeat','no-repeat','important');"+
           "el.style.setProperty('background-position','center','important');"+
@@ -637,7 +647,7 @@ public final class VoicePlayerStyler {
           "return saved.length;})()";
         try{w.evaluateJavascript(js,result->{
             boolean rendered=false;
-            try{rendered=Integer.parseInt(result)>0;}catch(Exception ignored){}
+            try{rendered=Integer.parseInt(result)>=5;}catch(Exception ignored){}
             ICON_CAPTURE_SUCCESS.put(w,rendered);
             android.util.Log.i("72VirginOffline","Original rendered icons prepared: "+result);
             after.run();
@@ -646,7 +656,7 @@ public final class VoicePlayerStyler {
     private static void restoreLiveOriginalIcons(WebView w){
         if(w==null)return;
         try{w.evaluateJavascript("(function(){var b=window.__v72OriginalIconBackup;if(!b)return;"+
-          "b.saved.forEach(function(e){e.el.style.cssText=e.css;if(e.attr===null)e.el.removeAttribute('data-v72-exact-icon');else e.el.setAttribute('data-v72-exact-icon',e.attr)});"+
+          "b.saved.forEach(function(e){if(e.img&&e.img.parentNode)e.img.remove();e.el.style.cssText=e.css;if(e.attr===null)e.el.removeAttribute('data-v72-exact-icon');else e.el.setAttribute('data-v72-exact-icon',e.attr)});"+
           "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
         }catch(Exception ignored){}
     }
