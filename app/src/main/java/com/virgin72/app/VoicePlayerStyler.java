@@ -203,6 +203,10 @@ public final class VoicePlayerStyler {
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_PAGE_READY=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_LANDING_PENDING=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
+    // Original rendered HTML is stored in no-backup private files. Do not
+    // treat Chromium's HTTP cache as persistent state after process death.
+    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_SNAPSHOT_SHOWN=new java.util.WeakHashMap<>();
+    private static long lastHtmlSnapshot;
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
@@ -265,6 +269,107 @@ public final class VoicePlayerStyler {
     }
     private static android.content.SharedPreferences cachePrefs(Activity a){
         return a.getSharedPreferences("offline_readonly_v1",android.content.Context.MODE_PRIVATE);
+    }
+    private static java.io.File snapshotFile(Activity a){
+        String owner=cacheOwner(a);
+        if(owner==null)return null;
+        return new java.io.File(a.getNoBackupFilesDir(),"offline_page_"+owner+".html");
+    }
+    private static boolean hasOfflineSnapshot(Activity a){
+        java.io.File f=snapshotFile(a);
+        return f!=null&&f.isFile()&&f.length()>256&&f.length()<1500000;
+    }
+    private static void capturePageSnapshot(Activity a,WebView w){
+        if(!hasConnection(a)||!hasSavedLogin(a)||w==null)return;
+        String url=w.getUrl();
+        if(url==null||!(url.startsWith("https://72virgin.com/")||
+                        url.equals("https://72virgin.com")||
+                        url.startsWith("https://www.72virgin.com/")))return;
+        final String owner=cacheOwner(a);
+        if(owner==null)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastHtmlSnapshot<7000)return;
+        lastHtmlSnapshot=now;
+        // Snapshot *rendered* DOM after online JavaScript has populated it.
+        // Exclude credentials, scripts, form fields, event handlers and embeds.
+        // This is a read-only local replica, not a functioning offline server.
+        String js="(function(){"+
+            "if(document.readyState!=='complete'||!document.body)return '';"+
+            "if(document.querySelector('.google-signin-wrap,input[type=password]'))return '';"+
+            "if((document.body.innerText||'').trim().length<90)return '';"+
+            "var clone=document.documentElement.cloneNode(true);"+
+            "clone.querySelectorAll('script,iframe,object,embed,form,textarea,input,select,button,meta[http-equiv=refresh],link[rel=preload],link[rel=prefetch]').forEach(function(n){n.remove()});"+
+            "clone.querySelectorAll('*').forEach(function(n){"+
+            "Array.from(n.attributes).forEach(function(a){if(/^on/i.test(a.name)||/^data-/i.test(a.name)||a.name==='srcdoc'||a.name==='nonce')n.removeAttribute(a.name)});"+
+            "});"+
+            "var body=clone.querySelector('body');if(body)body.setAttribute('data-offline-readonly','1');"+
+            "var banner=clone.createElement('div');banner.textContent='Offline • Saved page (read-only). Connect to update.';"+
+            "banner.setAttribute('style','position:sticky;top:0;z-index:2147483647;background:#1555cf;color:white;padding:10px 14px;font:14px sans-serif;text-align:center');"+
+            "if(body)body.insertBefore(banner,body.firstChild);"+
+            "return '<!DOCTYPE html>'+clone.outerHTML;})()";
+        try{
+            w.evaluateJavascript(js,result->{
+                if(a.isFinishing()||a.isDestroyed()||!owner.equals(cacheOwner(a)))return;
+                try{
+                    Object value=new org.json.JSONTokener(result).nextValue();
+                    if(!(value instanceof String))return;
+                    String html=(String)value;
+                    if(html.length()<500||html.length()>900000)return;
+                    // Jsoup strips executable content and javascript: URLs.
+                    org.jsoup.nodes.Document doc=org.jsoup.Jsoup.parse(html,"https://72virgin.com/");
+                    doc.select("script,iframe,object,embed,form,input,textarea,select,button,meta[http-equiv=refresh]").remove();
+                    for(org.jsoup.nodes.Element e:doc.getAllElements()){
+                        java.util.ArrayList<String> remove=new java.util.ArrayList<>();
+                        for(org.jsoup.nodes.Attribute attr:e.attributes()){
+                            String key=attr.getKey().toLowerCase(java.util.Locale.ROOT);
+                            if(key.startsWith("on")||key.startsWith("data-")||
+                               key.equals("srcdoc")||key.equals("nonce")||
+                               (key.equals("href")||key.equals("src"))&&
+                               attr.getValue().trim().toLowerCase(java.util.Locale.ROOT).startsWith("javascript:"))
+                                remove.add(attr.getKey());
+                        }
+                        for(String key:remove)e.removeAttr(key);
+                    }
+                    java.io.File f=snapshotFile(a);
+                    if(f==null)return;
+                    java.io.File tmp=new java.io.File(f.getParentFile(),f.getName()+".tmp");
+                    byte[] bytes=doc.outerHtml().getBytes(StandardCharsets.UTF_8);
+                    if(bytes.length>1000000)return;
+                    try(java.io.FileOutputStream out=new java.io.FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}
+                    if(!tmp.renameTo(f)){
+                        try(java.io.FileOutputStream out=new java.io.FileOutputStream(f)){out.write(bytes);}
+                        tmp.delete();
+                    }
+                }catch(Exception ex){android.util.Log.w("72VirginOffline","HTML snapshot skipped",ex);}
+            });
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","HTML snapshot unavailable",ex);}
+    }
+    private static boolean restoreOfflineSnapshot(Activity a,WebView w){
+        if(w==null||hasConnection(a)||!hasSavedLogin(a))return false;
+        if(Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return true;
+        java.io.File f=snapshotFile(a);
+        if(f==null||!hasOfflineSnapshot(a))return false;
+        try{
+            byte[] bytes=new byte[(int)f.length()];
+            try(java.io.FileInputStream in=new java.io.FileInputStream(f)){
+                int total=0,n;
+                while(total<bytes.length&&(n=in.read(bytes,total,bytes.length-total))>0)total+=n;
+                if(total!=bytes.length)return false;
+            }
+            String html=new String(bytes,StandardCharsets.UTF_8);
+            if(!html.contains("data-offline-readonly"))return false;
+            OFFLINE_SNAPSHOT_SHOWN.put(a,Boolean.TRUE);
+            w.getSettings().setJavaScriptEnabled(false);
+            w.getSettings().setDomStorageEnabled(true);
+            w.loadDataWithBaseURL("https://72virgin.com/",html,"text/html","UTF-8",null);
+            STARTUP_FAILED.remove(a);
+            hideOfflineFallback(a);
+            return true;
+        }catch(Exception ex){
+            OFFLINE_SNAPSHOT_SHOWN.remove(a);
+            android.util.Log.w("72VirginOffline","HTML snapshot restore skipped",ex);
+            return false;
+        }
     }
     private static java.util.ArrayList<String> readCachedItems(Activity a,String type){
         java.util.ArrayList<String> out=new java.util.ArrayList<>();
@@ -382,99 +487,9 @@ public final class VoicePlayerStyler {
     }
     // A bundled, native login shell is available even on a clean install
     // with no cached website. Google authentication itself requires internet.
-    // Always available after a cold start, even hours later or after the
-    // system kills WebView. All rows come from app-private persistent storage.
-    private static void showSavedOfflineHome(Activity a){
-        if(OFFLINE_VIEWS.containsKey(a)||a.isFinishing()||a.isDestroyed())return;
-        android.view.View decor=a.getWindow().getDecorView();
-        if(!(decor instanceof android.widget.FrameLayout))return;
-        android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
-        android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
-        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
-        panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
-        android.widget.LinearLayout header=new android.widget.LinearLayout(a);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(a,20),dp(a,20),dp(a,20),dp(a,14));
-        android.widget.ImageView icon=new android.widget.ImageView(a);
-        icon.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
-        header.addView(icon,new android.widget.LinearLayout.LayoutParams(dp(a,40),dp(a,40)));
-        android.widget.TextView name=new android.widget.TextView(a);
-        name.setText("72Virgin");name.setTextSize(22);
-        name.setTypeface(null,android.graphics.Typeface.BOLD);
-        name.setTextColor(android.graphics.Color.rgb(23,32,48));
-        android.widget.LinearLayout.LayoutParams nameParams=
-            new android.widget.LinearLayout.LayoutParams(0,-2,1f);
-        nameParams.leftMargin=dp(a,12);
-        header.addView(name,nameParams);
-        android.widget.TextView offline=new android.widget.TextView(a);
-        offline.setText("Offline");offline.setTextColor(android.graphics.Color.rgb(110,119,137));
-        header.addView(offline);
-        panel.addView(header);
-        android.widget.LinearLayout tabs=new android.widget.LinearLayout(a);
-        tabs.setPadding(dp(a,16),0,dp(a,16),dp(a,10));
-        android.widget.Button home=new android.widget.Button(a);
-        android.widget.Button chats=new android.widget.Button(a);
-        home.setText("Home");chats.setText("Chats");
-        home.setAllCaps(false);chats.setAllCaps(false);
-        tabs.addView(home,new android.widget.LinearLayout.LayoutParams(0,dp(a,50),1));
-        tabs.addView(chats,new android.widget.LinearLayout.LayoutParams(0,dp(a,50),1));
-        panel.addView(tabs);
-        android.widget.TextView message=new android.widget.TextView(a);
-        message.setTextSize(14);
-        message.setTextColor(android.graphics.Color.rgb(91,101,118));
-        message.setPadding(dp(a,20),dp(a,10),dp(a,20),dp(a,10));
-        panel.addView(message);
-        android.widget.ScrollView scroll=new android.widget.ScrollView(a);
-        android.widget.LinearLayout list=new android.widget.LinearLayout(a);
-        list.setPadding(dp(a,16),0,dp(a,16),0);
-        list.setOrientation(android.widget.LinearLayout.VERTICAL);
-        scroll.addView(list);
-        panel.addView(scroll,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
-        final Runnable[] show=new Runnable[2];
-        show[0]=()->{
-            message.setText("Previously viewed Home posts (read-only). New posts need internet.");
-            renderCachedItems(a,list,"home");
-            home.setEnabled(false);chats.setEnabled(true);
-        };
-        show[1]=()->{
-            message.setText("Previously viewed messages (read-only). New messages need internet.");
-            renderCachedItems(a,list,"chats");
-            home.setEnabled(true);chats.setEnabled(false);
-        };
-        home.setOnClickListener(v->show[0].run());
-        chats.setOnClickListener(v->show[1].run());
-        if(!readCachedItems(a,"chats").isEmpty())show[1].run();
-        else show[0].run();
-        android.widget.Button reconnect=new android.widget.Button(a);
-        reconnect.setText("Reconnect to sync");
-        reconnect.setAllCaps(false);
-        reconnect.setOnClickListener(v->{
-            if(!hasConnection(a)){
-                android.widget.Toast.makeText(a,"Internet is off; saved items remain available.",android.widget.Toast.LENGTH_SHORT).show();
-                return;
-            }
-            WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null){
-                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                w.loadUrl("https://72virgin.com/");
-                checkStartupPage(a);
-            }
-        });
-        android.widget.LinearLayout.LayoutParams buttonParams=
-            new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
-        buttonParams.setMargins(dp(a,20),dp(a,8),dp(a,20),dp(a,16));
-        panel.addView(reconnect,buttonParams);
-        root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        panel.bringToFront();
-        OFFLINE_VIEWS.put(a,panel);
-    }
     private static void showOfflineFallback(Activity a,WebView unused) {
         if(OFFLINE_VIEWS.get(a)!=null||a.isFinishing()||a.isDestroyed())return;
-        if(!hasConnection(a)&&hasSavedLogin(a)){
-            showSavedOfflineHome(a);
-            return;
-        }
-        android.view.View decor=a.getWindow().getDecorView();
+         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
         android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
@@ -613,6 +628,8 @@ public final class VoicePlayerStyler {
                         STARTUP_FAILED.remove(a);
                         if(!hasConnection(a))OFFLINE_PAGE_READY.put(a,Boolean.TRUE);
                         hideOfflineFallback(a);
+                    }else if(!hasConnection(a)&&restoreOfflineSnapshot(a,w)){
+                        // Persistent rendered HTML is now shown inside WebView.
                     }else if(!hasConnection(a) ||
                             android.os.SystemClock.elapsedRealtime()-resumedAt>=15000){
                         // A new install can take longer to load the first page.
@@ -627,18 +644,33 @@ public final class VoicePlayerStyler {
         // The original WebView can be entirely white when service-worker data
         // was never cached. A visible offline fallback is safer than blank UI.
         OFFLINE_PAGE_READY.remove(a);
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(restoreOfflineSnapshot(a,w))return;
         STARTUP_FAILED.put(a,Boolean.TRUE);
         showOfflineFallback(a,null);
     }
     // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
-            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a)||
-            Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-        // For saved sessions use the persisted offline Home/Chats interface.
-        // This does not depend on the evictable WebView cache.
-        if(!hasSavedLogin(a))showOfflineFallback(a,null);
-        else showSavedOfflineHome(a);
+            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
+            hasConnection(a)||Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a))||
+            Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
+        if(!hasSavedLogin(a)){
+            showOfflineFallback(a,null);
+            return;
+        }
+        // Never show synthetic Home/Chats tabs. Restore the captured original
+        // 72virgin.com DOM if WebView cannot load its own cached document.
+        if(Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
+        OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
+        MAIN.postDelayed(()->{
+            OFFLINE_LANDING_PENDING.remove(a);
+            if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
+                Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
+            WebView w=findWebView(a.getWindow().getDecorView());
+            if(w!=null)checkStartupPage(a);
+            else showOfflineFallback(a,null);
+        },1800);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
@@ -649,7 +681,8 @@ public final class VoicePlayerStyler {
         if(!hasConnection(a)){
             // The original offline chat has already been validated: never
             // cover it again just because the periodic refresh runs.
-            if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))showOfflineAtLaunch(a);
+            if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a))&&
+               !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))showOfflineAtLaunch(a);
             // The website for BOTH saved and signed-out sessions is
             // https://72virgin.com/. Never navigate to chat.72virgin.com:
             // that cross-origin redirect loses the main-site offline shell.
@@ -671,6 +704,12 @@ public final class VoicePlayerStyler {
             return;
         }
         OFFLINE_PAGE_READY.remove(a);
+        if(Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.remove(a)) && w!=null){
+            w.getSettings().setJavaScriptEnabled(true);
+            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+            w.loadUrl("https://72virgin.com/");
+            return;
+        }
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             // Reconnect on the same main-site origin. The website controls
@@ -710,6 +749,7 @@ public final class VoicePlayerStyler {
                             android.webkit.CookieManager.getInstance().flush();
                         }
                         captureVisibleContent(a,w);
+                        capturePageSnapshot(a,w);
                     }
                 }
             } catch(Exception ex){
@@ -730,6 +770,7 @@ public final class VoicePlayerStyler {
         OFFLINE_PAGE_READY.remove(a);
         OFFLINE_LANDING_PENDING.remove(a);
         OFFLINE_CHAT_NAVIGATED.remove(a);
+        OFFLINE_SNAPSHOT_SHOWN.remove(a);
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
