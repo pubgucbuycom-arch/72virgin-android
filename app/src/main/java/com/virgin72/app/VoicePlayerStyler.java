@@ -431,7 +431,8 @@ public final class VoicePlayerStyler {
                     clickedFriend=null;
                     try{
                         java.io.File tmp=new java.io.File(dest.getParentFile(),dest.getName()+".tmp.mht");
-                        w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        prepareExactOfflineIcons(w,()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                            restoreLiveOriginalIcons(w);
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
                             }
@@ -449,7 +450,7 @@ public final class VoicePlayerStyler {
                                 indexSavedFriend(a,name);
                                 try{w.evaluateJavascript("try{sessionStorage.removeItem('__v72Friend');sessionStorage.removeItem('__v72FriendAt')}catch(e){}",null);}catch(Exception ignored){}
                             }
-                        });
+                        }));
                     }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive unavailable",ex);}
                 });
         }catch(Exception ignored){}
