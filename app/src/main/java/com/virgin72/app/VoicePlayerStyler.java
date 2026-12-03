@@ -273,7 +273,7 @@ public final class VoicePlayerStyler {
         try{
             String raw=cachePrefs(a).getString(owner+"_"+type,"[]");
             org.json.JSONArray items=new org.json.JSONArray(raw);
-            for(int i=0;i<Math.min(25,items.length());i++){
+            for(int i=0;i<Math.min(100,items.length());i++){
                 String text=items.optString(i,"").trim();
                 if(!text.isEmpty())out.add(text);
             }
@@ -309,73 +309,171 @@ public final class VoicePlayerStyler {
             list.addView(item,p);
         }
     }
+    // Persist previously viewed message/post text per account, independent of
+    // Chromium's evictable HTTP cache. Only content actually in the visible DOM
+    // can be saved; this is NOT an offline server or full conversation sync.
     private static void captureVisibleContent(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
-        String owner=cacheOwner(a);
+        final String owner=cacheOwner(a);
         if(owner==null)return;
         String url=w.getUrl();
         if(url==null)return;
         android.net.Uri uri=android.net.Uri.parse(url);
         String host=uri.getHost();
         if(!"https".equalsIgnoreCase(uri.getScheme())||host==null||
-            !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)||
-              "chat.72virgin.com".equalsIgnoreCase(host)))return;
-        // Chat can be hosted on the main site under /chat or /messages.
-        String pathPart=uri.getPath()==null?"":uri.getPath().toLowerCase(java.util.Locale.ROOT);
-        boolean chatPage="chat.72virgin.com".equalsIgnoreCase(host) ||
-            pathPart.matches(".*/(?:chat|chats|messages|inbox)(?:/.*)?");
-        final String type=chatPage?"chats":"home";
-        final String throttleKey=owner+"_"+type;
+           !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host)))return;
         long now=android.os.SystemClock.elapsedRealtime();
-        Long previous=LAST_CACHE_CAPTURE.get(throttleKey);
-        if(previous!=null && now-previous<3000)return;
-        // The home and chat feeds need independent capture intervals.
-        LAST_CACHE_CAPTURE.put(throttleKey,now);
+        Long last=LAST_CACHE_CAPTURE.get(owner+"_snapshot");
+        if(last!=null&&now-last<3000)return;
+        LAST_CACHE_CAPTURE.put(owner+"_snapshot",now);
+        // Detect chats by DOM even on 72virgin.com's single-page / route.
+        // Do not snapshot passwords, draft editors, hidden content or menus.
         String script="(function(){"+
-            "if(document.readyState==='loading'||!document.body)return '[]';"+
-            "var sel="+(type.equals("chats")
-               ? "'[data-msg-id],[data-message-id],[data-testid*=message],[data-testid*=bubble],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.bubble,.incoming,.outgoing,[class*=message-item],[class*=chat-message],[class*=messageBubble],[class*=message-bubble],[class*=bubble]'"
-               : "'article,[role=article],.article-card,.post-card,.feed-item,.post-item,[data-post-id],[data-article-id],[class*=feed-card],[class*=post-card]'")+";"+
-            "var nodes=Array.from(document.querySelectorAll(sel));"+
-            // Fall back to visible feed/chat container children if template classes change.
-            "if(!nodes.length){"+
-            "var roots=Array.from(document.querySelectorAll('main,[role=main],#chatMessages,#messages,.messages,.chat-messages,.message-list,.conversation-messages,.chat-body,.feed,#feed,.feed-container')).filter(function(x){return x.getClientRects().length});"+
-            "roots.forEach(function(root){if(nodes.length)return;"+
-            "var children=Array.from(root.children).filter(function(x){return x.getClientRects().length});"+
-            "if(children.length>=2&&children.length<=100)nodes=children;});"+
-            "}"+
-            "var seen=new Set(),out=[];"+
-            "nodes.forEach(function(n){if(out.length>=25)return;"+
-            "if(!n.getClientRects().length||getComputedStyle(n).visibility==='hidden')return;"+
-            "if(n.closest('nav,header,footer,aside,[role=navigation]'))return;"+
-            "if(n.matches('form,[role=form],input,textarea,[contenteditable=true]')||n.querySelector('input[type=password]'))return;"+
-            "var t=(n.textContent||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
-            "if(t.length<8||seen.has(t)||/^(home|chats|login|sign in|log out|retry connection)$/i.test(t))return;"+
-            "seen.add(t);out.push(t);});"+
-            "return JSON.stringify(out);})()";
+          "if(document.readyState==='loading'||!document.body)return JSON.stringify({home:[],chats:[]});"+
+          "function visible(n){return !!(n&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden');}"+
+          "function collect(selector){var seen=new Set(),out=[];"+
+          "Array.from(document.querySelectorAll(selector)).forEach(function(n){"+
+          "if(out.length>=40||!visible(n)||n.closest('nav,header,footer,aside,[role=navigation],[aria-hidden=true]'))return;"+
+          "if(n.matches('form,input,textarea,[contenteditable=true]')||n.querySelector('input[type=password],textarea,[contenteditable=true]'))return;"+
+          "var t=(n.innerText||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
+          "if(t.length<8||seen.has(t)||/^(home|chats|login|sign in|log out|retry connection)$/i.test(t))return;"+
+          "seen.add(t);out.push(t);});return out;}"+
+          "var chats=collect('[data-msg-id],[data-message-id],[data-testid*=message],[data-testid*=bubble],.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.bubble,.incoming,.outgoing,[class*=message-item],[class*=chat-message],[class*=messageBubble],[class*=message-bubble]');"+
+          "var home=collect('article,[role=article],.article-card,.post-card,.feed-item,.post-item,[data-post-id],[data-article-id],[class*=feed-card],[class*=post-card]');"+
+          "if(!chats.length&&/\\/(?:chat|chats|messages|inbox)(?:\\/|$)/i.test(location.pathname)){"+
+          "var chatRoot=document.querySelector('#chatMessages,#messages,.chat-messages,.message-list,.conversation-messages,.chat-body');"+
+          "if(visible(chatRoot)){Array.from(chatRoot.children).filter(visible).slice(0,40).forEach(function(n){"+
+          "var t=(n.innerText||'').replace(/\\s+/g,' ').trim().slice(0,600);"+
+          "if(t.length>=8&&chats.indexOf(t)<0)chats.push(t);});}}"+
+          "return JSON.stringify({home:home,chats:chats});})()";
         try{
             w.evaluateJavascript(script,result->{
-                if(a.isFinishing()||a.isDestroyed()||!hasConnection(a)||!owner.equals(cacheOwner(a)))return;
+                if(a.isFinishing()||a.isDestroyed()||!owner.equals(cacheOwner(a)))return;
                 try{
-                    String decoded=new org.json.JSONTokener(result).nextValue().toString();
-                    org.json.JSONArray items=new org.json.JSONArray(decoded);
-                    if(items.length()==0)return; // Never replace a good snapshot with an empty screen.
-                    org.json.JSONArray clean=new org.json.JSONArray();
-                    for(int i=0;i<Math.min(items.length(),25);i++){
-                        String text=items.optString(i,"").trim();
-                        if(text.length()>600)text=text.substring(0,600);
-                        if(!text.isEmpty())clean.put(text);
+                    Object decoded=new org.json.JSONTokener(result).nextValue();
+                    org.json.JSONObject snapshot=new org.json.JSONObject(String.valueOf(decoded));
+                    android.content.SharedPreferences.Editor edit=cachePrefs(a).edit();
+                    boolean changed=false;
+                    for(String type:new String[]{"home","chats"}){
+                        org.json.JSONArray items=snapshot.optJSONArray(type);
+                        if(items==null||items.length()==0)continue;
+                        // Merge with prior captures. Scrolling to more messages
+                        // must not erase messages saved on earlier pages.
+                        java.util.LinkedHashSet<String> merged=new java.util.LinkedHashSet<>();
+                        for(int i=0;i<Math.min(items.length(),40);i++){
+                            String text=items.optString(i,"").trim();
+                            if(text.length()>600)text=text.substring(0,600);
+                            if(text.length()>=8)merged.add(text);
+                        }
+                        for(String text:readCachedItems(a,type)){
+                            if(merged.size()>=100)break;
+                            merged.add(text);
+                        }
+                        if(merged.isEmpty())continue;
+                        org.json.JSONArray clean=new org.json.JSONArray();
+                        for(String text:merged)clean.put(text);
+                        edit.putString(owner+"_"+type,clean.toString());
+                        changed=true;
                     }
-                    if(clean.length()>0)
-                        cachePrefs(a).edit().putString(owner+"_"+type,clean.toString()).apply();
+                    if(changed)edit.apply();
                 }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot skipped",ex);}
             });
         }catch(Exception ex){android.util.Log.w("72VirginOffline","Snapshot capture skipped",ex);}
     }
     // A bundled, native login shell is available even on a clean install
     // with no cached website. Google authentication itself requires internet.
+    // Always available after a cold start, even hours later or after the
+    // system kills WebView. All rows come from app-private persistent storage.
+    private static void showSavedOfflineHome(Activity a){
+        if(OFFLINE_VIEWS.containsKey(a)||a.isFinishing()||a.isDestroyed())return;
+        android.view.View decor=a.getWindow().getDecorView();
+        if(!(decor instanceof android.widget.FrameLayout))return;
+        android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(a);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
+        android.widget.LinearLayout header=new android.widget.LinearLayout(a);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(a,20),dp(a,20),dp(a,20),dp(a,14));
+        android.widget.ImageView icon=new android.widget.ImageView(a);
+        icon.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
+        header.addView(icon,new android.widget.LinearLayout.LayoutParams(dp(a,40),dp(a,40)));
+        android.widget.TextView name=new android.widget.TextView(a);
+        name.setText("72Virgin");name.setTextSize(22);
+        name.setTypeface(null,android.graphics.Typeface.BOLD);
+        name.setTextColor(android.graphics.Color.rgb(23,32,48));
+        android.widget.LinearLayout.LayoutParams nameParams=
+            new android.widget.LinearLayout.LayoutParams(0,-2,1f);
+        nameParams.leftMargin=dp(a,12);
+        header.addView(name,nameParams);
+        android.widget.TextView offline=new android.widget.TextView(a);
+        offline.setText("Offline");offline.setTextColor(android.graphics.Color.rgb(110,119,137));
+        header.addView(offline);
+        panel.addView(header);
+        android.widget.LinearLayout tabs=new android.widget.LinearLayout(a);
+        tabs.setPadding(dp(a,16),0,dp(a,16),dp(a,10));
+        android.widget.Button home=new android.widget.Button(a);
+        android.widget.Button chats=new android.widget.Button(a);
+        home.setText("Home");chats.setText("Chats");
+        home.setAllCaps(false);chats.setAllCaps(false);
+        tabs.addView(home,new android.widget.LinearLayout.LayoutParams(0,dp(a,50),1));
+        tabs.addView(chats,new android.widget.LinearLayout.LayoutParams(0,dp(a,50),1));
+        panel.addView(tabs);
+        android.widget.TextView message=new android.widget.TextView(a);
+        message.setTextSize(14);
+        message.setTextColor(android.graphics.Color.rgb(91,101,118));
+        message.setPadding(dp(a,20),dp(a,10),dp(a,20),dp(a,10));
+        panel.addView(message);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+        android.widget.LinearLayout list=new android.widget.LinearLayout(a);
+        list.setPadding(dp(a,16),0,dp(a,16),0);
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        scroll.addView(list);
+        panel.addView(scroll,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
+        final Runnable[] show=new Runnable[2];
+        show[0]=()->{
+            message.setText("Previously viewed Home posts (read-only). New posts need internet.");
+            renderCachedItems(a,list,"home");
+            home.setEnabled(false);chats.setEnabled(true);
+        };
+        show[1]=()->{
+            message.setText("Previously viewed messages (read-only). New messages need internet.");
+            renderCachedItems(a,list,"chats");
+            home.setEnabled(true);chats.setEnabled(false);
+        };
+        home.setOnClickListener(v->show[0].run());
+        chats.setOnClickListener(v->show[1].run());
+        if(!readCachedItems(a,"chats").isEmpty())show[1].run();
+        else show[0].run();
+        android.widget.Button reconnect=new android.widget.Button(a);
+        reconnect.setText("Reconnect to sync");
+        reconnect.setAllCaps(false);
+        reconnect.setOnClickListener(v->{
+            if(!hasConnection(a)){
+                android.widget.Toast.makeText(a,"Internet is off; saved items remain available.",android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            WebView w=findWebView(a.getWindow().getDecorView());
+            if(w!=null){
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                w.loadUrl("https://72virgin.com/");
+                checkStartupPage(a);
+            }
+        });
+        android.widget.LinearLayout.LayoutParams buttonParams=
+            new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
+        buttonParams.setMargins(dp(a,20),dp(a,8),dp(a,20),dp(a,16));
+        panel.addView(reconnect,buttonParams);
+        root.addView(panel,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        panel.bringToFront();
+        OFFLINE_VIEWS.put(a,panel);
+    }
     private static void showOfflineFallback(Activity a,WebView unused) {
         if(OFFLINE_VIEWS.get(a)!=null||a.isFinishing()||a.isDestroyed())return;
+        if(!hasConnection(a)&&hasSavedLogin(a)){
+            showSavedOfflineHome(a);
+            return;
+        }
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout root=(android.widget.FrameLayout)decor;
@@ -537,12 +635,13 @@ public final class VoicePlayerStyler {
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a)||
             Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-        if(!hasSavedLogin(a)){
-            // Logged-out devices should get the bundled login immediately.
-            showOfflineFallback(a,null);
-            return;
-        }
-        if(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
+        // For saved sessions use the persisted offline Home/Chats interface.
+        // This does not depend on the evictable WebView cache.
+        if(!hasSavedLogin(a))showOfflineFallback(a,null);
+        else showSavedOfflineHome(a);
+        return;
+        // Legacy WebView grace-period branch is unreachable.
+        /*
         // A saved session may have its original chat served from WebView's disk
         // cache. Avoid briefly showing the reconnect page over that chat.
         OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
@@ -557,6 +656,7 @@ public final class VoicePlayerStyler {
             }else showOfflineFallback(a,null);
         },2800);
     }
+        */
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
         if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
