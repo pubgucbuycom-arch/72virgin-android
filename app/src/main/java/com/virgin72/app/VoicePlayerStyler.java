@@ -685,12 +685,79 @@ public final class VoicePlayerStyler {
         return true;
     }
 
+
+    // The main 72Virgin tabs are siblings, not a browser history stack.
+    private static final java.util.WeakHashMap<Activity,Long> SOCIAL_BACK=new java.util.WeakHashMap<>();
+    private static final String SOCIAL_SECONDARY_TAB="(function(){\n  var p=location.pathname.replace(/\\/+$/,'')||'/';\n  if(/^\\/(?:feed|notifications|status|calls)$/.test(p))return true;\n  if(p!=='/'||!document.getElementById('bottomNav'))return false;\n  if(/(?:^|[?&])(?:tab|page)=(?:feed|notifications|status|calls)(?:&|$)/i.test(location.search)||\n     /^#(?:feed|notifications|status|calls)$/i.test(location.hash))return true;\n  var selected=document.querySelector('#bottomNav [data-tab].active,#bottomNav .active [data-tab],#bottomNav [data-tab][aria-selected=\"true\"],#bottomNav [data-tab][aria-current=\"page\"]');\n  var tab=selected&&selected.getAttribute('data-tab');\n  if(/^(?:feed|notifications|status|calls)$/.test(tab||''))return true;\n  if(tab==='chats')return false;\n  var nodes=document.querySelectorAll('#feedContainer,#statusTabPage,#callsTabPage,#notificationsTabPage');\n  for(var i=0;i<nodes.length;i++){\n    var n=nodes[i],r=n.getBoundingClientRect(),c=getComputedStyle(n);\n    if(n.hidden||c.visibility==='hidden'||c.display==='none'||r.height<2||r.width<2||\n       r.bottom<=0||r.right<=0||r.top>=innerHeight||r.left>=innerWidth)continue;\n    if(n.id==='feedContainer'||n.classList.contains('active'))return true;\n  }\n  return false;\n})()";
+    private static boolean socialBackScope(Activity a,WebView web){
+        if(web==null||!mainActivity(a)||!hasSavedLogin(a))return false;
+        String u=web.getUrl();
+        if(u==null)return false;
+        android.net.Uri uri=android.net.Uri.parse(u);
+        if(!"https".equals(uri.getScheme())||!("72virgin.com".equals(uri.getHost())||"www.72virgin.com".equals(uri.getHost())))return false;
+        String p=uri.getPath();
+        return p==null||p.isEmpty()||p.matches("/(?:feed/?|notifications/?|status/?|calls/?)?");
+    }
+    @SuppressWarnings("deprecation")
+    private static boolean handleOnlineSocialBack(Activity a,WebView web){
+        if(!socialBackScope(a,web)||inOnlineChat(web))return false;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long busy=SOCIAL_BACK.get(a);
+        if(busy!=null&&now<busy)return true;
+        final long ticket=now+2200L;
+        final String url=web.getUrl();
+        SOCIAL_BACK.put(a,ticket);
+        try{
+            web.evaluateJavascript(SOCIAL_SECONDARY_TAB,value->{
+                if(!Long.valueOf(ticket).equals(SOCIAL_BACK.get(a)))return;
+                if(a.isDestroyed()||a.isFinishing()||!url.equals(web.getUrl())||savedScreen(a)!=null){
+                    SOCIAL_BACK.remove(a);
+                    return;
+                }
+                if(!"true".equals(value)){
+                    SOCIAL_BACK.remove(a);
+                    // Chats already visible: preserve the Activity's existing Back/exit behavior.
+                    a.onBackPressed();
+                    return;
+                }
+                web.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                web.loadUrl(MAIN_HOME);
+                clearSocialTabHistory(a,web,url,ticket);
+            });
+        }catch(RuntimeException e){
+            SOCIAL_BACK.remove(a);
+            return false;
+        }
+        return true;
+    }
+    private static void clearSocialTabHistory(Activity a,WebView web,String previous,long ticket){
+        MAIN.postDelayed(()->{
+            if(a.isDestroyed()||a.isFinishing()||!Long.valueOf(ticket).equals(SOCIAL_BACK.get(a)))return;
+            if(!hasConnection(a)||savedScreen(a)!=null){
+                SOCIAL_BACK.remove(a);
+                return;
+            }
+            if(MAIN_HOME.equals(web.getUrl())&&web.getProgress()==100){
+                web.evaluateJavascript("(function(){return !!document.getElementById('chatList')&&!"+SOCIAL_SECONDARY_TAB+";})()",result->{
+                    if(!Long.valueOf(ticket).equals(SOCIAL_BACK.get(a)))return;
+                    if("true".equals(result)&&MAIN_HOME.equals(web.getUrl())){
+                        web.clearHistory();
+                        SOCIAL_BACK.remove(a);
+                    }else if(android.os.SystemClock.elapsedRealtime()<ticket)clearSocialTabHistory(a,web,previous,ticket);
+                    else SOCIAL_BACK.remove(a);
+                });
+            }else if((previous.equals(web.getUrl())||MAIN_HOME.equals(web.getUrl()))&&android.os.SystemClock.elapsedRealtime()<ticket)
+                clearSocialTabHistory(a,web,previous,ticket);
+            else SOCIAL_BACK.remove(a);
+        },180L);
+    }
+
     private static boolean canReturnToChats(Activity a){
         if(isAiLanding(a,findWebView(a.getWindow().getDecorView())))return true;
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflineTab(stored.activeTab))&&stored.authorised();
         WebView web=findWebView(a.getWindow().getDecorView());
-        return inOnlineChat(web)||inOwnProfile(a,web);
+        return inOnlineChat(web)||inOwnProfile(a,web)||socialBackScope(a,web);
     }
     private static final java.util.WeakHashMap<Activity,Long> AI_ONLINE_BACK=new java.util.WeakHashMap<>();
     private static final String AI_ONLINE_SETTINGS_BACK=
@@ -753,6 +820,7 @@ public final class VoicePlayerStyler {
             web.loadUrl("https://72virgin.com/");
             return true;
         }
+        if(handleOnlineSocialBack(a,web))return true;
         if(!inOnlineChat(web))return false;
         web.evaluateJavascript("(function(){if(typeof closeChat==='function')closeChat();else location.replace('/');})()",null);
         return true;
