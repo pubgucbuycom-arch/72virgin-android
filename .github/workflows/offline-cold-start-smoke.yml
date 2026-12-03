@@ -9,6 +9,9 @@ jobs:
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      ANDROID_AVD_HOME: /tmp/72virgin-avds
+      ANDROID_USER_HOME: /tmp/72virgin-android-user
     steps:
       - uses: android-actions/setup-android@v3
         with:
@@ -24,7 +27,31 @@ jobs:
           sudo chmod 666 /dev/kvm
           image='system-images;android-30;google_apis;x86_64'
           timeout 360 sdkmanager --verbose "emulator" "platform-tools" "$image"
-          echo no | avdmanager create avd -n offline-smoke -k "$image" --force
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME/offline-smoke.avd"
+          echo no | avdmanager create avd -n offline-smoke -k "$image" --force -p "$ANDROID_AVD_HOME/offline-smoke.avd"
+          if [ ! -f "$ANDROID_AVD_HOME/offline-smoke.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/offline-smoke.avd" >"$ANDROID_AVD_HOME/offline-smoke.ini"
+          fi
+          if [ ! -f "$ANDROID_AVD_HOME/offline-smoke.avd/config.ini" ]; then
+            cat >"$ANDROID_AVD_HOME/offline-smoke.avd/config.ini" <<'AVD'
+          AvdId=offline-smoke
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.lcd.density=420
+          hw.lcd.height=1920
+          hw.lcd.width=1080
+          hw.ramSize=2048
+          image.sysdir.1=system-images/android-30/google_apis/x86_64/
+          disk.dataPartition.size=4G
+          PlayStore.enabled=false
+          tag.id=google_apis
+          target=android-30
+          AVD
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx offline-smoke
       - name: Boot emulator and disable connectivity
         run: |
           set -e
@@ -52,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 273
+      - name: Install the exact signed APK from build 278
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47040901630 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47043160077 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install /tmp/signed/72Virgin-v30-release.apk
@@ -136,6 +163,12 @@ jobs:
               {'k':'thread:77','l':'Offline Alice fixture','m':[{'t':'Previously loaded message A','o':False}]},
               {'k':'thread:88','l':'Offline Bina fixture','m':[{'t':'Previously loaded message B','o':True}]}
           ]))
+          set_cookies(account)
+          start()
+          expect('Saved chats')
+          expect('Open a conversation online once')
+          stop()
+          print('PASS saved login is not trapped behind disabled Continue to Chats when no cache exists')
           install_data('/tmp/offline-chats.json',saved,uid,gid)
           set_cookies(account)
           start()
