@@ -517,15 +517,44 @@ public final class VoicePlayerStyler {
         String chat=android.net.Uri.parse(url).getQueryParameter("chat");
         return chat!=null&&!"0".equals(chat)&&chat.matches("[A-Za-z0-9_-]{1,100}");
     }
+    private static boolean inOwnProfile(Activity a,WebView web){
+        if(web==null||!hasSavedLogin(a))return false;
+        String url=web.getUrl();
+        if(url==null)return false;
+        android.net.Uri uri=android.net.Uri.parse(url);
+        String host=uri.getHost();
+        if(!"https".equals(uri.getScheme())||!("72virgin.com".equals(host)||"www.72virgin.com".equals(host)))return false;
+        java.util.List<String> parts=uri.getPathSegments();
+        if(parts.size()!=2||!"profile".equals(parts.get(0))||!parts.get(1).matches("[A-Za-z0-9_-]{1,100}"))return false;
+        String cookies=android.webkit.CookieManager.getInstance().getCookie("https://72virgin.com/");
+        if(cookies==null)return false;
+        for(String part:cookies.split(";"))
+            if(part.trim().equals("72virgin_user_id="+parts.get(1)))return true;
+        return false;
+    }
+
+    private static final String OWN_PROFILE_BACK=
+        "(function(){if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||"+
+        "!/^\\/profile\\/[A-Za-z0-9_-]+\\/?$/.test(location.pathname))return;"+
+        "var b=document.querySelector('.profile-container .profile-header .back-btn');"+
+        "if(!b||b.hasAttribute('data-p72-chats-back'))return;"+
+        "b.setAttribute('data-p72-chats-back','1');b.setAttribute('aria-label','Back to Chats');"+
+        "b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();location.replace('/');},true);})()";
+
     private static boolean canReturnToChats(Activity a){
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflineTab(stored.activeTab))&&stored.authorised();
-        return inOnlineChat(findWebView(a.getWindow().getDecorView()));
+        WebView web=findWebView(a.getWindow().getDecorView());
+        return inOnlineChat(web)||inOwnProfile(a,web);
     }
     private static boolean returnToChats(Activity a){
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflineTab(stored.activeTab))&&stored.open("inbox.html");
         WebView web=findWebView(a.getWindow().getDecorView());
+        if(inOwnProfile(a,web)){
+            web.loadUrl("https://72virgin.com/");
+            return true;
+        }
         if(!inOnlineChat(web))return false;
         web.evaluateJavascript("(function(){if(typeof closeChat==='function')closeChat();else location.replace('/');})()",null);
         return true;
@@ -883,6 +912,7 @@ public final class VoicePlayerStyler {
             String chat=android.net.Uri.parse(url).getQueryParameter("chat");
             if(chat!=null&&chat.matches("[A-Za-z0-9_-]{1,100}"))shown=screen.open("thread-"+chat+".html");
         }
+        if(!shown&&inOwnProfile(a,w))shown=screen.open("inbox.html","profile");
         if(!shown&&url!=null){
             String path=android.net.Uri.parse(url).getPath();
             if(path!=null&&path.length()>1&&isOfflineTab(path.substring(1))&&!"profile".equals(path.substring(1)))
@@ -1174,6 +1204,7 @@ public final class VoicePlayerStyler {
                             renderLiveOutbox(a,w,sendOwner);
                             android.webkit.CookieManager.getInstance().flush();
                         }
+                        if(inOwnProfile(a,w))w.evaluateJavascript(OWN_PROFILE_BACK,null);
                         captureVisibleContent(a,w);
                     }
                 }
