@@ -395,8 +395,12 @@ public final class VoicePlayerStyler {
               "if(!n){n=ev.target;for(var i=0;i<4&&n&&n.parentElement;i++,n=n.parentElement){"+
               "if(n.querySelector('img')&&n.querySelector('strong,b,h3,h4,.name,.username'))break;}}"+
               "if(!n)return;"+
-              "var label=n.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
-              "var text=(label?label.innerText:(n.innerText||'').split('\\n')[0]||'').replace(/\\s+/g,' ').trim().slice(0,80);"+
+              "var label=n.querySelector('.chat-info > .name,strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
+              // Actual 72Virgin .chat-item .name also contains Group and
+              // members. Archive keys must be just the visible chat name.
+              "var primary=label?Array.from(label.childNodes).filter(function(x){return x.nodeType===3}).map(function(x){return x.textContent}).join(' ').trim():'';"+
+              "if(!primary&&label){var clean=label.cloneNode(true);clean.querySelectorAll('.group-badge,.time,.verified-badge').forEach(function(x){x.remove()});primary=clean.innerText||clean.textContent||''}"+
+              "var text=(primary||(n.innerText||'').split('\\n')[0]||'').replace(/\\s+/g,' ').trim().slice(0,80);"+
               "if(text.length>=1&&text.length<=80){"+
               "try{sessionStorage.setItem('__v72Friend',text);sessionStorage.setItem('__v72FriendAt',String(Date.now()))}catch(e){}"+
               "if(window.VirginOfflineArchive)window.VirginOfflineArchive.noteFriend(text);}"+
@@ -504,13 +508,13 @@ public final class VoicePlayerStyler {
               "if(window.__v72OfflineNavInstalled)return;window.__v72OfflineNavInstalled=true;"+
               "var names="+names.toString()+";"+
               "document.addEventListener('click',function(e){"+
-              "var row=e.target;for(var i=0;i<5&&row;i++,row=row.parentElement){"+
+              "var row=e.target.closest('.chat-item,[data-id]')||e.target;"+
+              "for(var i=0;i<6&&row;i++,row=row.parentElement){"+
               "var text=(row.innerText||'').replace(/\\s+/g,' ').trim();"+
-              "var label=row.querySelector&&row.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
-              "var head=(label?label.innerText:'').replace(/\\s+/g,' ').trim();"+
-              "var found=names.find(function(n){return head===n||text===n||"+
-                 "text.indexOf(n+' ')==0||text.indexOf(n+'\\n')==0||"+
-                 "text.indexOf(' '+n+' ' )>=0||text.endsWith(' '+n)});"+
+              "var label=row.querySelector&&row.querySelector('.chat-info > .name,strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
+              "var head='';if(label){var clone=label.cloneNode(true);clone.querySelectorAll('.group-badge,.time,.verified-badge').forEach(function(x){x.remove()});head=(clone.innerText||clone.textContent||'').replace(/\\s+/g,' ').trim()}"+
+              "var found=names.find(function(n){return head===n});"+
+              "if(!found)found=names.find(function(n){return n.length>1&&(text===n||text.indexOf(n+' ')==0)});"+
               "if(found){e.preventDefault();e.stopImmediatePropagation();"+
               "VirginOfflineArchive.openFriend(found);return;}}"+
               "},true);"+
