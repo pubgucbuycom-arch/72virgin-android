@@ -77,12 +77,7 @@ public final class PushApplication extends Application implements Application.Ac
         }
     }
     @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
-    @Override public void onActivityStopped(Activity a){
-        // The faithful offline archive temporarily rasterizes original font
-        // icons. Do it only after Android has stopped displaying the Activity,
-        // so opening Chats online never flashes or shifts its layout.
-        VoicePlayerStyler.captureOfflineAfterStop(a);
-    }
+    @Override public void onActivityStopped(Activity a){}
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
     @Override public void onActivityDestroyed(Activity a){}
 }
