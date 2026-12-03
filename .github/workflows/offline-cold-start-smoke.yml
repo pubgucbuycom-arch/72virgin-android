@@ -102,7 +102,7 @@ jobs:
               return subprocess.check_output(('adb',*args),text=True,stderr=subprocess.STDOUT,timeout=15).strip()
           start=lambda: adb('shell','am','start','-W','-n',package+'/.MainActivity')
           stop=lambda: adb('shell','am','force-stop',package)
-          def expect(text,seconds=40):
+          def expect(text,seconds=32,button=False):
               end=time.monotonic()+seconds
               xml=''
               while time.monotonic()<end:
@@ -110,13 +110,15 @@ jobs:
                       adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
                       xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
                       for node in ET.fromstring(xml).iter('node'):
-                          if text in node.get('text','') or text == node.get('content-desc','') or text == node.get('resource-id',''):
+                          if button:
+                              if node.get('class')=='android.widget.Button' and node.get('text','').strip()==text and node.get('bounds')!='[0,0][0,0]': return node
+                          elif text in node.get('text','') or text == node.get('content-desc','') or text == node.get('resource-id',''):
                               return node
                   except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError): pass
                   time.sleep(1)
               raise AssertionError('Missing '+text+': '+xml[:3200])
-          def tap(text):
-              node=expect(text)
+          def tap(text,button=False):
+              node=expect(text,button=button)
               p=node.get('bounds').translate(str.maketrans('[],', '   ')).split()
               x1,y1,x2,y2=map(int,p)
               adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
@@ -139,7 +141,7 @@ jobs:
                   target.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
                   time.sleep(0.15)
               proc.wait(timeout=12)
-              expect('Log in to continue your conversations',seconds=15)
+              expect('Log in to continue your conversations',seconds=9)
               pathlib.Path('/tmp/first-launch-login.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
               print('PASS signed-out online first launch reached real login page')
           except (AssertionError,subprocess.SubprocessError) as ex:
@@ -345,7 +347,7 @@ jobs:
           composer='<div class="input-box" id="chatInputBox"><button class="single-attach-btn" id="singleAttachBtn" title="Attach Media" style="width:39px;height:39px;border-radius:50%;background:#109c98;color:white;border:0;display:inline-flex;align-items:center;justify-content:center"><i class="fas fa-paperclip"></i></button>'
           data['thread-77.html']=data['thread-77.html'].replace('<div class="input-box" id="chatInputBox">',composer,1)
           data['thread-77.html']=data['thread-77.html'].replace('</textarea>', '</textarea><button class="send-btn" id="sendBtn" style="width:40px;height:40px;background:#20b2aa;border:0;border-radius:50%;color:white">Mic</button>',1)
-          data['site.css']+='.voice-recording-overlay:not(.active),.attach-popup-overlay:not(.active),.video-preview-overlay:not(.active),.media-preview-container:not(.active){display:none!important}.voice-recording-overlay.active,.attach-popup-overlay.active,.video-preview-overlay.active{position:fixed;inset:0;z-index:999;display:grid;place-items:center;background:white;color:#222}.voice-recording-card,.attach-popup,.video-preview-overlay{padding:15px}.rec-actions,.popup-options{display:flex;gap:16px}.rec-actions button,.popup-option{padding:13px}.media-preview-container.active{display:flex;align-items:center;gap:8px}.preview-img{width:40px;height:40px}'
+          data['site.css']+='.voice-recording-overlay:not(.active),.attach-popup-overlay:not(.active),.video-preview-overlay:not(.active),.media-preview-container:not(.active){display:none!important}.voice-recording-overlay.active,.attach-popup-overlay.active,.video-preview-overlay.active{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:white;color:#222}.voice-recording-card,.attach-popup,.video-preview-overlay{padding:15px}.rec-actions,.popup-options{display:flex;gap:16px}.rec-actions button,.popup-option{padding:13px}.media-preview-container.active{display:flex;align-items:center;gap:8px}.preview-img{width:40px;height:40px}'
           data['thread-77.html']=data['thread-77.html'].replace('<textarea','<div class="media-preview-container" id="mediaPreviewContainer">\n            <div id="mediaPreviewContent">\n                <img class="preview-img" id="mediaPreviewImg" src="" alt="Preview" style="display:none;">\n                <div class="preview-video-wrapper" id="mediaPreviewVideoWrapper" style="display:none;">\n                    <video id="mediaPreviewVideo" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video>\n                    <div class="play-icon-overlay"><i class="fas fa-play"></i></div>\n                </div>\n            </div>\n            <div class="preview-info">\n                <div class="file-name" id="mediaPreviewName">file.mp4</div>\n                <div class="file-size" id="mediaPreviewSize">0 KB</div>\n                <div class="file-type" id="mediaPreviewType" style="font-size:10px;color:var(--text-secondary);"></div>\n            </div>\n            <div class="preview-actions">\n                <button class="remove-btn" title="Remove"><i class="fas fa-times"></i></button>\n            </div>\n        </div>\n        \n        '+'<textarea',1)
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
@@ -383,12 +385,13 @@ jobs:
           expect('Offline Alice fixture')
           expect('chatInputBox')
           expect('sendBtn')
-          print('PASS the outbox survived Android force-stop without sending')
+          expect('Pending')
+          print('PASS the outbox survived Android force-stop and showed the pending clock')
           try:
               tap('sendBtn')
               expect('Recording Voice Message',seconds=12)
               time.sleep(2)
-              tap('Send')
+              tap('Send',button=True)
               end=time.monotonic()+12
               while time.monotonic()<end:
                   listing=adb('shell','ls',saved.replace('offline-original-v3-','outbox-v1-'))
