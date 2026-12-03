@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 323
+      - name: Install the exact signed APK from build 328
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47100997345 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47107789745 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -425,12 +425,37 @@ jobs:
               def log_message(self,*args): pass
               def reply(self,ctype,b):
                   if isinstance(b,str): b=b.encode()
-                  self.send_response(200);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+                  self.send_response(200)
+                  if self.headers.get('Host','').split(':',1)[0]=='chat.72virgin.com':
+                      self.send_header('Set-Cookie','72virgin_user_id=4242; Path=/; Secure; HttpOnly')
+                      self.send_header('Set-Cookie','72virgin_remember='+'5b'*64+'; Path=/; Secure; HttpOnly')
+                  self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
               def do_GET(self):
                   host=self.headers.get('Host','').split(':',1)[0]
                   if host=='chat.72virgin.com':
-                      name='AI conversation deep-link fixture' if self.path.startswith('/c/') else 'AI chat reopen fixture'
-                      html='<!doctype html><title>'+name+'</title><meta name="viewport" content="width=device-width,initial-scale=1"><h1>'+name+'</h1><textarea placeholder="Message" aria-label="Message"></textarea><button>Sign in</button><p><a href="/c/qa-resume-123">Open a test AI conversation</a></p>'
+                      path=urllib.parse.urlparse(self.path).path
+                      messages={
+                          '/':'AI home fixture online',
+                          '/c/qa-conversation':'AI saved prompt and answer',
+                          '/groups/qa-room':'Group saved prompt and answer',
+                          '/image':'Image saved prompt and answer',
+                          '/settings/appearance':'Saved appearance settings',
+                          '/temporary':'TEMP PRIVATE MESSAGE MUST NOT PERSIST'
+                      }
+                      label=messages.get(path,'AI surface fixture')
+                      home=(path=='/')
+                      settings=path.startswith('/settings/')
+                      pic='data:image/png;base64,'+base64.b64encode(png((18,140,90))).decode()
+                      nav='<aside id="sidebar" style="display:block"><div id="sidebarContent"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
+                      main='<div id="mainContainer"><header id="cgHeader"><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
+                      if settings:main+='<section id="cgFull"><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
+                      else:main+='<section id="cgFull" hidden></section>'
+                      main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
+                      if path=='/image':main+='<img width="45" height="45" alt="Saved generated test image" src="'+pic+'">'
+                      main+='</div><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button>Send</button></div>'
+                      vars='let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
+                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#sidebarContent{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}'
+                      html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                   if self.path.startswith('/api'):
@@ -559,49 +584,53 @@ jobs:
           adb('shell','svc','data','enable')
           time.sleep(3)
           start()
-          expect('AI chat reopen fixture',seconds=45)
-          tap('Open a test AI conversation')
-          expect('AI conversation deep-link fixture')
-          minimize_and_resume()
-          expect('AI conversation deep-link fixture')
-          print('PASS minimizing preserves the current AI conversation without reopening AI home',flush=True)
-          time.sleep(2)
-          stop()
-          start()
-          expect('AI chat reopen fixture',seconds=40)
-          path=pathlib.Path('/tmp/ai-chat-reopened.png')
-          path.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Live same inbox fixture')
-          stop()
-          start()
-          expect('Live same inbox fixture')
-          print('PASS AI Chat selection persisted across force-stop as the AI entry, not the conversation; Android Back returned to Chats and reset the next cold start',flush=True)
-          tap('Open test AI chat')
-          expect('AI chat reopen fixture')
-          time.sleep(2)
+          expect('AI home fixture online',seconds=45)
+          time.sleep(5)
+          for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Group','Group saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open AI Appearance','Saved appearance settings')]:
+              tap(link)
+              expect(label)
+              time.sleep(5)
+          tap('Open Temporary')
+          expect('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
+          time.sleep(4)
           adb('reverse','--remove','tcp:443')
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
           adb('shell','svc','data','disable')
+          expect('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
           stop()
           start()
-          expect('Waiting for internet to open AI chat.',seconds=30)
+          expect('Saved appearance settings',seconds=45)
+          expect('Offline')
+          expect('SalaamGPT fixture header')
+          expect('Fixture avatar')
+          xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+          assert 'TEMP PRIVATE MESSAGE MUST NOT PERSIST' not in xml
+          print('PASS forced offline reopen retained the saved Settings screen, header and avatar; temporary content did not survive close',flush=True)
+          for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer')]:
+              tap(link)
+              expect(label)
+              expect('Offline')
+              expect('SalaamGPT fixture header')
+              if 'Image' in link:expect('Saved generated test image')
+              marker={'Open saved AI chat':'chat','Open saved Image':'image','Open saved Group':'group'}[link]
+              pathlib.Path('/tmp/ai-offline-'+marker+'.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+          print('PASS original AI, Group and Image prompts/replies remain visible and navigable without a network',flush=True)
+          adb('reverse','tcp:443','tcp:8443')
+          adb('shell','cmd','connectivity','airplane-mode','disable')
+          adb('shell','svc','wifi','enable')
+          adb('shell','svc','data','enable')
+          end=time.monotonic()+65
+          while time.monotonic()<end:
+              expect('Group saved prompt and answer',seconds=10)
+              view=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+              if 'text="Offline"' not in view and 'content-desc="Offline"' not in view:break
+              time.sleep(1)
+          else:raise AssertionError('Offline overlay did not recover to the same live Group route')
+          print('PASS reconnect revealed the same live Group conversation rather than jumping home',flush=True)
           adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Offline Alice fixture')
-          tap('Offline Alice fixture')
-          expect('Previously loaded message A')
-          minimize_and_resume()
-          expect('Previously loaded message A')
-          print('PASS offline AI reopens to its honest offline screen, Back opens cached Chats, and minimizing preserves the offline conversation',flush=True)
-          adb('shell','cmd','connectivity','airplane-mode','enable')
-          adb('shell','svc','wifi','disable')
-          adb('shell','svc','data','disable')
-          set_cookies('4243',logout=True)
-          start()
-          expect('Welcome to 72Virgin')
-          expect('Connect to the internet to sign in')
-          print('PASS signed-out user lands on login rather than previous account data')
+          expect('Live same inbox fixture',seconds=35)
+          print('PASS Android Back still returns to 72Virgin Chats',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
@@ -621,6 +650,7 @@ jobs:
             /tmp/offline-diagnostic.xml
             /tmp/offline-media-pending.png
             /tmp/ai-chat-reopened.png
+            /tmp/ai-offline-*.png
             /tmp/offline-feed-skeleton.png
             /tmp/offline-calls-cached.png
             /tmp/offline-status-header.png
