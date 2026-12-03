@@ -420,9 +420,43 @@ public final class VoicePlayerStyler {
         loginBg.setStroke(dp(a,1),android.graphics.Color.rgb(210,216,226));
         loginBg.setCornerRadius(dp(a,24));
         login.setBackground(loginBg);
-        login.setEnabled(false);
+        login.setEnabled(savedLogin && !readCachedItems(a,"chats").isEmpty());
+        if(login.isEnabled())login.setTextColor(android.graphics.Color.rgb(27,85,207));
         android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
         lp.topMargin=dp(a,28);panel.addView(login,lp);
+        if(savedLogin){
+            java.util.ArrayList<String> saved=readCachedItems(a,"chats");
+            if(!saved.isEmpty()){
+                login.setText("View saved Chats offline");
+                login.setOnClickListener(v->{
+                    // Saved messages are read-only; online sync is never simulated.
+                    android.widget.LinearLayout savedPanel=new android.widget.LinearLayout(a);
+                    savedPanel.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    savedPanel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
+                    savedPanel.setPadding(dp(a,20),dp(a,30),dp(a,20),dp(a,16));
+                    android.widget.TextView heading=new android.widget.TextView(a);
+                    heading.setText("Saved Chats (offline, read-only)");
+                    heading.setTextSize(20);
+                    heading.setTextColor(android.graphics.Color.rgb(23,32,48));
+                    savedPanel.addView(heading);
+                    android.widget.ScrollView scroll=new android.widget.ScrollView(a);
+                    android.widget.LinearLayout list=new android.widget.LinearLayout(a);
+                    list.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    renderCachedItems(a,list,"chats");
+                    scroll.addView(list);
+                    android.widget.LinearLayout.LayoutParams scrollParams=new android.widget.LinearLayout.LayoutParams(-1,0,1f);
+                    scrollParams.topMargin=dp(a,22);
+                    savedPanel.addView(scroll,scrollParams);
+                    android.widget.Button back=new android.widget.Button(a);
+                    back.setText("Back to connection");
+                    back.setAllCaps(false);
+                    back.setOnClickListener(b->root.removeView(savedPanel));
+                    savedPanel.addView(back,new android.widget.LinearLayout.LayoutParams(-1,dp(a,50)));
+                    root.addView(savedPanel,new android.widget.FrameLayout.LayoutParams(-1,-1));
+                    savedPanel.bringToFront();
+                });
+            }
+        }
         android.widget.Button retry=new android.widget.Button(a);
         retry.setText("Retry connection");
         retry.setAllCaps(false);
@@ -494,6 +528,7 @@ public final class VoicePlayerStyler {
         if(a.isFinishing()||a.isDestroyed())return;
         // The original WebView can be entirely white when service-worker data
         // was never cached. A visible offline fallback is safer than blank UI.
+        OFFLINE_PAGE_READY.remove(a);
         STARTUP_FAILED.put(a,Boolean.TRUE);
         showOfflineFallback(a,null);
     }
@@ -606,6 +641,11 @@ public final class VoicePlayerStyler {
         ensureSpeech(a);
         active=new WeakReference<>(a);
         resumedAt=android.os.SystemClock.elapsedRealtime();
+        // Re-evaluate cached content on every resume: readiness from an old
+        // document cannot prove a new offline WebView has rendered.
+        OFFLINE_PAGE_READY.remove(a);
+        OFFLINE_LANDING_PENDING.remove(a);
+        OFFLINE_CHAT_NAVIGATED.remove(a);
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
