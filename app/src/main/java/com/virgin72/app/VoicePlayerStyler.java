@@ -648,8 +648,11 @@ public final class VoicePlayerStyler {
         java.io.File destination=archiveFile(a);
         if(owner==null||destination==null)return;
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
-        // Avoid repeated captures and any icon-changing DOM work while
-        // Inbox is open. The background pass refreshes saved icons.
+        // An original-icon-rich Inbox archive is a stable presentation
+        // baseline. Foreground saves have no pixel glyphs and must never
+        // replace it after repeated app close/reopen cycles.
+        boolean iconRich=cachePrefs(a).getBoolean(owner+"_inbox_icon_rich",false);
+        if(iconRich&&hasOfflineArchive(a))return;
         if(!offscreen&&destination.isFile()&&destination.length()>1024&&
            System.currentTimeMillis()-destination.lastModified()<300000)return;
         long now=android.os.SystemClock.elapsedRealtime();
@@ -686,10 +689,22 @@ public final class VoicePlayerStyler {
                             if(tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
                             }
+                            // Never downgrade original icons on restart.
+                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_inbox_icon_rich",false)&&
+                               destination.isFile()){
+                                tmp.delete();return;
+                            }
                             if(!tmp.renameTo(destination)){
+                                // Android renameTo can reject replacing an
+                                // existing destination; keep the valid old
+                                // archive instead of deleting it.
                                 android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
                                 tmp.delete();
-                            }else android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                            }else{
+                                if(offscreen)
+                                    cachePrefs(a).edit().putBoolean(owner+"_inbox_icon_rich",true).apply();
+                                android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                            }
                         });
                         if(offscreen)prepareExactOfflineIcons(w,save);
                         else save.run();
@@ -1260,9 +1275,19 @@ public final class VoicePlayerStyler {
         resumedAt=android.os.SystemClock.elapsedRealtime();
         // Re-evaluate cached content on every resume: readiness from an old
         // document cannot prove a new offline WebView has rendered.
-        OFFLINE_PAGE_READY.remove(a);
+        // Don't reset the already-rendered original offline page every
+        // time Android pauses and resumes the Activity. That causes a
+        // redundant Inbox navigation and can visibly swap icon fonts.
+        WebView resumedWeb=findWebView(a.getWindow().getDecorView());
+        String resumedUrl=resumedWeb==null?null:resumedWeb.getUrl();
+        boolean keepingOfflinePage=!hasConnection(a)&&resumedUrl!=null&&
+            resumedUrl.startsWith("file:")&&
+            (resumedUrl.contains("offline_original_")||resumedUrl.contains("offline_thread_"));
+        if(!keepingOfflinePage){
+            OFFLINE_PAGE_READY.remove(a);
+            OFFLINE_CHAT_NAVIGATED.remove(a);
+        }
         OFFLINE_LANDING_PENDING.remove(a);
-        OFFLINE_CHAT_NAVIGATED.remove(a);
         // Keep the already-restored original page across activity pause/resume.
         // Only reset readiness when a fresh WebView must restore from disk.
         WebView existing=findWebView(a.getWindow().getDecorView());
