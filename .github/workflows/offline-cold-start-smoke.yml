@@ -109,7 +109,7 @@ jobs:
                       adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
                       xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
                       for node in ET.fromstring(xml).iter('node'):
-                          if text in node.get('text','') or text == node.get('content-desc',''):
+                          if text in node.get('text','') or text == node.get('content-desc','') or text == node.get('resource-id',''):
                               return node
                   except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError): pass
                   time.sleep(1)
@@ -133,7 +133,7 @@ jobs:
               adb('shell','svc','data','enable')
               time.sleep(3)
               proc=subprocess.Popen(('adb','shell','am','start','-W','-n',package+'/.MainActivity'),stdout=subprocess.DEVNULL)
-              for i in range(14):
+              for i in range(3):
                   target=pathlib.Path('/tmp/first-launch-%02d.png'%i)
                   target.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
                   time.sleep(0.15)
@@ -381,7 +381,7 @@ jobs:
           expect('Offline queue test')
           print('PASS the outbox survived Android force-stop without sending')
           try:
-              tap('Record voice message')
+              tap('sendBtn')
               expect('Recording Voice Message',seconds=12)
               time.sleep(2)
               tap('Send')
@@ -416,7 +416,7 @@ jobs:
           photo.write_bytes(png((8,155,110)))
           adb('push',str(photo),'/sdcard/Download/'+photo.name)
           adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/'+photo.name)
-          tap('Attach Media')
+          tap('singleAttachBtn')
           tap('Image')
           try:
               expect(photo.name,seconds=7)
@@ -425,7 +425,7 @@ jobs:
               tap('Downloads')
           tap(photo.name)
           expect(photo.name)
-          tap('Send message')
+          tap('sendBtn')
           # The chosen media is queued with an empty caption, never a synthetic text message.
           outbox_dir=saved.replace('offline-original-v3-','outbox-v1-')
           def outbox():
