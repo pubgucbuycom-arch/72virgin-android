@@ -22,6 +22,7 @@ import java.util.*;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import org.json.JSONTokener;
 
 /** Keeps read-only, account-private records of AI pages that finished loading on this device. */
@@ -35,6 +36,7 @@ final class AiOfflineArchive {
     });
     private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
     private static String captureAsset;
+    private static JSONObject settingsPanels;
     private static final class State {
         String previousUrl="", liveOwner="", liveRoute="", temporaryUrl="";
         JSONObject temporaryShell;
@@ -55,6 +57,7 @@ final class AiOfflineArchive {
         final int oldA11y;
         android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
         String beforeSettings="/";
+        JSONObject settingsChrome;
         String route;
         long retryAt;
         boolean checking;
@@ -161,6 +164,32 @@ final class AiOfflineArchive {
             return route.equals(j.optString("route"))&&valid(j)?j:null;
         }catch(Exception ignored){return null;}
     }
+    private static boolean settingsRoute(String route){
+        return route.equals("/settings")||route.startsWith("/settings/")||route.equals("/profile")||route.equals("/profile/edit");
+    }
+    private static JSONObject replay(Activity a,String owner,String route,JSONObject current){
+        JSONObject saved=read(a,owner,route);
+        if(!settingsRoute(route))return saved;
+        if(settingsPanels==null){
+            try(InputStream in=a.getAssets().open("ai_offline_settings.json")){
+                settingsPanels=new JSONObject(new String(readWithLimit(in,180000),StandardCharsets.UTF_8));
+            }catch(Exception e){settingsPanels=new JSONObject();}
+        }
+        JSONObject chrome=saved!=null?saved:current;
+        if(chrome==null)chrome=read(a,owner,"/");
+        if(chrome==null)chrome=read(a,owner,last(a,owner));
+        String panel=saved!=null&&saved.optBoolean("settingsPanelHtml")?saved.optString("html"):settingsPanels.optString(route);
+        if(chrome==null||!panel.startsWith("<section id=\"cgFull\""))return null;
+        // Only CSS, appearance/viewport metadata and the bundled static panel enter settings replay.
+        JSONObject out=new JSONObject();
+        try{
+            for(String k:new String[]{"css","rootClass","bodyClass","rootStyle","bodyStyle","dark"})
+                if(chrome.has(k))out.put(k,chrome.get(k));
+            out.put("html",panel).put("scrollTop",0);
+            return out;
+        }catch(Exception e){return null;}
+    }
+
     private static boolean valid(JSONObject data){
         String html=data.optString("html"),css=data.optString("css");
         return data.optInt("format")==2&&html.length()>15&&html.length()<=MAX_HTML&&css.length()<=MAX_CSS&&!data.optBoolean("temporary");
@@ -169,6 +198,50 @@ final class AiOfflineArchive {
         AtomicFile atomic=new AtomicFile(path); FileOutputStream output=null;
         try{output=atomic.startWrite();output.write(bytes);atomic.finishWrite(output);}
         catch(IOException e){if(output!=null)atomic.failWrite(output);throw e;}
+    }
+    private static String historyMode(JSONObject data){
+        String mode=data.optString("historyMode");
+        return ("chat".equals(mode)||"image".equals(mode)||"group".equals(mode))?mode:"";
+    }
+    private static String historyMode(JSONObject data,String route){
+        String stored=historyMode(data);
+        if(!stored.isEmpty())return stored;
+        return route.startsWith("/groups")?"group":route.startsWith("/image")?"image":"chat";
+    }
+    private static File historyFile(Activity a,String owner,String mode){
+        return new File(folder(a,owner),"history-"+mode+".json");
+    }
+    private static JSONArray readHistory(Activity a,String owner,String mode){
+        if(mode.isEmpty())return null;
+        try(InputStream in=new AtomicFile(historyFile(a,owner,mode)).openRead()){
+            return new JSONArray(new String(readWithLimit(in,MAX_JSON),StandardCharsets.UTF_8));
+        }catch(Exception ignored){return null;}
+    }
+    private static void storeHistory(Activity a,String owner,JSONObject page){
+        String mode=historyMode(page);
+        JSONArray rows=page.optJSONArray("historyRows");
+        if(mode.isEmpty()||rows==null)return;
+        try{
+            File dir=folder(a,owner);
+            if(!dir.isDirectory()&&!dir.mkdirs())return;
+            JSONArray checked=new JSONArray();
+            String prefix="group".equals(mode)?"/groups/":"image".equals(mode)?"/image?id=":"/c/";
+            for(int k=0;k<rows.length();k++){
+                JSONArray row=rows.optJSONArray(k);
+                if(row==null||row.length()!=3)continue;
+                String path=cleanRoute(row.optString(0)), title=row.optString(1);
+                if(!path.startsWith(prefix)||title.length()>640)continue;
+                checked.put(new JSONArray().put(path).put(title).put(row.optBoolean(2)));
+            }
+            String serialized=checked.toString();
+            JSONArray prior=readHistory(a,owner,mode);
+            byte[] bytes=serialized.getBytes(StandardCharsets.UTF_8);
+            if(bytes.length<=MAX_JSON&&(prior==null||!serialized.equals(prior.toString())))
+                atomic(historyFile(a,owner,mode),bytes);
+        }catch(Exception ignored){}
+    }
+    private static String scriptJson(String json){
+        return json.replace("<","\\u003c").replace("\u2028","\\u2028").replace("\u2029","\\u2029");
     }
     private static void store(Activity a,String owner,String route,JSONObject data){
         try{
@@ -227,6 +300,8 @@ final class AiOfflineArchive {
                     }
                     if(!valid(j)||!j.optBoolean("ready",true))return;
                     state.liveRoute=route;state.liveOwner=owner;
+                    if(j.optJSONArray("historyRows")!=null)
+                        DISK.execute(()->storeHistory(a,owner,j));
                     captureAvatars(a,live,mode,owner,url,route,j);
                 }catch(Exception ignored){}
             });
@@ -290,7 +365,7 @@ final class AiOfflineArchive {
     private static String classes(String value){
         return value!=null&&value.length()<500&&value.matches("[A-Za-z0-9_ -]*")?value:"";
     }
-    private static String document(JSONObject j,String nonce,boolean temporary){
+    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route){
         String root=classes(j.optString("rootClass")),body=classes(j.optString("bodyClass")),css=j.optString("css");
         int scroll=Math.max(0,Math.min(1000000,j.optInt("scrollTop")));
         if(css.toLowerCase(Locale.ROOT).contains("</style"))css="";
@@ -302,6 +377,8 @@ final class AiOfflineArchive {
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
             "<script nonce=\""+nonce+"\">"+OFFLINE_ACTIONS+"\n"+
+            (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
+                JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
     }
     private static String styleAttr(String css){
@@ -313,6 +390,7 @@ final class AiOfflineArchive {
         "if(s)s.classList.toggle('open',on);if(o)o.classList.toggle('show',on);if(m)m.classList.toggle('cg-side-open',on);"+
         "if(t)t.setAttribute('aria-expanded',on?'true':'false');if(h)h.style.display=on?'none':'';}"+
         "if(document.body.hasAttribute('data-p72-temp')){menu(false);var main=document.getElementById('mainContainer'),box=document.getElementById('chatContainer'),settings=document.getElementById('cgFull');"+
+        "for(var key of ['sidebarContent','cgPinnedContent']){var historyList=document.getElementById(key);if(historyList)historyList.textContent='';}"+
         "if(main){main.classList.remove('cg-started');main.classList.add('p72-temp-active');}if(settings)settings.hidden=true;"+
         "if(box){box.textContent='';var welcome=document.createElement('div');welcome.className='welcome-container p72-temp-welcome';"+
         "var h=document.createElement('h2');h.textContent='Temporary Chat';var p=document.createElement('p');p.textContent='This chat will not appear in history. Connect to the internet to start.';welcome.append(h,p);box.append(welcome);}"+
@@ -320,6 +398,7 @@ final class AiOfflineArchive {
         "document.addEventListener('click',function(e){var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
         "e.preventDefault();e.stopImmediatePropagation();var r=n.getAttribute('data-p72-route'),x=n.getAttribute('data-p72-action');"+
         "if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
+        "else if(x==='history-online')location.href='/open?history=online';"+
         "else if(x==='settings-back')location.href='/open?back=settings';"+
         "else if(x==='sidebar-search'){var input=document.getElementById('cgHistorySearch');if(input)input.hidden=!input.hidden;}"+
         "else if(x==='sidebar-toggle'){var s=document.getElementById('sidebar');if(!document.body.hasAttribute('data-p72-temp'))menu(!!s&&!s.classList.contains('open'));}else if(x==='sidebar-close')menu(false);},true);"+
@@ -328,12 +407,57 @@ final class AiOfflineArchive {
         "if(sel)for(var row of document.querySelectorAll(sel))row.hidden=!row.textContent.toLowerCase().includes(q);});"+
         "document.addEventListener('submit',function(e){e.preventDefault();},true);})();";
 
-    private static void showPage(Panel panel,String route,JSONObject j){
-        if("/settings".equals(route)&&panel.route!=null&&!panel.route.startsWith("/settings")&&!panel.route.startsWith("/profile"))
+    private static final String SIDEBAR_HISTORY=
+        "function sidebarHistory(rows,mode,route){"+
+        "  if(!Array.isArray(rows)||document.body.hasAttribute('data-p72-temp'))return;"+
+        "  var recent=document.getElementById('sidebarContent'),pinned=document.getElementById('cgPinnedContent');"+
+        "  if(!recent||!pinned)return;"+
+        "  recent.textContent='';pinned.textContent='';"+
+        "  var group=mode==='group', noun=group?'group':'chat', ns='http://www.w3.org/2000/svg';"+
+        "  var icons={pin:'<path d=\"m16 3 5 5-4 2-3 5-2 2-5-5 2-2 5-3zM3 21l7-7\"/>',trash:'<path d=\"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5\"/>',more:'<circle cx=\"5\" cy=\"12\" r=\"1\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/>'};"+
+        "  if(group)icons.trash='<path d=\"M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7\"/>';"+
+        "  function button(icon,name,actions){"+
+        "    var b=document.createElement('button'), svg=document.createElementNS(ns,'svg');"+
+        "    b.type='button';b.title=name;b.setAttribute('aria-label',name);"+
+        "    b.setAttribute('aria-disabled','true');"+
+        "    b.setAttribute('data-p72-action','history-online');"+
+        "    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');"+
+        "    svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.6');"+
+        "    if(!group){svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');}"+
+        "    svg.innerHTML=icons[icon];b.append(svg);actions.append(b);return b;"+
+        "  }"+
+        "  var lists=[document.createDocumentFragment(),document.createDocumentFragment()];"+
+        "  for(var row of rows){"+
+        "    if(!Array.isArray(row)||typeof row[0]!=='string'||typeof row[1]!=='string')continue;"+
+        "    var item=document.createElement('div'),label=document.createElement('span'),actions=document.createElement('span');"+
+        "    item.className='history-item';item.tabIndex=0;item.title=row[1];item.setAttribute('role','link');"+
+        "    item.classList.toggle('cg-selected',row[0]===route);item.setAttribute('data-p72-route',row[0]);"+
+        "    label.className='cg-history-title';label.textContent=row[1];actions.className='cg-history-actions';"+
+        "    item.append(label,actions);"+
+        "    var pin=button('pin',(row[2]?'Unpin ':'Pin ')+noun,actions);"+
+        "    pin.classList.toggle('cg-pinned',!!row[2]);if(!group)pin.setAttribute('aria-pressed',String(!!row[2]));"+
+        "    var trash=button('trash','Delete '+noun,actions);if(!group)trash.classList.add('cg-trash');"+
+        "    button('more','More options',actions);"+
+        "    lists[row[2]?1:0].append(item);"+
+        "  }"+
+        "  recent.append(lists[0]);pinned.append(lists[1]);"+
+        "  if(!recent.children.length&&!pinned.children.length)recent.textContent=group?'No groups yet.':'No chat history yet.';"+
+        "  document.addEventListener('keydown',function(e){"+
+        "    if((e.key==='Enter'||e.key===' ')&&e.target.matches('.history-item[data-p72-route]')){e.preventDefault();e.target.click();}"+
+        "  });"+
+        "}"+
+        "sidebarHistory(HISTORY_ROWS,HISTORY_MODE,HISTORY_ROUTE);";
+
+    private static void showPage(Activity a,Panel panel,String route,JSONObject j){
+        if(settingsRoute(route)&&panel.route!=null&&!settingsRoute(panel.route))
             panel.beforeSettings=panel.route;
         panel.route=route;panel.retryAt=0;panel.checking=false;
+        panel.settingsChrome=j;
         String nonce=UUID.randomUUID().toString().replace("-","");
-        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,"/temporary".equals(route)),"text/html","UTF-8",null);
+        boolean temporary="/temporary".equals(route);
+        JSONArray rows=temporary?null:readHistory(a,panel.owner,historyMode(j,route));
+        if(rows==null&&!temporary)rows=j.optJSONArray("historyRows");
+        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route),"text/html","UTF-8",null);
     }
     static boolean show(Activity a,WebView live,String mode){
         if(a.isDestroyed()||a.isFinishing())return false;
@@ -348,7 +472,7 @@ final class AiOfflineArchive {
         String route=routeFor(mode,live==null?null:live.getUrl());
         if(route.isEmpty()||"/temporary".equals(route))route=last(a,owner);
         if(route.isEmpty())route="/";
-        JSONObject data=read(a,owner,route);
+        JSONObject data=replay(a,owner,route,null);
         if(data==null&&!"/".equals(route)){route="/";data=read(a,owner,route);}
         if(data==null)return false;
         View decor=a.getWindow().getDecorView();
@@ -373,18 +497,22 @@ final class AiOfflineArchive {
             private boolean go(Uri u){
                 if(!"https".equals(u.getScheme())||!"ai-offline.72virgin.invalid".equals(u.getHost())||
                         !"/open".equals(u.getPath())||!panel.owner.equals(owner(panel.mode)))return true;
+                if("online".equals(u.getQueryParameter("history"))){
+                    Toast.makeText(a,"Connect to the internet to manage AI chats",Toast.LENGTH_SHORT).show();
+                    return true;
+                }
                 String route="settings".equals(u.getQueryParameter("back"))?panel.beforeSettings:cleanRoute(u.getQueryParameter("path"));
                 if(route.isEmpty())return true;
                 if("/temporary".equals(route)){
                     JSONObject shell=panel.owner.equals(s.liveOwner)?s.temporaryShell:null;
                     if(shell==null)shell=read(a,panel.owner,"/");
                     if(shell==null)shell=read(a,panel.owner,panel.route);
-                    if(shell!=null)showPage(panel,route,shell);
+                    if(shell!=null)showPage(a,panel,route,shell);
                     else Toast.makeText(a,"Temporary Chat needs internet to start",Toast.LENGTH_SHORT).show();
                     return true;
                 }
-                JSONObject saved=read(a,panel.owner,route);
-                if(saved!=null)showPage(panel,route,saved);
+                JSONObject saved=replay(a,panel.owner,route,panel.settingsChrome);
+                if(saved!=null)showPage(a,panel,route,saved);
                 else Toast.makeText(a,"Open this page online once to save it",Toast.LENGTH_SHORT).show();
                 return true;
             }
@@ -405,7 +533,7 @@ final class AiOfflineArchive {
             fit(panel);
         }
         s.panel=panel;
-        showPage(panel,route,data);
+        showPage(a,panel,route,data);
         return true;
     }
 

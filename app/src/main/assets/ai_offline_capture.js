@@ -36,10 +36,17 @@
       (typeof cgGroupBusy !== 'undefined' && cgGroupBusy === true) ||
       (typeof cgGroupId !== 'undefined' && /^\/groups\/.+/.test(current) && current !== '/groups/' + cgGroupId);
     var conversation = document.getElementById('chatContainer');
+    var aiMainComposer = current === '/' || /^\/c\//.test(current);
+    var composerInput = aiMainComposer && document.getElementById('userInput');
+    var composerButton = aiMainComposer && document.getElementById('sendBtn');
+    var composerRow = composerInput && composerInput.closest('.input-row');
+    var normalizeComposer = !!(composerButton && composerRow &&
+      (composerButton.getAttribute('data-p72-mode') !== 'call' || !composerButton.querySelector('svg')));
+
     if (!temp && (loading || (typeof typingInterval !== 'undefined' && typingInterval !== null) ||
         conversation.querySelector('[data-p72-background-text],[data-p72-background-image],.typing-cursor,.typing-indicator') ||
         document.documentElement.matches('.cg-restoring-chat,.p72SideBoot,.p72-browser-keyboard') ||
-        document.getElementById('mainContainer')?.classList.contains('p72-call-active'))) return '';
+        document.getElementById('mainContainer')?.matches('.p72-call-active,.cg-dictating'))) return '';
     if (current.startsWith('/settings') && document.getElementById('cgFull').hidden) return '';
     var dark = document.body.classList.contains('dark') || document.documentElement.classList.contains('dark');
     /* Font Awesome Free 6.4.0 icon outlines by Fonticons, Inc., CC BY 4.0 (fontawesome.com); rendered as inline SVG. */
@@ -106,7 +113,6 @@
       if (id === 'tempChatBtn' || id === 'cgTemp') return temp ? '/' : '/temporary';
       if (id === 'cgNew') return '/';
       if (id === 'newChatIcon') return /^\/groups/.test(current) ? '/groups' : /^\/image/.test(current) ? '/image' : '/';
-      if (el.matches('.history-item') && historyLinks.has(el)) return historyLinks.get(el);
       if (el.matches('.p72AppTop > button')) return current === '/settings' ? '' : '/settings';
       if (el.matches('#cgFullNav button')) {
         var tab = el.textContent.trim();
@@ -130,36 +136,38 @@
       if (Object.prototype.hasOwnProperty.call(titleMap, name)) return titleMap[name];
       return Object.prototype.hasOwnProperty.call(paths, name) ? paths[name] : '';
     }
-    var historyLinks = new WeakMap();
-    function mapRows(rootId, rows, label, path) {
-      var root = document.getElementById(rootId);
-      if (!root) return;
-      var els = root.querySelectorAll('.history-item');
-      if (els.length !== rows.length) return;
-      for (var i = 0; i < rows.length; i++) {
-        var title = els[i].querySelector('.cg-history-title');
-        if (!title || title.textContent.trim() !== label(rows[i]).trim()) return;
+    // Capture only the signed-in page's already-loaded history metadata. No fetch,
+    // sidebar opening, search reset or original conversation mutation is needed.
+    var historyRows = null, historyMode = '';
+    if (!temp && !(typeof p72ClearingHistory !== 'undefined' && p72ClearingHistory)) {
+      var groupMode = document.documentElement.classList.contains('cg-group-open') ||
+        /^\/groups(?:\/|$)/.test(current);
+      var imageMode = !groupMode && (typeof isImageGenMode !== 'undefined' ? !!isImageGenMode :
+        /^\/image(?:\?|$)/.test(current));
+      historyMode = groupMode ? 'group' : imageMode ? 'image' : 'chat';
+      var source = groupMode ? (typeof cgGroupSidebarRows !== 'undefined' ? cgGroupSidebarRows : null) :
+        (typeof conversations !== 'undefined' ? conversations : null);
+      if (Array.isArray(source)) {
+        var visible = source.filter(function (row) {
+          return row && !row.temporary && !row.isTemporary && (groupMode ?
+            !row.hidden && typeof row.name === 'string' :
+            !!row.imageMode === imageMode && ((Array.isArray(row.messages) && row.messages.length) || row.title));
+        });
+        visible.sort(groupMode ? function (a,b) { return (b.at || 0) - (a.at || 0); } : function (a,b) {
+          return Number(!!b.pinned) - Number(!!a.pinned) ||
+            (b.pinned ? (b.pinUpdatedAt || 0) - (a.pinUpdatedAt || 0) : 0);
+        });
+        var seen = Object.create(null);
+        historyRows = [];
+        for (var k=0; k<visible.length; k++) {
+          var row = visible[k], id = row.id;
+          if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(id) || seen[id]) continue;
+          var path = route((groupMode ? '/groups/' : imageMode ? '/image?id=' : '/c/') + id);
+          if (!path) continue;
+          seen[id] = true;
+          historyRows.push([path,String((groupMode ? row.name : row.title) || 'New chat').slice(0,640),!!row.pinned]);
+        }
       }
-      for (var i = 0; i < rows.length; i++) historyLinks.set(els[i], route(path(rows[i])));
-    }
-    if (!temp && /^\/groups(?:\/|$)/.test(current) && typeof cgGroupSidebarRows !== 'undefined') {
-      var searchEl = document.getElementById('cgHistorySearch');
-      var needle = searchEl ? searchEl.value.toLowerCase() : '';
-      var groups = cgGroupSidebarRows.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); })
-        .filter(function (g) { return typeof g.name === 'string' && g.name.toLowerCase().includes(needle); });
-      var groupLabel = function (g) { return g.name; };
-      var groupPath = function (g) { return '/groups/' + encodeURIComponent(g.id); };
-      mapRows('sidebarContent', groups.filter(function (g) { return !g.pinned; }), groupLabel, groupPath);
-      mapRows('cgPinnedContent', groups.filter(function (g) { return !!g.pinned; }), groupLabel, groupPath);
-    } else if (!temp && typeof conversations !== 'undefined' && Array.isArray(conversations)) {
-      var image = /^\/image(?:\?|$)/.test(current);
-      var chats = conversations.filter(function (c) { return !!c.imageMode === image && ((c.messages && c.messages.length) || c.title); });
-      var chatLabel = function (c) { return String(c.title || 'New chat'); };
-      var chatPath = function (c) { return (image ? '/image?id=' : '/c/') + encodeURIComponent(c.id); };
-      mapRows('sidebarContent', chats.filter(function (c) { return !c.pinned; }), chatLabel, chatPath);
-      mapRows('cgPinnedContent', chats.filter(function (c) { return !!c.pinned; }).sort(function (a,b) {
-        return (b.pinUpdatedAt || 0) - (a.pinUpdatedAt || 0);
-      }), chatLabel, chatPath);
     }
     var omit = 'script,style,link,base,meta,iframe,frame,object,embed,template,dialog,audio,video,source,track,portal,' +
       'noscript,canvas,svg image,svg use,svg animate,svg set,svg foreignObject,svg script,' +
@@ -227,6 +235,23 @@
         if (bounds.height > 0 && !dst.hasAttribute('height')) dst.setAttribute('height', String(Math.round(bounds.height)));
       }
     }
+    function idleComposerIcon(button) {
+      // Same idle waveform as p72ComposerSync. Do not persist a stale send icon
+      // tied to a draft or attachment which the private snapshot does not save.
+      button.setAttribute('data-p72-mode', 'call');
+      button.setAttribute('title', 'Start voice chat');
+      button.setAttribute('aria-label', 'Start voice chat');
+      button.removeAttribute('disabled');
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = offDoc.createElementNS(ns, 'svg');
+      function attr(k, v) { svg.setAttribute(k, v); }
+      attr('width', '20'); attr('height', '20'); attr('viewBox', '0 0 24 24');
+      attr('fill', 'none'); attr('stroke', 'currentColor'); attr('stroke-width', '2');
+      attr('stroke-linecap', 'round'); attr('stroke-linejoin', 'round');
+      var line = offDoc.createElementNS(ns, 'path');
+      line.setAttribute('d', 'M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4');
+      svg.appendChild(line); button.appendChild(svg);
+    }
     function scrub(el, parent, depth) {
       if (++nodes > 13500 || depth > 80) return;
       if (el.nodeType === 3) { parent.appendChild(offDoc.createTextNode(el.nodeValue.slice(0, 32000))); return; }
@@ -246,6 +271,19 @@
       }
       var inline = declarations(el.style || []);
       if (inline) dst.setAttribute('style', inline);
+      if (el === composerInput) {
+        for (var attr of ['autocapitalize', 'autocorrect', 'spellcheck', 'wrap']) {
+          if (el.hasAttribute(attr)) dst.setAttribute(attr, el.getAttribute(attr));
+        }
+        if (normalizeComposer || el.value) {
+          dst.style.removeProperty('height');
+          dst.style.removeProperty('--cg-input-height');
+          dst.style.removeProperty('overflow-y');
+        }
+      }
+      if (el === composerRow) dst.classList.remove('p72-expanded');
+      if (aiMainComposer && el.id === 'largeTextWarning') dst.classList.remove('show');
+
       var link = /^(?:a|button|div|span|li)$/.test(tag) ? localLink(el) : '';
       if (link) { dst.setAttribute('data-p72-route', link); addRoute(link); }
       if (el.matches('#cgSidebar,#headerToggle,.p72RailToggle')) dst.setAttribute('data-p72-action', 'sidebar-toggle');
@@ -286,7 +324,9 @@
         }
       }
       parent.appendChild(dst);
+      if (el === composerButton && normalizeComposer) { idleComposerIcon(dst); return; }
       if (tag === 'textarea' || tag === 'input' || (temp && el.id === 'chatContainer')) return;
+      if ((historyRows !== null || temp) && /^(?:sidebarContent|cgPinnedContent)$/.test(el.id)) return;
       if (el.id === 'cgFullContent' && !isSettings) return;
       if (protectedSettings && el.closest('#cgFullContent') && !el.matches('#cgFullContent')) {
         // Preserve the settings panel geometry and labels without retaining private details.
@@ -300,9 +340,19 @@
       for (var c = el.firstChild; c; c = c.nextSibling) scrub(c, dst, depth + 1);
     }
     var wrap = offDoc.createElement('div');
-    for (var c = document.body.firstChild; c; c = c.nextSibling) scrub(c, wrap, 0);
+    var settingsPanelHtml = isSettings && /^\/settings\/(?:appearance|general|voice|keyboard|personalization)$/.test(current) &&
+        !document.getElementById('cgFull').hidden;
+    if (settingsPanelHtml) {
+      // These tabs are safe after scrubbing input and textarea contents.
+      scrub(document.getElementById('cgFull'), wrap, 0);
+    } else if (isSettings) {
+      // Save only live styling/route metadata, never account fields, notes, stats or draft instructions.
+      wrap.innerHTML='<div id="chatContainer" hidden></div>';
+    } else {
+      for (var c = document.body.firstChild; c; c = c.nextSibling) scrub(c, wrap, 0);
+    }
     var html = wrap.innerHTML;
-    if (html.length > maxHtml || nodes > 13500 || html.indexOf('id="chatContainer"') < 0) return '';
+    if (html.length > maxHtml || nodes > 13500 || (!settingsPanelHtml && html.indexOf('id="chatContainer"') < 0)) return '';
     var root = document.documentElement;
     function pageStyle(node) {
       var next = '';
@@ -315,6 +365,6 @@
     function classes(e) {
       return Array.prototype.filter.call(e.classList, function (k) { return /^[-a-z0-9_]{1,72}$/i.test(k); }).slice(0, 64).join(' ');
     }
-    return JSON.stringify({format:2,rootStyle:pageStyle(root),bodyStyle:pageStyle(document.body),html:html,css:css,dark:dark,temporary:temp,keys:keys,avatars:avatars,vw:Math.round(innerWidth),rootClass:classes(document.documentElement),bodyClass:classes(document.body),ready:!loading,scrollTop:temp ? 0 : Math.max(0, Math.round(document.getElementById('chatContainer').scrollTop || 0))});
+    return JSON.stringify({format:2,settingsPanelHtml:settingsPanelHtml,historyMode:historyMode,historyRows:historyRows,rootStyle:pageStyle(root),bodyStyle:pageStyle(document.body),html:html,css:css,dark:dark,temporary:temp,keys:keys,avatars:avatars,vw:Math.round(innerWidth),rootClass:classes(document.documentElement),bodyClass:classes(document.body),ready:!loading,scrollTop:temp ? 0 : Math.max(0, Math.round(document.getElementById('chatContainer').scrollTop || 0))});
   } catch (_) { return ''; }
 })()
