@@ -573,13 +573,13 @@ public final class VoicePlayerStyler {
           "var saved=[],style=document.createElement('style');"+
           "style.id='__v72ExactOfflineIconRules';"+
           "style.textContent='[data-v72-exact-icon]::before,[data-v72-exact-icon]::after{content:none!important}';"+
-          "var nodes=document.querySelectorAll('i,[class*=\\\"fa-\\\"],[class*=\\\"icon-\\\"],[class*=\\\"material-icons\\\"],[class*=\\\"bi-\\\"],svg');"+
+          "var nodes=document.querySelectorAll('i,[class*=fa-],[class*=icon-],[class*=material-icons],[class*=bi-]');"+
           "Array.from(nodes).slice(0,300).forEach(function(el){"+
           "if(el.tagName.toLowerCase()==='svg')return;"+
           "var c=getComputedStyle(el),p=getComputedStyle(el,'::before'),q=getComputedStyle(el,'::after');"+
           "var f=null,glyph='';"+
           "function clean(x){if(!x||x==='normal'||x==='none')return '';"+
-          "if((x[0]==='\\\"'&&x[x.length-1]==='\\\"')||(x[0]===\\\"'\\\"&&x[x.length-1]===\\\"'\\\"))x=x.slice(1,-1);return x}"+
+          "if(x.length>1&&(x.charCodeAt(0)===34||x.charCodeAt(0)===39))x=x.slice(1,-1);return x}"+
           "var pc=clean(p.content),qc=clean(q.content);"+
           "if(pc&&pc.length<=4){glyph=pc;f=p}else if(qc&&qc.length<=4){glyph=qc;f=q}"+
           "else if(el.children.length===0){var raw=(el.textContent||'').trim();"+
