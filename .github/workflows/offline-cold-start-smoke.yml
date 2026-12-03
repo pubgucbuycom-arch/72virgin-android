@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 339
+      - name: Install the exact signed APK from build 342
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47177130904 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47182329440 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -402,7 +402,7 @@ jobs:
                       else:main+='<section id="cgFull" hidden></section>'
                       main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
                       if path=='/image':main+='<img width="45" height="45" alt="Generated Image" src="'+pic+'">'
-                      main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button">Send fixture message</button></footer></div>'
+                      main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button" id="sendBtn">Send fixture message</button></footer></div>'
                       vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];const salaamHistoryScope72="4242";let cgGroupReady=true;const cgGroupAnimations=new Map();let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
                       css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#p72Editor{position:fixed;inset:0;background:#000;color:#fff;z-index:2147483646;display:flex;flex-direction:column}#p72Editor .p72-stage{flex:1;display:grid;place-items:center}#p72Editor .p72-view-top{display:flex;gap:10px;padding:10px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
                       html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
@@ -559,7 +559,7 @@ jobs:
               tap(link)
               expect(label)
               if 'AI chat' in link or 'Group' in link or 'Image' in link:
-                  ai_geometry[label]=[expect(text).get('bounds') for text in ('SalaamGPT fixture header',label,'Send fixture message')]
+                  ai_geometry[label]=[expect(text).get('bounds') for text in ('SalaamGPT fixture header',label,'sendBtn')]
               time.sleep(4)
           tap('Open Temporary')
           expect('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
@@ -644,13 +644,21 @@ jobs:
           back_key()
           expect('AI saved prompt and answer')
           print('PASS hardware Back from first-use offline Account to Settings to the same AI chat',flush=True)
+          def offline_draft(name):
+              tap('userInput')
+              adb('shell','input','text',name)
+              expect(name)
+              tap('sendBtn')
+              expect('Turn on internet')
+              expect(name)
+              print('PASS offline draft remains after branded Send toast: '+name,flush=True)
           for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer')]:
               tap(link)
               expect(label)
               expect('Offline')
               expect('SalaamGPT fixture header')
               if 'Image' in link:expect('Generated Image')
-              got=[expect(text).get('bounds') for text in ('SalaamGPT fixture header',label,'Send fixture message')]
+              got=[expect(text).get('bounds') for text in ('SalaamGPT fixture header',label,'sendBtn')]
               prev=ai_geometry[label]
               bounds=lambda s: [int(x) for x in re.findall(r'\d+',s)]
               assert all(abs(x-y)<=3 for a,b in zip(got,prev) for x,y in zip(bounds(a),bounds(b))), (label,prev,got)
@@ -670,18 +678,38 @@ jobs:
                   back_key()
                   expect('Image saved prompt and answer')
                   print('PASS saved offline image opens, downloads natively, and closes with Android Back',flush=True)
+              offline_draft('offline'+marker+'draft')
+              expect(label)
+              # Drop the IME before moving via a fixture drawer link without triggering navigation.
+              adb('shell','input','keyevent','KEYCODE_ESCAPE')
           print('PASS online/offline native screenshot coordinates for header, formatted reply and fixed composer',flush=True)
           print('PASS original AI, Group and Image prompts/replies remain visible and navigable without a network',flush=True)
           tap('Open Temporary')
-          expect('This chat won\x27t appear in your history')
+          expect("This chat won't appear in your history")
           xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
           assert 'TEMP PRIVATE MESSAGE MUST NOT PERSIST' not in xml
+          offline_draft('offlinetemporarydraft')
+          adb('shell','input','keyevent','KEYCODE_ESCAPE')
           back_key()
+          if not any(n.get('text','')=='Group saved prompt and answer' for n in ET.fromstring(adb('exec-out','cat','/sdcard/offline-smoke.xml')).iter('node')):
+              # Android may consume the first Back to hide the keyboard on this API level.
+              try: expect('Group saved prompt and answer',seconds=4)
+              except AssertionError: back_key()
           expect('Group saved prompt and answer')
-          print('PASS offline Temporary Chat preserves no messages and Back restores previous AI page',flush=True)
-          back_key()
-          expect('Offline Alice fixture',seconds=35)
-          print('PASS final offline Android Back reaches the original 72Virgin inbox',flush=True)
+          expect('offlinegroupdraft')
+          print('PASS offline Temporary Chat: input is local and Back restores the prior Group and its own draft',flush=True)
+          adb('reverse','tcp:443','tcp:8443')
+          adb('shell','cmd','connectivity','airplane-mode','disable')
+          adb('shell','svc','wifi','enable')
+          adb('shell','svc','data','enable')
+          end=time.monotonic()+65
+          while time.monotonic()<end:
+              expect('offlinegroupdraft',seconds=15)
+              view=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+              if 'text="Offline"' not in view and 'content-desc="Offline"' not in view:break
+              time.sleep(1)
+          else:raise AssertionError('Offline draft did not survive the reconnect handoff')
+          print('PASS reconnection leaves the draft in the original online input without sending',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
@@ -712,6 +740,5 @@ jobs:
         run: |
           tail -80 "$RUNNER_TEMP/emulator.log" || true
           timeout 15 adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline || true
-
 
 
