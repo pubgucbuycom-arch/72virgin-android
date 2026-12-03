@@ -600,7 +600,6 @@ jobs:
           adb('push','/tmp/qa-hosts','/data/local/tmp/qa-hosts')
           adb('shell','chmod','644','/data/local/tmp/qa-hosts')
           bind_fixture('/data/local/tmp/qa-hosts','/system/etc/hosts')
-          adb('reverse','tcp:443','tcp:8443')
           # Prevent real requests from the signed client even if DNS fixture setup fails.
           adb('shell','iptables -I OUTPUT -p tcp --dport 443 ! -d 127.0.0.1 -m owner --uid-owner '+str(uid)+' -j REJECT')
           adb('shell','ip6tables -I OUTPUT -p tcp --dport 443 ! -d ::1 -m owner --uid-owner '+str(uid)+' -j REJECT')
@@ -614,6 +613,9 @@ jobs:
                       time.sleep(1)
                       continue
                   adb('shell','input','keyevent','82')
+                  adb('shell','cmd','connectivity','airplane-mode','enable')
+                  adb('shell','svc','wifi','disable')
+                  adb('shell','svc','data','disable')
                   readiness=start()
                   if 'Error:' not in readiness and 'Exception' not in readiness:
                       break
@@ -624,6 +626,9 @@ jobs:
               raise AssertionError('Emulator UI services did not restart: '+readiness)
           tap('Offline Alice fixture')
           expect('Offline queue test')
+          assert not routes and not posts,(routes,posts)
+          print('PASS offline route restored and no fixture traffic before reconnect',flush=True)
+          adb('reverse','tcp:443','tcp:8443')
           adb('shell','cmd','connectivity','airplane-mode','disable')
           adb('shell','svc','wifi','enable')
           adb('shell','svc','data','enable')
@@ -637,12 +642,14 @@ jobs:
           assert all(x['state']=='accepted' for x in outbox()),outbox()
           print('PASS signed Android client reconnected in the same thread, posted text/voice/image exactly once to isolated HTTPS, and switched rows to server IDs')
           pathlib.Path('/tmp/reconnect-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+          adb('reverse','--remove','tcp:443')
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
           adb('shell','svc','data','disable')
           expect('Previously loaded message A')
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
+          adb('reverse','tcp:443','tcp:8443')
           adb('shell','cmd','connectivity','airplane-mode','disable')
           adb('shell','svc','wifi','enable')
           adb('shell','svc','data','enable')
