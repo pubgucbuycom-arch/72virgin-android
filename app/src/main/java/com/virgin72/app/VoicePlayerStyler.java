@@ -1617,6 +1617,116 @@ public final class VoicePlayerStyler {
             removeLaunchCover(a);
         },15300);
     }
+
+    // A warm return can keep its URL while the WebView document is empty.
+    // Only retry a confirmed unrendered screen; never refresh a healthy draft.
+    private static final java.util.WeakHashMap<Activity,WarmPage> WARM_PAGES=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,WarmPage> WARM_CHECKS=new java.util.WeakHashMap<>();
+    private static final String WARM_READY="(function(){\n try{\n   if(typeof isTemporary!=='undefined'&&isTemporary)return 'protect';\n   if(!document.body||document.readyState==='loading')return 'blank';\n   var b=document.body,st=getComputedStyle(b);\n   if(st.visibility==='hidden'||st.display==='none'||Number(st.opacity)===0)return 'blank';\n   if((b.innerText||'').trim().length>3)return 'ready';\n   for(var i=0,e=b.querySelectorAll('textarea,input:not([type=hidden]),button,a[href],img,video,canvas,[contenteditable=true]');i<e.length;i++){\n     var n=e[i],r=n.getBoundingClientRect(),cs=getComputedStyle(n);\n     if(r.width>1&&r.height>1&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth&&cs.visibility==='visible'&&Number(cs.opacity)!==0)return 'ready';\n   }\n }catch(_){}\n return 'blank';\n})()";
+    private static final String WARM_TAB="(function(){\n var e=document.querySelector('#bottomNav [data-tab].active,#bottomNav .active [data-tab],#bottomNav [data-tab][aria-selected=\"true\"],#bottomNav [data-tab][aria-current=\"page\"]');\n if(document.body&&document.body.classList.contains('feed-mode'))return 'feed';\n return e&&e.getAttribute('data-tab')||'';\n})()";
+    private static final class WarmPage {
+        final String url;
+        String tab="";
+        int failures;
+        int ticket;
+        boolean retried;
+        WarmPage(String u){url=u;}
+    }
+    private static boolean warmSafeUrl(String url){
+        if(url==null)return false;
+        android.net.Uri u=android.net.Uri.parse(url);
+        if(!"https".equals(u.getScheme())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443)||u.getHost()==null)return false;
+        String host=u.getHost(),path=u.getPath(),query=u.getEncodedQuery();
+        if(path==null||path.isEmpty())path="/";
+        if("chat.72virgin.com".equals(host)){
+            if(path.equals("/image")||path.equals("/image/"))
+                return query==null||query.matches("id=[A-Za-z0-9_-]{1,160}");
+            return query==null&&path.matches("/(?:c/[A-Za-z0-9_-]{1,160}/?|groups/[A-Za-z0-9_-]{1,160}/?|settings(?:/[A-Za-z0-9_-]{1,80})?/?|notebook(?:/[A-Za-z0-9_-]{1,160})?/?)?");
+        }
+        if(!"72virgin.com".equals(host)&&!"www.72virgin.com".equals(host))return false;
+        if("/".equals(path))return query==null||query.matches("chat=[A-Za-z0-9_-]{1,100}|(?:tab|page)=(?:chats|feed|notifications|status|calls)");
+        return query==null&&path.matches("/(?:chat|feed|notifications|status|calls|profile/[A-Za-z0-9_-]{1,100})/?");
+    }
+    private static boolean sameWarmPage(Activity a,WebView w,WarmPage page){
+        if(WARM_CHECKS.get(a)!=page||active.get()!=a||a.isDestroyed()||a.isFinishing()||!hasConnection(a)||
+            savedScreen(a)!=null||OFFLINE_VIEWS.containsKey(a)||AI_OFFLINE.containsKey(a)||AiOfflineArchive.hasPanel(a)||
+            OfflineOutboxVoice.active()||findWebView(a.getWindow().getDecorView())!=w)return false;
+        String url=w.getUrl();
+        return page.url.equals(url)||url==null||"about:blank".equals(url);
+    }
+    private static void rememberWarmPage(Activity a,WebView w){
+        WARM_CHECKS.remove(a);
+        WARM_PAGES.remove(a);
+        if(!mainActivity(a)||w==null||savedScreen(a)!=null||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
+        String url=w.getUrl();
+        if(!warmSafeUrl(url))return;
+        WarmPage page=new WarmPage(url);
+        WARM_PAGES.put(a,page);
+        android.net.Uri u=android.net.Uri.parse(url);
+        if(aiSurface(url).isEmpty()&&"/".equals(u.getPath())&&u.getQuery()==null)
+            try{
+                w.evaluateJavascript(WARM_TAB,result->{
+                    if(result!=null&&result.matches("\"(?:feed|notifications|calls|status)\""))
+                        page.tab=result.substring(1,result.length()-1);
+                });
+            }catch(RuntimeException ignored){}
+    }
+    private static void warmResult(Activity a,WebView w,WarmPage page,int ticket,String value){
+        if(page.ticket!=ticket)return;
+        ++page.ticket;
+        if(!sameWarmPage(a,w,page)){
+            if(WARM_CHECKS.get(a)==page)WARM_CHECKS.remove(a);
+            return;
+        }
+        if("\"ready\"".equals(value)||"\"protect\"".equals(value)){
+            WARM_CHECKS.remove(a);
+            w.invalidate();
+            if(page.retried&&"\"ready\"".equals(value)&&!page.tab.isEmpty()&&page.url.equals(w.getUrl())){
+                String tab=org.json.JSONObject.quote(page.tab);
+                w.evaluateJavascript("(function(t){var n=document.querySelector('#bottomNav [data-tab=\"'+t+'\"]');if(n)n.click();})("+tab+");",null);
+            }
+            return;
+        }
+        if(++page.failures<(page.retried?4:2)){
+            scheduleWarmProbe(a,w,page,850);
+            return;
+        }
+        if(!page.retried){
+            page.retried=true;
+            page.failures=0;
+            try{
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                w.loadUrl(page.url);
+            }catch(RuntimeException ignored){}
+            scheduleWarmProbe(a,w,page,1600);
+        }else{
+            WARM_CHECKS.remove(a);
+            String mode=aiSurface(page.url);
+            if(mode.isEmpty()||page.url.equals(w.getUrl()))showStartupFailure(a);
+            else if(AiOfflineArchive.show(a,w,mode))hideAiOffline(a);
+            else showAiOffline(a);
+        }
+    }
+    private static void scheduleWarmProbe(Activity a,WebView w,WarmPage page,long delay){
+        MAIN.postDelayed(()->{
+            if(!sameWarmPage(a,w,page)){
+                if(WARM_CHECKS.get(a)==page)WARM_CHECKS.remove(a);
+                return;
+            }
+            int ticket=++page.ticket;
+            MAIN.postDelayed(()->warmResult(a,w,page,ticket,null),1500);
+            try{w.evaluateJavascript(WARM_READY,result->warmResult(a,w,page,ticket,result));}
+            catch(RuntimeException ex){warmResult(a,w,page,ticket,null);}
+        },delay);
+    }
+    private static void checkWarmPage(Activity a,WebView w){
+        WarmPage page=WARM_PAGES.remove(a);
+        if(page==null||w==null)return;
+        WARM_CHECKS.put(a,page);
+        w.invalidate();
+        scheduleWarmProbe(a,w,page,450);
+    }
+
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
@@ -1631,11 +1741,13 @@ public final class VoicePlayerStyler {
         if(!isAiLanding(a,findWebView(a.getWindow().getDecorView()))&&!showMainArchive(a))showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
+        checkWarmPage(a,findWebView(a.getWindow().getDecorView()));
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(android.os.Build.VERSION.SDK_INT>=33)GestureBack33.update(a,false);
         if(active.get()==a){
+            rememberWarmPage(a,findWebView(a.getWindow().getDecorView()));
             if(mainActivity(a)&&!AI_EXITING.containsKey(a)){
                 WebView web=findWebView(a.getWindow().getDecorView());
                 String surface=web==null?"":aiSurface(web.getUrl());
