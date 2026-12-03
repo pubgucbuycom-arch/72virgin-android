@@ -431,7 +431,7 @@ public final class VoicePlayerStyler {
                     clickedFriend=null;
                     try{
                         java.io.File tmp=new java.io.File(dest.getParentFile(),dest.getName()+".tmp.mht");
-                        prepareExactOfflineIcons(w,()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        prepareExactOfflineIcons(w,ignoredCount->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
                             restoreLiveOriginalIcons(w);
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
