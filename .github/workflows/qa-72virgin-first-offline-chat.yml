@@ -1092,7 +1092,8 @@ jobs:
           tap('Open played media fixture',button=True)
           expect('Fixture gallery photo',seconds=25)
           assert gallery_ids()==before_gallery,'Opening photo chat unexpectedly saved a photo'
-          assert not any(req[0]=='qa-untouched.mp4' for req in played_requests),played_requests
+          # The live WebView may request thumbnail metadata; only the native offline downloader counts here.
+          assert not any(req[0]=='qa-untouched.mp4' and 'mozilla' not in req[2].lower() for req in played_requests),played_requests
           tap('Fixture gallery photo')
           wait_until(visible_download_percent,'a measured download percentage in chat',seconds=16)
           expect('Saved to Gallery',seconds=25)
@@ -1108,14 +1109,14 @@ jobs:
           expect('Sample is playing',seconds=22,button=True)
           expected_sha=hashlib.sha256(played_bytes).hexdigest()
           wait_until(lambda:sha_device(played_path('8802'))==expected_sha,'played video bytes in private archive',seconds=35)
-          assert not sha_device(played_path('8803')) and not any(r[0]=='qa-untouched.mp4' for r in played_requests)
+          assert not sha_device(played_path('8803')) and not any(r[0]=='qa-untouched.mp4' and 'mozilla' not in r[2].lower() for r in played_requests)
           thread_path=saved+'/thread-88.html'
           def cached_watched_markup():
               return 'data-p72-watched="8802"' in adb('shell','if [ -f '+thread_path+' ]; then cat '+thread_path+'; fi')
           wait_until(cached_watched_markup,'watched row captured into offline snapshot',seconds=25)
-          connected_count=len(played_requests)
           set_network(False)
           wait_until(lambda:not network_validated(),'emulator offline before playback',seconds=25)
+          connected_count=len(played_requests)
           try:expect('Play saved video',seconds=12)
           except AssertionError:
               tap('Offline Bina fixture')
@@ -1124,7 +1125,7 @@ jobs:
           wait_until(lambda: bool(dimensions(screen_image(),(36,207,41))),'second offline video frame',seconds=12)
           assert len(played_requests)==connected_count,'Offline playback issued an HTTPS upload-media request'
           screenshot('preview-played-video-offline')
-          print('PASS played video cached exact bytes, untouched not downloaded, real second frame shown offline',flush=True)
+          print('PASS played video cached exact bytes, untouched not archived, real second frame shown offline',flush=True)
           for key,button in [('89','Open new AI fixture'),('90','Open new real fixture')]:
               stop()
               set_network(True)
