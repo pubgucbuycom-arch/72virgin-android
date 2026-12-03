@@ -627,6 +627,26 @@ public final class VoicePlayerStyler {
           "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
         }catch(Exception ignored){}
     }
+    // Diagnostic markers are account-free and contain no page content.
+    // They explain why a first-run offline archive did not materialize.
+    private static void archiveStatus(Activity a,String status){
+        try{
+            a.getSharedPreferences("offline_archive_status",android.content.Context.MODE_PRIVATE)
+                .edit().putString("last",status)
+                .putLong("at",System.currentTimeMillis()).apply();
+            android.util.Log.i("72VirginOffline","Archive status: "+status);
+        }catch(Exception ignored){}
+    }
+    private static String lastArchiveStatus(Activity a){
+        try{
+            android.content.SharedPreferences p=a.getSharedPreferences("offline_archive_status",android.content.Context.MODE_PRIVATE);
+            String status=p.getString("last","No save attempt recorded");
+            long at=p.getLong("at",0);
+            if(at<=0)return status;
+            return status+" ("+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                .format(new java.util.Date(at))+")";
+        }catch(Exception ex){return "Archive status unavailable";}
+    }
     private static void captureWebArchive(Activity a,WebView w){
         captureWebArchive(a,w,false);
     }
@@ -638,7 +658,7 @@ public final class VoicePlayerStyler {
                 url.startsWith("https://www.72virgin.com/")))return;
         String owner=cacheOwner(a);
         java.io.File destination=archiveFile(a);
-        if(owner==null||destination==null)return;
+        if(owner==null||destination==null){archiveStatus(a,"No account cache key");return;}
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
         // Only refresh the original-chat archive occasionally. Earlier code
         // replaced visible icons every 12 seconds, causing an inbox flash.
@@ -649,6 +669,7 @@ public final class VoicePlayerStyler {
         if(!offscreen&&now-lastWebArchiveSave<4500)return;
         lastWebArchiveSave=now;
         ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
+        archiveStatus(a,"Attempting Chats archive");
         // Android may suspend WebView callbacks as soon as an Activity stops.
         // A lost callback must not block ALL future offline saves.
         MAIN.postDelayed(()->{
@@ -661,17 +682,19 @@ public final class VoicePlayerStyler {
             // Check the live page before capturing. Never archive the sign-in
             // form, a Chromium error page or an otherwise empty document.
             w.evaluateJavascript("(function(){"+
-                "if(document.readyState==='loading'||!document.body)return false;"+
+                "if(document.readyState==='loading'||!document.body)return 'waiting for page';"+
                 "var t=(document.body.innerText||'').trim();"+
-                "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return false;"+
-                "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return false;"+
-                // Only the friends list belongs in the main archive. Never
-                // overwrite it with a single open conversation.
-                "if(Array.from(document.querySelectorAll('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input')).some(function(n){return !!n.getClientRects().length}))return false;"+
-                "return true;})()",result->{
+                "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return 'page not ready';"+
+                "function actuallyVisible(n){if(!n)return false;var c=getComputedStyle(n),r=n.getBoundingClientRect();return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)>0&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;}"+
+                "var login=Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(actuallyVisible);"+
+                "var chatList=/search for friends/i.test(t)||!!document.querySelector('[placeholder*=friends], [placeholder*=Friends], .friends-list, .chat-list, .conversations-list');"+
+                "if(!chatList&&login)return 'visible sign in';"+
+                "if(!chatList)return 'not on Chats list';"+
+                "return 'ready';})()",result->{
                     // An Activity may be finishing while Android writes the
                     // offline archive. Do not discard valid captured content.
-                    if(!"true".equals(result)||!owner.equals(cacheOwner(a))){
+                    if(!"\"ready\"".equals(result)||!owner.equals(cacheOwner(a))){
+                        archiveStatus(a,"Skipped: "+String.valueOf(result));
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         return;
                     }
@@ -688,20 +711,27 @@ public final class VoicePlayerStyler {
                                     if(offscreen)restoreLiveOriginalIcons(w);
                                     ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                             if(path==null||!owner.equals(cacheOwner(a))){
+                                archiveStatus(a,"Archive callback failed or account changed");
                                 tmp.delete();return;
                             }
                             if(tmp.length()<1024||tmp.length()>25000000){
+                                archiveStatus(a,"Archive rejected, bytes="+tmp.length());
                                 tmp.delete();return;
                             }
                             if(!tmp.renameTo(destination)){
                                 // Keep the original valid archive if promotion
                                 // fails; a newer temporary file isn't enough.
+                                archiveStatus(a,"Cannot commit archive file");
                                 android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
                                 tmp.delete();
-                            }else android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                            }else{
+                                archiveStatus(a,"Saved Chats archive, bytes="+destination.length());
+                                android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                            }
                                 });
                             }catch(Exception ex){
                                 ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                                archiveStatus(a,"Save failed: "+ex.getClass().getSimpleName());
                                 android.util.Log.w("72VirginOffline","Web archive save exception",ex);
                             }
                         };
@@ -709,11 +739,13 @@ public final class VoicePlayerStyler {
                         else save.run();
                     }catch(Exception ex){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                        archiveStatus(a,"Archive preparation failed: "+ex.getClass().getSimpleName());
                         android.util.Log.w("72VirginOffline","Original page archive failed",ex);
                     }
                 });
         }catch(Exception ex){
             ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+            archiveStatus(a,"Archive probe failed: "+ex.getClass().getSimpleName());
             android.util.Log.w("72VirginOffline","Original page archive unavailable",ex);
         }
     }
@@ -987,6 +1019,8 @@ public final class VoicePlayerStyler {
         status.setText(failed
             ? (savedLogin?"Your login is saved, but no offline page was stored yet. Open Home online once to save it.":"The site could not load. Check internet and retry to sign in.")
             : (savedLogin?"Your login is saved. Open Home online once to keep a read-only offline copy.":"You are offline. Connect to the internet to sign in."));
+        if(savedLogin && failed)
+            status.setText(status.getText()+"\\n\\nCache status: "+lastArchiveStatus(a));
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
