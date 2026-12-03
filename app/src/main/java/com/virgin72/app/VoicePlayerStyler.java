@@ -599,6 +599,53 @@ public final class VoicePlayerStyler {
             if(active.get()==a)MAIN.postDelayed(this,1600);
         }
     };
+    private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Boolean> LAUNCH_SEEN=new java.util.WeakHashMap<>();
+    private static void removeLaunchCover(Activity a){
+        android.view.View cover=LAUNCH_COVERS.remove(a);
+        if(cover!=null && cover.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)cover.getParent()).removeView(cover);
+    }
+    private static void showLaunchCover(Activity a){
+        if(!"com.virgin72.app.MainActivity".equals(a.getClass().getName()) ||
+            !hasConnection(a) || Boolean.TRUE.equals(LAUNCH_SEEN.get(a)))return;
+        android.view.View decor=a.getWindow().getDecorView();
+        if(!(decor instanceof android.widget.FrameLayout))return;
+        LAUNCH_SEEN.put(a,Boolean.TRUE);
+        android.widget.FrameLayout cover=new android.widget.FrameLayout(a);
+        cover.setBackgroundColor(android.graphics.Color.WHITE);
+        cover.setClickable(true);
+        android.widget.ImageView logo=new android.widget.ImageView(a);
+        logo.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        cover.addView(logo,new android.widget.FrameLayout.LayoutParams(dp(a,108),dp(a,108),android.view.Gravity.CENTER));
+        ((android.widget.FrameLayout)decor).addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        LAUNCH_COVERS.put(a,cover);
+        final long started=android.os.SystemClock.elapsedRealtime();
+        MAIN.post(new Runnable(){
+            public void run(){
+                if(LAUNCH_COVERS.get(a)!=cover)return;
+                if(a.isFinishing()||a.isDestroyed()||!hasConnection(a)||
+                    android.os.SystemClock.elapsedRealtime()-started>=12000){
+                    removeLaunchCover(a);return;
+                }
+                WebView w=findWebView(a.getWindow().getDecorView());
+                if(w==null){MAIN.postDelayed(this,150);return;}
+                try{
+                    w.evaluateJavascript("(function(){return document.readyState==='complete' && !!document.body && (document.fonts==null || document.fonts.status==='loaded') && !!document.querySelector('input,textarea,button,[contenteditable=true]');})()",result->{
+                        if(LAUNCH_COVERS.get(a)!=cover)return;
+                        if("true".equals(result)){
+                            w.postVisualStateCallback(1,new WebView.VisualStateCallback(){
+                                public void onComplete(long id){if(LAUNCH_COVERS.get(a)==cover)removeLaunchCover(a);}
+                            });
+                            MAIN.postDelayed(this,250);
+                        }else MAIN.postDelayed(this,150);
+                    });
+                }catch(Exception e){MAIN.postDelayed(this,150);}
+            }
+        });
+        MAIN.postDelayed(()->{if(LAUNCH_COVERS.get(a)==cover)removeLaunchCover(a);},12000);
+    }
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
@@ -606,6 +653,7 @@ public final class VoicePlayerStyler {
         ensureSpeech(a);
         active=new WeakReference<>(a);
         resumedAt=android.os.SystemClock.elapsedRealtime();
+        showLaunchCover(a);
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
@@ -614,6 +662,7 @@ public final class VoicePlayerStyler {
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
             STARTUP_FAILED.remove(a);
+            removeLaunchCover(a);
             hideOfflineFallback(a);
             active.clear();
             MAIN.removeCallbacks(REFRESH);
