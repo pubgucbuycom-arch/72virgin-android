@@ -1231,71 +1231,82 @@ jobs:
               print('PASS Android Back closed '+who+' fullscreen only, same chat retained',flush=True)
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Live same inbox fixture',seconds=25,button=True)
+          qa_failures=[]
           def chooser_open():
               report=adb('shell','dumpsys','activity','activities')
               return any('ChooserActivity' in line or 'IntentResolver' in line for line in report.splitlines() if 'ResumedActivity' in line or 'topResumedActivity' in line)
           def viewer_gallery_count():
               rows=adb('shell','content','query','--uri','content://media/external_primary/images/media','--projection','_id')
               return len(re.findall(r'\b_id=\d+',rows))
-          tap('Open photo viewer fixture',button=True,seconds=25)
-          for name,msg,emoji in [('Sent fixture portrait','9311','❤️'),('Received fixture portrait','9312','🙏')]:
-              tap(name,seconds=25)
-              expect('Close photo',seconds=15)
-              expect('Reply to photo',seconds=12)
-              expect('Download photo to Files',seconds=12)
-              expect('Share photo',seconds=12)
-              tap('Hide photo controls',seconds=12)
-              expect('Show photo controls',seconds=12)
-              own_xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
-              assert 'Close photo' not in own_xml and 'Reply to photo' not in own_xml and 'Share photo' not in own_xml and 'Download photo to Files' not in own_xml
-              tap('Show photo controls',seconds=12)
-              tap('React Love' if msg=='9311' else 'React Thanks',seconds=12)
-              wait_until(lambda:(msg,emoji) in viewer_reactions,'real photo reaction on '+msg,seconds=12)
-              tap('Reply to photo',seconds=12)
-              expect('Quoted photo '+msg,seconds=12)
-              tap('Quoted photo '+msg,seconds=12)
-          assert viewer_reactions==[('9311','❤️'),('9312','🙏')]
-          tap('Sent fixture portrait',seconds=18)
-          gallery_before_share=viewer_gallery_count()
-          tap('Share photo',seconds=15)
-          wait_until(chooser_open,'native Share chooser',seconds=20)
-          assert viewer_gallery_count()==gallery_before_share,'Sharing a photo published it into Gallery'
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Photo viewer',seconds=12)
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Photo viewer chat fixture',seconds=18)
-          print('PASS both photo roles toggle all controls, quote real IDs, POST correct real reactions, and share via Android chooser without Gallery export',flush=True)
-          # A freshly acknowledged online upload must not become a timestamp-only
-          # bubble when the same thread switches to airplane mode.
-          stop()
-          set_network(True)
-          wait_until(network_validated,'validated before owned attachments',seconds=35)
-          start()
-          expect('Live same inbox fixture',seconds=50,button=True)
-          tap('Open sender fixture',button=True,seconds=20)
-          tap('Send own photo and video fixture',button=True,seconds=25)
-          assert owned_appended.wait(16),'owned upload confirmation did not render'
-          set_network(False)
-          wait_until(airplane_enabled,'airplane cutover after own attachments',seconds=15)
-          expect('Offline',seconds=20)
-          expect('Confirmed own image',seconds=20)
-          expect('Confirmed own video',seconds=20)
-          def seek_media_pixel(color):
-              for _ in range(7):
-                  im=screen_image()
-                  box=dimensions(im,color)
-                  if box and min(box)>38:return True
-                  gesture(im,'up')
-              for _ in range(7):
-                  im=screen_image()
-                  box=dimensions(im,color)
-                  if box and min(box)>38:return True
-                  gesture(im,'down')
-              return False
-          assert seek_media_pixel((220,37,147)),'sender image preview vanished on airplane cutoff'
-          assert seek_media_pixel((49,100,218)),'sender video thumbnail vanished on airplane cutoff'
-          screenshot('preview-sender-media-offline')
-          print('PASS freshly sent own image and video physically render in airplane mode',flush=True)
+          try:
+              tap('Open photo viewer fixture',button=True,seconds=25)
+              for name,msg,emoji in [('Sent fixture portrait','9311','❤️'),('Received fixture portrait','9312','🙏')]:
+                  tap(name,seconds=25)
+                  expect('Close photo',seconds=15)
+                  expect('Reply to photo',seconds=12)
+                  expect('Download photo to Files',seconds=12)
+                  expect('Share photo',seconds=12)
+                  tap('Hide photo controls',seconds=12)
+                  expect('Show photo controls',seconds=12)
+                  own_xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+                  assert 'Close photo' not in own_xml and 'Reply to photo' not in own_xml and 'Share photo' not in own_xml and 'Download photo to Files' not in own_xml
+                  tap('Show photo controls',seconds=12)
+                  tap('React Love' if msg=='9311' else 'React Thanks',seconds=12)
+                  wait_until(lambda:(msg,emoji) in viewer_reactions,'real photo reaction on '+msg,seconds=12)
+                  tap('Reply to photo',seconds=12)
+                  expect('Quoted photo '+msg,seconds=12)
+                  tap('Quoted photo '+msg,seconds=12)
+              assert viewer_reactions==[('9311','❤️'),('9312','🙏')]
+              tap('Sent fixture portrait',seconds=18)
+              gallery_before_share=viewer_gallery_count()
+              tap('Share photo',seconds=15)
+              wait_until(chooser_open,'native Share chooser',seconds=20)
+              assert viewer_gallery_count()==gallery_before_share,'Sharing a photo published it into Gallery'
+              adb('shell','input','keyevent','KEYCODE_BACK')
+              expect('Photo viewer',seconds=12)
+              adb('shell','input','keyevent','KEYCODE_BACK')
+              expect('Photo viewer chat fixture',seconds=18)
+              print('PASS both photo roles toggle all controls, quote real IDs, POST correct real reactions, and share via Android chooser without Gallery export',flush=True)
+          except (AssertionError,subprocess.SubprocessError) as e:
+              qa_failures.append('photo-viewer: '+str(e)[:300])
+              screenshot('preview-photo-viewer-failure')
+              print('FAIL photo-viewer: '+str(e)[:700],flush=True)
+          try:
+              # A freshly acknowledged online upload must not become a timestamp-only
+              # bubble when the same thread switches to airplane mode.
+              stop()
+              set_network(True)
+              wait_until(network_validated,'validated before owned attachments',seconds=35)
+              start()
+              expect('Live same inbox fixture',seconds=50,button=True)
+              tap('Open sender fixture',button=True,seconds=20)
+              tap('Send own photo and video fixture',button=True,seconds=25)
+              assert owned_appended.wait(16),'owned upload confirmation did not render'
+              set_network(False)
+              wait_until(airplane_enabled,'airplane cutover after own attachments',seconds=15)
+              expect('Offline',seconds=20)
+              expect('Confirmed own image',seconds=20)
+              expect('Confirmed own video',seconds=20)
+              def seek_media_pixel(color):
+                  for _ in range(7):
+                      im=screen_image()
+                      box=dimensions(im,color)
+                      if box and min(box)>38:return True
+                      gesture(im,'up')
+                  for _ in range(7):
+                      im=screen_image()
+                      box=dimensions(im,color)
+                      if box and min(box)>38:return True
+                      gesture(im,'down')
+                  return False
+              assert seek_media_pixel((220,37,147)),'sender image preview vanished on airplane cutoff'
+              assert seek_media_pixel((49,100,218)),'sender video thumbnail vanished on airplane cutoff'
+              screenshot('preview-sender-media-offline')
+              print('PASS freshly sent own image and video physically render in airplane mode',flush=True)
+          except (AssertionError,subprocess.SubprocessError) as e:
+              qa_failures.append('sender-media: '+str(e)[:300])
+              screenshot('preview-sender-media-failure')
+              print('FAIL sender-media: '+str(e)[:700],flush=True)
           stop()
           set_network(True)
           wait_until(network_validated,'validated before received attachment tests',seconds=35)
@@ -1398,6 +1409,7 @@ jobs:
               expect(body,seconds=20)
               screenshot('preview-first-chat-'+key+'-offline')
               print('PASS first confirmed '+name+' stayed open at network cut, in Inbox, and after offline restart',flush=True)
+          assert not qa_failures, '\\n'.join(qa_failures)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
