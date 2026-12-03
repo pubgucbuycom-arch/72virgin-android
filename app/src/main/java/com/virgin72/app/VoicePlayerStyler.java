@@ -200,9 +200,8 @@ public final class VoicePlayerStyler {
     private static final java.util.WeakHashMap<Activity,Boolean> STARTUP_FAILED=new java.util.WeakHashMap<>();
     // Prevent the offline polling loop from re-adding an overlay after the
     // original cached Chat WebView has already rendered successfully.
-    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_PAGE_READY=new java.util.WeakHashMap<>();
-    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_LANDING_PENDING=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Long> SAVED_RECONNECT_AT=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
@@ -332,7 +331,7 @@ public final class VoicePlayerStyler {
         ARCHIVE_LAST.put(w,now);
         ARCHIVE_BUSY.put(w,true);
         try{
-            w.evaluateJavascript("(function(){return document.readyState==='complete' && document.body && document.body.innerText.trim().length>30 && !document.querySelector('input[type=password]') && !/cloudflare|web page not available|ERR_INTERNET_DISCONNECTED/i.test(document.title);})()",ready->{
+            w.evaluateJavascript("(function(){return document.readyState==='complete' && document.body && document.body.innerText.trim().length>30 && !!document.querySelector('#chatList') && !!document.querySelector('#chatWindow') && !/cloudflare|just a moment|web page not available|ERR_INTERNET_DISCONNECTED/i.test(document.title);})()",ready->{
                 if(!"true".equals(ready)||!url.equals(w.getUrl())||!owner.equals(cacheOwner(a))||!hasConnection(a)){ARCHIVE_BUSY.remove(w);return;}
                 java.io.File tmp=new java.io.File(a.getNoBackupFilesDir(),"offline-temp-"+owner+".mht");
                 try{
@@ -351,7 +350,7 @@ public final class VoicePlayerStyler {
     private static final int MAX_OFFLINE_CHATS=16, MAX_OFFLINE_MESSAGES=80;
     private static final java.util.WeakHashMap<WebView,Boolean> CHAT_CAPTURE_BUSY=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,WeakReference<OfflineScreen>> SAVED_SCREENS=new java.util.WeakHashMap<>();
-    private static final String CHAT_CAPTURE="(function(){\n  if (!document.body || document.readyState === 'loading' ||\n      !/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin) ||\n      document.querySelector('input[type=password]') ||\n      /just a moment|cloudflare|attention required|web page not available/i.test(document.title)) return null;\n  const visible = n => !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[hidden],[aria-hidden=true]'));\n  const clean = (s, max) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0,max);\n  const id = x => /^[A-Za-z0-9_-]{1,100}$/.test(x || '') ? x : '';\n  const first = (scope,sel) => Array.from(scope.querySelectorAll(sel)).find(visible);\n  const stack = first(document,'#messagesContainer,#chatMessages,#chat-messages,#messageList,#message-list,#messagesList,#chatBox .messages,#messages,.chat-messages,.message-list,.conversation-messages,[data-testid=message-list],[data-message-list]');\n  if (!stack) return null;\n  const pane = stack.closest('[data-conversation-id],[data-thread-id],[data-chat-id],#chatWindow,#chatPanel,#chatBox,#chatScreen,.conversation-pane,.chat-window,.chat-panel,.chat-area,.chat-main,.chat-content,main') || stack.parentElement;\n  if (!pane) return null;\n  const header = first(pane,'[data-conversation-title],#chatWindowHeader,#chatHeader,#chat-header,.chat-header,.conversation-header,.message-header,[data-testid=conversation-header]') ||\n                 first(document,'#chatWindowHeader,#chatHeader,#chat-header,#conversationHeader,.conversation-header,.chat-header');\n  const ids=['conversationId','conversation_id','threadId','thread_id','chatId','chat_id','groupId','group_id','recipientId','recipient_id','userId','user_id','chat_user','chat','user','id','uid','to'];\n  function route(url){\n    const u = new URL(url,location.origin);\n    if (u.origin !== location.origin) return '';\n    const p=u.pathname.match(/^\\/(messages?|chats?|inbox|conversations?|threads?|groups?|c)(?:\\.php)?(?:\\/(?:user|group))?\\/([A-Za-z0-9_-]{1,100})\\/?$/i);\n    if (p) return (/^groups?$/i.test(p[1]) || /\\/group\\//i.test(u.pathname) ? 'group:' : 'thread:')+p[2];\n    if (!/^\\/(?:(?:messages?|chats?|inbox|conversations?|threads?|groups?)(?:\\.php)?\\/?)?$/i.test(u.pathname)) return '';\n    for(const k of ids){\n      const v=id(u.searchParams.get(k));\n      if(v) return (/group/i.test(k) || /^\\/groups?/i.test(u.pathname) ? 'group:' : 'thread:')+v;\n    }\n    return '';\n  }\n  const attrs = ['data-conversation-id','data-thread-id','data-chat-id','data-group-id','data-recipient-id','data-user-id','data-userid','data-peer-id','data-id'];\n  function domKey(n,keys){\n    for(const k of keys){const v=n && id(n.getAttribute(k));if(v) return (k.includes('group')?'group:':'thread:')+v;}\n    return '';\n  }\n  const active = first(document,'[data-conversation-id][aria-selected=true],[data-chat-id].active,[data-conversation-id].active,[data-thread-id].active,.chat-item.active,.conversation-item.active,.chat-list-item.active,.user-list-item.active,[data-recipient-id][aria-current=true]');\n  const composeId=pane.querySelector('input[name=recipient_id],input[name=conversation_id],input[name=chat_id],input[name=group_id],input[name=to_id],input[name=receiver_id],#currentChatUserId,#chat-user-id');\n  const explicit=attrs.slice(0,-1);\n  const key=domKey(stack,explicit) || domKey(pane,explicit) || domKey(header,attrs) ||\n      (composeId && id(composeId.value) ? (/group/.test(composeId.name)?'group:':'thread:')+composeId.value : '') ||\n      route(location.href) || domKey(active,attrs) || (active && active.href && route(active.href));\n  if(!key) return null;\n  const exactName=first(pane,'#chatHeaderName .chat-name-text');\n  const heading=exactName || header && (first(header,'[data-conversation-title],.chat-name-text,#chatHeaderName,.chat-name,.chat-user-name,.conversation-name,.username,.chat-header-name,.chat-username,h1,h2,h3,h4,strong,a') || header);\n  const activeName=active && first(active,'.chat-name,.conversation-name,.username,.name,strong,[data-conversation-title]');\n  const label=clean((heading && (heading.getAttribute('data-conversation-title') || heading.innerText)) ||\n                    (activeName && activeName.innerText),90);\n  if (!label || /^(72virgin|chat|chats|messages|new chat|offline|inbox)$/i.test(label)) return null;\n  const empty=first(stack,'.empty-chat-state');\n  if(empty && /you cleared this chat/i.test(empty.innerText || '')) return JSON.stringify({k:key,l:label,m:[],clear:true});\n  const selector='[data-message-id],[data-msg-id],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.message-row,.message-item,.message-wrapper,.bubble,[data-testid=message]';\n  const candidates = Array.from(stack.querySelectorAll(selector)).filter(n=>visible(n) &&\n    !n.closest('header,footer,nav,aside,form,button,input,[contenteditable=true],[role=navigation]') &&\n    !n.querySelector('input,textarea,[contenteditable=true]'));\n  const selected = new Set(candidates);\n  const nodes=candidates.filter(n=>{for(let p=n.parentElement;p&&p!==stack;p=p.parentElement){if(selected.has(p))return false;}return true;});\n  const rows=[];\n  nodes.slice(-80).forEach(n=>{\n    const bubble=first(n,'[data-message-text],.message-text,.msg-text,.message-content,.bubble-text,.message-body,.message-bubble,.msg-bubble,.bubble');\n    const media=n.classList && n.classList.contains('voice-message') ? 'Voice message' :\n        (n.querySelector('video') ? 'Video' : (n.querySelector('img') && !bubble ? 'Image' : ''));\n    if(n.classList&&(n.classList.contains('deleted-message')||n.classList.contains('message-deleted'))) return;\n    const base=String((bubble || (media ? null : n))?.innerText || '').trim();\n    const sender=first(n,'.msg-sender');\n    const text=clean((sender?(sender.innerText + ': '):'')+(base||media),1200);\n    if(!text) return;\n    const k=id(n.getAttribute('data-message-id')) || id(n.getAttribute('data-msg-id')) || id(n.id);\n    const own=n.matches('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]') ||\n      !!n.querySelector('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]');\n    rows.push({i:k,t:text,o:own});\n  });\n  const actions=Array.from(pane.querySelectorAll('#normalHeaderActions button')).slice(0,6).map(b=>{\n    const name=clean(b.getAttribute('aria-label')||b.title,60), glyph=b.querySelector('i');\n    const icon=glyph&&(Array.from(glyph.classList).find(c=>/^fa-[a-z0-9-]+$/i.test(c))||'').slice(3);\n    return [name.toLowerCase().replace(/\\s+/g,'-').replace(/[^a-z0-9_-]/g,'').slice(0,40),name,icon||''];\n  }).filter(v=>v[0]&&v[1]&&v[2]);\n  return rows.length ? JSON.stringify({k:key,l:label,m:rows,h:actions}) : null;\n})()";
+    private static final String CHAT_CAPTURE="(function(){\n  if (!document.body || document.readyState === 'loading' ||\n      !/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin) ||\n       /just a moment|cloudflare|attention required|web page not available/i.test(document.title)) return null;\n  const visible = n => !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[hidden],[aria-hidden=true]'));\n  const visibleLogin = Array.from(document.querySelectorAll('#loginForm input[type=password],#loginPassword,form[action*=login] input[type=password]')).some(visible);\n  if(visibleLogin)return null;\n  const clean = (s, max) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0,max);\n  const id = x => /^[A-Za-z0-9_-]{1,100}$/.test(x || '') ? x : '';\n  const first = (scope,sel) => Array.from(scope.querySelectorAll(sel)).find(visible);\n  const stack = first(document,'#messagesContainer,#chatMessages,#chat-messages,#messageList,#message-list,#messagesList,#chatBox .messages,#messages,.chat-messages,.message-list,.conversation-messages,[data-testid=message-list],[data-message-list]');\n  if (!stack) return null;\n  const pane = stack.closest('[data-conversation-id],[data-thread-id],[data-chat-id],#chatWindow,#chatPanel,#chatBox,#chatScreen,.conversation-pane,.chat-window,.chat-panel,.chat-area,.chat-main,.chat-content,main') || stack.parentElement;\n  if (!pane) return null;\n  const header = first(pane,'[data-conversation-title],#chatWindowHeader,#chatHeader,#chat-header,.chat-header,.conversation-header,.message-header,[data-testid=conversation-header]') ||\n                 first(document,'#chatWindowHeader,#chatHeader,#chat-header,#conversationHeader,.conversation-header,.chat-header');\n  const ids=['conversationId','conversation_id','threadId','thread_id','chatId','chat_id','groupId','group_id','recipientId','recipient_id','userId','user_id','chat_user','chat','user','id','uid','to'];\n  function route(url){\n    const u = new URL(url,location.origin);\n    if (u.origin !== location.origin) return '';\n    const p=u.pathname.match(/^\\/(messages?|chats?|inbox|conversations?|threads?|groups?|c)(?:\\.php)?(?:\\/(?:user|group))?\\/([A-Za-z0-9_-]{1,100})\\/?$/i);\n    if (p) return (/^groups?$/i.test(p[1]) || /\\/group\\//i.test(u.pathname) ? 'group:' : 'thread:')+p[2];\n    if (!/^\\/(?:(?:messages?|chats?|inbox|conversations?|threads?|groups?)(?:\\.php)?\\/?)?$/i.test(u.pathname)) return '';\n    for(const k of ids){\n      const v=id(u.searchParams.get(k));\n      if(v) return (/group/i.test(k) || /^\\/groups?/i.test(u.pathname) ? 'group:' : 'thread:')+v;\n    }\n    return '';\n  }\n  const attrs = ['data-conversation-id','data-thread-id','data-chat-id','data-group-id','data-recipient-id','data-user-id','data-userid','data-peer-id','data-id'];\n  function domKey(n,keys){\n    for(const k of keys){const v=n && id(n.getAttribute(k));if(v) return (k.includes('group')?'group:':'thread:')+v;}\n    return '';\n  }\n  const active = first(document,'[data-conversation-id][aria-selected=true],[data-chat-id].active,[data-conversation-id].active,[data-thread-id].active,.chat-item.active,.conversation-item.active,.chat-list-item.active,.user-list-item.active,[data-recipient-id][aria-current=true]');\n  const composeId=pane.querySelector('input[name=recipient_id],input[name=conversation_id],input[name=chat_id],input[name=group_id],input[name=to_id],input[name=receiver_id],#currentChatUserId,#chat-user-id');\n  const explicit=attrs.slice(0,-1);\n  const key=domKey(stack,explicit) || domKey(pane,explicit) || domKey(header,attrs) ||\n      (composeId && id(composeId.value) ? (/group/.test(composeId.name)?'group:':'thread:')+composeId.value : '') ||\n      route(location.href) || domKey(active,attrs) || (active && active.href && route(active.href));\n  if(!key) return null;\n  const exactName=first(pane,'#chatHeaderName .chat-name-text');\n  const heading=exactName || header && (first(header,'[data-conversation-title],.chat-name-text,#chatHeaderName,.chat-name,.chat-user-name,.conversation-name,.username,.chat-header-name,.chat-username,h1,h2,h3,h4,strong,a') || header);\n  const activeName=active && first(active,'.chat-name,.conversation-name,.username,.name,strong,[data-conversation-title]');\n  const label=clean((heading && (heading.getAttribute('data-conversation-title') || heading.innerText)) ||\n                    (activeName && activeName.innerText),90);\n  if (!label || /^(72virgin|chat|chats|messages|new chat|offline|inbox)$/i.test(label)) return null;\n  const empty=first(stack,'.empty-chat-state');\n  if(empty && /you cleared this chat/i.test(empty.innerText || '')) return JSON.stringify({k:key,l:label,m:[],clear:true});\n  const selector='[data-message-id],[data-msg-id],.message,.chat-message,.message-bubble,.chat-bubble,.msg-bubble,.msg,.message-row,.message-item,.message-wrapper,.bubble,[data-testid=message]';\n  const candidates = Array.from(stack.querySelectorAll(selector)).filter(n=>visible(n) &&\n    !n.closest('header,footer,nav,aside,form,button,input,[contenteditable=true],[role=navigation]') &&\n    !n.querySelector('input,textarea,[contenteditable=true]'));\n  const selected = new Set(candidates);\n  const nodes=candidates.filter(n=>{for(let p=n.parentElement;p&&p!==stack;p=p.parentElement){if(selected.has(p))return false;}return true;});\n  const rows=[];\n  nodes.slice(-80).forEach(n=>{\n    const bubble=first(n,'[data-message-text],.message-text,.msg-text,.message-content,.bubble-text,.message-body,.message-bubble,.msg-bubble,.bubble');\n    const media=n.classList && n.classList.contains('voice-message') ? 'Voice message' :\n        (n.querySelector('video') ? 'Video' : (n.querySelector('img') && !bubble ? 'Image' : ''));\n    if(n.classList&&(n.classList.contains('deleted-message')||n.classList.contains('message-deleted'))) return;\n    const base=String((bubble || (media ? null : n))?.innerText || '').trim();\n    const sender=first(n,'.msg-sender');\n    const text=clean((sender?(sender.innerText + ': '):'')+(base||media),1200);\n    if(!text) return;\n    const k=id(n.getAttribute('data-message-id')) || id(n.getAttribute('data-msg-id')) || id(n.id);\n    const own=n.matches('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]') ||\n      !!n.querySelector('.outgoing,.sent,.own,.mine,.message-out,[data-direction=outgoing]');\n    rows.push({i:k,t:text,o:own});\n  });\n  const actions=Array.from(pane.querySelectorAll('#normalHeaderActions button')).slice(0,6).map(b=>{\n    const name=clean(b.getAttribute('aria-label')||b.title,60), glyph=b.querySelector('i');\n    const icon=glyph&&(Array.from(glyph.classList).find(c=>/^fa-[a-z0-9-]+$/i.test(c))||'').slice(3);\n    return [name.toLowerCase().replace(/\\s+/g,'-').replace(/[^a-z0-9_-]/g,'').slice(0,40),name,icon||''];\n  }).filter(v=>v[0]&&v[1]&&v[2]);\n  return rows.length ? JSON.stringify({k:key,l:label,m:rows,h:actions}) : null;\n})()";
     private static android.util.AtomicFile chatsFile(Activity a,String owner){
         return new android.util.AtomicFile(new java.io.File(a.getNoBackupFilesDir(),"offline-chats-v2-"+owner+".json"));
     }
@@ -443,7 +442,7 @@ public final class VoicePlayerStyler {
         return b;
     }
 
-    private static final String ONLINE_CHROME_CAPTURE="(function(){\n if (!document.body || !document.querySelector('#chatList') || document.querySelector('#loginForm'))return null;\n const nav=document.querySelector('#bottomNav');\n const header=document.querySelector('.chat-list-header');\n if(!nav||!header)return null;\n const key = x=>String(x||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);\n const text = x=>String(x||'').replace(/\\s+/g,' ').trim().slice(0,60);\n function glyph(n){\n   const i=n.querySelector('i');\n   return i ? (Array.from(i.classList).find(c=>/^fa-[a-z0-9-]+$/i.test(c))||'').slice(3) : '';\n }\n const tabs=Array.from(nav.querySelectorAll('.nav-item[data-tab]')).slice(0,8).map(n=>{\n    const name=n.querySelector('span:not(.badge)');\n    return [key(n.getAttribute('data-tab')),text(name?.textContent||n.getAttribute('aria-label')||n.title),glyph(n)];\n }).filter(v=>v[0]&&v[1]&&v[2]);\n const headerIcons=Array.from(header.querySelectorAll('.header-actions button')).slice(0,6).map(b=>{\n    const name=text(b.getAttribute('aria-label')||b.title);\n    const id=key(name.replace(/\\s+/g,'-'));\n    return [id,name,glyph(b)];\n }).filter(v=>v[0]&&v[1]&&v[2]);\n const threadHeader=document.querySelector('#chatWindowHeader #normalHeaderActions');\n const thread=threadHeader?Array.from(threadHeader.querySelectorAll('button')).slice(0,6).map(b=>{\n     const name=text(b.getAttribute('aria-label')||b.title);\n     return [key(name.replace(/\\s+/g,'-')),name,glyph(b)];\n }).filter(v=>v[0]&&v[1]&&v[2]):[];\n if(!tabs.some(x=>x[0]==='chats'))return null;\n const dark=document.body.classList.contains('dark-mode')||document.documentElement.classList.contains('dark-mode');\n return JSON.stringify({n:tabs,h:headerIcons,d:dark,t:thread});\n})()";
+    private static final String ONLINE_CHROME_CAPTURE="(function(){\n const login=document.querySelector('#loginForm');\n if (!document.body || !document.querySelector('#chatList') || (login&&login.getClientRects().length))return null;\n const nav=document.querySelector('#bottomNav');\n const header=document.querySelector('.chat-list-header');\n if(!nav||!header)return null;\n const key = x=>String(x||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);\n const text = x=>String(x||'').replace(/\\s+/g,' ').trim().slice(0,60);\n function glyph(n){\n   const i=n.querySelector('i');\n   return i ? (Array.from(i.classList).find(c=>/^fa-[a-z0-9-]+$/i.test(c))||'').slice(3) : '';\n }\n const tabs=Array.from(nav.querySelectorAll('.nav-item[data-tab]')).slice(0,8).map(n=>{\n    const name=n.querySelector('span:not(.badge)');\n    return [key(n.getAttribute('data-tab')),text(name?.textContent||n.getAttribute('aria-label')||n.title),glyph(n)];\n }).filter(v=>v[0]&&v[1]&&v[2]);\n const headerIcons=Array.from(header.querySelectorAll('.header-actions button')).slice(0,6).map(b=>{\n    const name=text(b.getAttribute('aria-label')||b.title);\n    const id=key(name.replace(/\\s+/g,'-'));\n    return [id,name,glyph(b)];\n }).filter(v=>v[0]&&v[1]&&v[2]);\n const threadHeader=document.querySelector('#chatWindowHeader #normalHeaderActions');\n const thread=threadHeader?Array.from(threadHeader.querySelectorAll('button')).slice(0,6).map(b=>{\n     const name=text(b.getAttribute('aria-label')||b.title);\n     return [key(name.replace(/\\s+/g,'-')),name,glyph(b)];\n }).filter(v=>v[0]&&v[1]&&v[2]):[];\n if(!tabs.some(x=>x[0]==='chats'))return null;\n const dark=document.body.classList.contains('dark-mode')||document.documentElement.classList.contains('dark-mode');\n return JSON.stringify({n:tabs,h:headerIcons,d:dark,t:thread});\n})()";
     private static final java.util.WeakHashMap<WebView,Long> LAST_CHROME_CAPTURE=new java.util.WeakHashMap<>();
     private static final String DEFAULT_ONLINE_TABS="[[\"chats\",\"Chats\",\"comment-dots\"],[\"status\",\"Status\",\"circle\"],[\"calls\",\"Calls\",\"phone\"],[\"notifications\",\"Notifications\",\"bell\"],[\"feed\",\"Feed\",\"newspaper\"],[\"profile\",\"Me\",\"user\"]]";
     private static final String DEFAULT_ONLINE_HEADER="[[\"refresh\",\"Refresh\",\"sync-alt\"],[\"articles\",\"Articles\",\"newspaper\"],[\"settings\",\"Settings\",\"cog\"],[\"toggle-dark-mode\",\"Toggle Dark Mode\",\"moon\"],[\"logout\",\"Logout\",\"sign-out-alt\"]]";
@@ -613,7 +612,10 @@ public final class VoicePlayerStyler {
                 archive.loadUrl(android.net.Uri.fromFile(file).toString());
             }else archive=null;
         }
-        boolean valid(Activity a){return owner.equals(cacheOwner(a))&&!hasConnection(a);}
+        boolean valid(Activity a){
+            WeakReference<OfflineScreen> ref=SAVED_SCREENS.get(a);
+            return !a.isDestroyed()&&!a.isFinishing()&&ref!=null&&ref.get()==this&&owner.equals(cacheOwner(a));
+        }
         void showHome(Activity a){
             if(archive==null){showUnavailable(a,"Feed");return;}
             buildHeader(a,null);
@@ -660,7 +662,12 @@ public final class VoicePlayerStyler {
                 org.json.JSONArray item=actions.optJSONArray(i);
                 if(item==null)continue;
                 String label=item.optString(1,"");
-                addHeaderIcon(a,item.optString(2,""),label,()->needsNetwork(a,label),thread?40:34);
+                String key=item.optString(0,""), glyph=item.optString(2,"");
+                boolean refresh=!thread&&("refresh".equals(key)||"sync-alt".equals(glyph)||"arrow-rotate-right".equals(glyph));
+                addHeaderIcon(a,glyph,label,()->{
+                    if(refresh&&hasConnection(a))tryLiveFromSaved(a,findWebView(a.getWindow().getDecorView()),true);
+                    else needsNetwork(a,label);
+                },thread?40:34);
             }
         }
         void buildTabs(Activity a,String selected){
@@ -796,15 +803,12 @@ public final class VoicePlayerStyler {
     private static boolean showMainArchive(Activity a){
         if(a.isFinishing()||a.isDestroyed()||!"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return false;
         String owner=cacheOwner(a);
-        if(owner==null||hasConnection(a)){removeArchiveView(a);return false;}
+        if(owner==null){removeArchiveView(a);return false;}
+        if(hasConnection(a)&&!Boolean.TRUE.equals(STARTUP_FAILED.get(a))&&!SAVED_SCREENS.containsKey(a))return false;
         WeakReference<OfflineScreen> ref=SAVED_SCREENS.get(a);
         OfflineScreen previous=ref==null?null:ref.get();
         if(previous!=null&&owner.equals(previous.owner))return true;
         removeArchiveView(a);
-        java.io.File file=archiveFile(a,owner);
-        boolean savedHome=file.isFile()&&file.length()>=1024;
-        boolean savedChats=readChats(a,owner).length()>0;
-        if(!savedHome&&!savedChats)return false;
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return false;
         java.io.File feed=feedArchiveFile(a,owner);
@@ -929,7 +933,12 @@ public final class VoicePlayerStyler {
         loginBg.setStroke(dp(a,1),android.graphics.Color.rgb(210,216,226));
         loginBg.setCornerRadius(dp(a,24));
         login.setBackground(loginBg);
-        login.setEnabled(false);
+        login.setEnabled(savedLogin);
+        login.setOnClickListener(v->{
+            if(!savedLogin)return;
+            STARTUP_FAILED.put(a,Boolean.TRUE);
+            showMainArchive(a);
+        });
         android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
         lp.topMargin=dp(a,28);panel.addView(login,lp);
         android.widget.Button retry=new android.widget.Button(a);
@@ -980,105 +989,90 @@ public final class VoicePlayerStyler {
         if(Boolean.TRUE.equals(CHECKING_READY.get(w)))return;
         CHECKING_READY.put(w,Boolean.TRUE);
         try{
-            w.evaluateJavascript("(function(){if(document.readyState==='loading'||!document.body)return 'wait';"+
-                "var text=(document.body.innerText||'').trim();"+
-                "if(!text||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|net::ERR_/i.test(text)||/just a moment|cloudflare|attention required|connection timed out|error 5[0-9][0-9]/i.test(document.title)||document.querySelector('#challenge-form,.cf-error-code,#main-frame-error'))return 'wait';"+
-                "return text.length>20||document.querySelector('input,textarea,button')?'ready':'wait';})()",result->{
-                    CHECKING_READY.remove(w);
-                    if(a.isFinishing()||a.isDestroyed())return;
-                    if("\"ready\"".equals(result)){
-                        STARTUP_FAILED.remove(a);
-                        if(!hasConnection(a))OFFLINE_PAGE_READY.put(a,Boolean.TRUE);
-                        hideOfflineFallback(a);
-                    }else if(!hasConnection(a) ||
-                            android.os.SystemClock.elapsedRealtime()-resumedAt>=15000){
-                        // A new install can take longer to load the first page.
-                        // Do not flash an offline/error panel while connected.
-                        showStartupFailure(a);
-                    }
-                });
+            final String checkedUrl=w.getUrl();
+            if(checkedUrl==null||!(checkedUrl.startsWith("https://72virgin.com/")||
+                    checkedUrl.startsWith("https://www.72virgin.com/"))){
+                CHECKING_READY.remove(w);
+                if(!hasConnection(a)||android.os.SystemClock.elapsedRealtime()-resumedAt>=15000)showStartupFailure(a);
+                return;
+            }
+            w.evaluateJavascript(STARTUP_READY,result->{
+                CHECKING_READY.remove(w);
+                if(a.isFinishing()||a.isDestroyed()||!checkedUrl.equals(w.getUrl()))return;
+                if("true".equals(result)&&hasConnection(a)){
+                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    if(android.os.Build.VERSION.SDK_INT>=23){
+                        try {
+                            w.postVisualStateCallback(2,new WebView.VisualStateCallback(){
+                                @Override public void onComplete(long id){
+                                    if(!a.isFinishing()&&!a.isDestroyed()&&hasConnection(a)&&checkedUrl.equals(w.getUrl()))
+                                        finishLiveRecovery(a);
+                                }
+                            });
+                        } catch(Exception ignored) {}
+                    }else finishLiveRecovery(a);
+                }else if(!hasConnection(a)||android.os.SystemClock.elapsedRealtime()-resumedAt>=15000){
+                    showStartupFailure(a);
+                }
+            });
         }catch(Exception e){CHECKING_READY.remove(w);showStartupFailure(a);}
+    }
+    private static void finishLiveRecovery(Activity a){
+        STARTUP_FAILED.remove(a);
+        SAVED_RECONNECT_AT.remove(a);
+        OFFLINE_CHAT_NAVIGATED.remove(a);
+        removeArchiveView(a);
+        hideOfflineFallback(a);
     }
     private static void showStartupFailure(Activity a){
         if(a.isFinishing()||a.isDestroyed())return;
-        // The original WebView can be entirely white when service-worker data
-        // was never cached. A visible offline fallback is safer than blank UI.
         STARTUP_FAILED.put(a,Boolean.TRUE);
-        showOfflineFallback(a,null);
+        if(!showMainArchive(a))showOfflineFallback(a,null);
     }
-    // Native offline home/login must appear without waiting for remote HTML or JS.
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
-            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a)||
-            Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-        if(!hasSavedLogin(a)){
-            // Logged-out devices should get the bundled login immediately.
-            showOfflineFallback(a,null);
-            return;
-        }
-        if(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
-        // A saved session may have its original chat served from WebView's disk
-        // cache. Avoid briefly showing the reconnect page over that chat.
-        OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
-        MAIN.postDelayed(()->{
-            OFFLINE_LANDING_PENDING.remove(a);
-            if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
-               Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-            WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null){
-                checkStartupPage(a);
-                // The async readiness callback will show fallback if needed.
-            }else showOfflineFallback(a,null);
-        },650);
+            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
+        if(!showMainArchive(a))showOfflineFallback(a,null);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
         if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
             ((android.view.ViewGroup)v.getParent()).removeView(v);
     }
+    private static void tryLiveFromSaved(Activity a,WebView w,boolean force){
+        if(!hasConnection(a)||w==null)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long previous=SAVED_RECONNECT_AT.get(a);
+        if(!force&&previous!=null&&now-previous<20000)return;
+        SAVED_RECONNECT_AT.put(a,now);
+        w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+        w.loadUrl("https://72virgin.com/");
+    }
     private static void updateOfflineFallback(Activity a,WebView w){
-        boolean leavingSavedScreen=hasConnection(a)&&SAVED_SCREENS.containsKey(a);
-        if(leavingSavedScreen){
-            LAUNCH_SEEN.remove(a);
-            showLaunchCover(a);
-            removeArchiveView(a);
-            OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
-        }
+        if(!"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
         if(!hasConnection(a)){
-            if(showMainArchive(a))return;
-            // The original offline chat has already been validated: never
-            // cover it again just because the periodic refresh runs.
-            if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))showOfflineAtLaunch(a);
-            // Cold-start WebView is a fresh instance and does not remember the
-            // previous Chat DOM. Restore the actual chat origin from disk cache
-            // once per activity (not once per poll). A service worker can then
-            // restore its HTML/IndexedDB data without a live connection.
-            if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+            SAVED_RECONNECT_AT.remove(a);
+            if(w!=null&&!Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
-                String current=w.getUrl();
-                w.getSettings().setDomStorageEnabled(true);
-                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                if(current==null || !(current.startsWith("https://72virgin.com/") || current.equals("https://72virgin.com") || current.startsWith("https://www.72virgin.com/"))){
-                    w.loadUrl("https://72virgin.com/");
-                }
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ONLY);
             }
-            // Wait for a cached document, never expose a permanent white screen.
-            if(w!=null && android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
-                checkStartupPage(a);
+            showOfflineAtLaunch(a);
             return;
         }
-        OFFLINE_PAGE_READY.remove(a);
-        if(w!=null && Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a))){
+        if(SAVED_SCREENS.containsKey(a)){
+            if(cacheOwner(a)==null){
+                removeArchiveView(a);
+            }else{
+                tryLiveFromSaved(a,w,false);
+                if(w!=null)checkStartupPage(a);
+                return;
+            }
+        }
+        if(w!=null&&Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a))){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            // Restore the main 72Virgin entry point for every session.
-            // The website decides whether to show Chat or Login using cookies.
-            // Preserve the separate cached chat origin for offline use only.
             w.loadUrl("https://72virgin.com/");
         }
-        if(OFFLINE_VIEWS.containsKey(a) || Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
-            if(w!=null)checkStartupPage(a);
-            return;
-        }
+        if(w!=null&&(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(STARTUP_FAILED.get(a))))checkStartupPage(a);
     }
     private static final Runnable REFRESH=new Runnable(){
         @Override public void run(){
@@ -1116,7 +1110,7 @@ public final class VoicePlayerStyler {
             if(active.get()==a)MAIN.postDelayed(this,1600);
         }
     };
-    private static final String STARTUP_READY="(function(){\n  if(document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading'))return false;\n  var h=document.querySelector('h1');\n  var signature=(document.title||'')+' '+(h?h.innerText||'':'');\n  if(/cloudflare|just a moment|attention required|web page not available|connection timed out|error (?:5\\d\\d|1020)|ERR_/i.test(signature)||\n    document.querySelector('#challenge-form,.cf-error-code,#main-frame-error'))return false;\n  var control=Array.from(document.querySelectorAll('input:not([type=hidden]),textarea,button,[contenteditable=true],nav a,[role=navigation] a')).some(function(x){\n    return x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden';\n  });\n  return control&&(document.body.innerText||'').trim().length>20;\n})()";
+    private static final String STARTUP_READY="(function(){\n  if(document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading'))return false;\n  var h=document.querySelector('h1');\n  var signature=(document.title||'')+' '+(h?h.innerText||'':'');\n  if(/cloudflare|just a moment|attention required|web page not available|connection timed out|error (?:5\\d\\d|1020)|ERR_/i.test(signature)||\n    document.querySelector('#challenge-form,.cf-error-code,#main-frame-error'))return false;\n  var control=Array.from(document.querySelectorAll('input:not([type=hidden]),textarea,button,[contenteditable=true],nav a,[role=navigation] a')).some(function(x){\n    return x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden';\n  });\n  var authenticated = document.querySelector('#chatList') && document.querySelector('#chatWindow');\n  var login = Array.from(document.querySelectorAll('#loginForm,#loginPassword,form[action*=login]'))\n      .some(function(x){return x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden';});\n  return !!(control&&(authenticated||login)&&(document.body.innerText||'').trim().length>20);\n})()";
     private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> LAUNCH_SEEN=new java.util.WeakHashMap<>();
     private static void removeLaunchCover(Activity a){
@@ -1179,7 +1173,7 @@ public final class VoicePlayerStyler {
                                 public void onComplete(long id){
                                     if(LAUNCH_COVERS.get(a)==cover){
                                         LAUNCH_SEEN.put(a,Boolean.TRUE);
-                                        STARTUP_FAILED.remove(a);hideOfflineFallback(a);removeLaunchCover(a);
+                                        finishLiveRecovery(a);removeLaunchCover(a);
                                     }
                                 }
                             });
@@ -1213,7 +1207,6 @@ public final class VoicePlayerStyler {
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
         if(active.get()==a){
-            STARTUP_FAILED.remove(a);
             removeLaunchCover(a);
             // Keep the existing offline panel across minimize/resume to avoid a flash.
             active.clear();
