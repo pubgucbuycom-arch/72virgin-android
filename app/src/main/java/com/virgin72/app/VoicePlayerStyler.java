@@ -285,7 +285,10 @@ public final class VoicePlayerStyler {
     // without replacing the real website with a synthetic Chat list.
     private static java.io.File archiveFile(Activity a){
         String owner=cacheOwner(a);
-        return owner==null?null:new java.io.File(a.getNoBackupFilesDir(),"offline_original_"+owner+".mht");
+        if(owner==null)return null;
+        java.io.File file=new java.io.File(a.getNoBackupFilesDir(),"offline_original_"+owner+".mht");
+        recoverInterruptedArchive(file);
+        return file;
     }
     private static boolean hasOfflineArchive(Activity a){
         java.io.File f=archiveFile(a);
@@ -309,8 +312,11 @@ public final class VoicePlayerStyler {
     }
     private static java.io.File conversationArchive(Activity a,String friend){
         String owner=cacheOwner(a),key=safeFriendKey(friend);
-        return owner==null||key==null?null:
-            new java.io.File(a.getNoBackupFilesDir(),"offline_thread_"+owner+"_"+key+".mht");
+        if(owner==null||key==null)return null;
+        java.io.File file=new java.io.File(a.getNoBackupFilesDir(),
+            "offline_thread_"+owner+"_"+key+".mht");
+        recoverInterruptedArchive(file);
+        return file;
     }
     private static java.util.ArrayList<String> savedFriends(Activity a){
         java.util.ArrayList<String> friends=new java.util.ArrayList<>();
@@ -670,6 +676,13 @@ public final class VoicePlayerStyler {
           "b.saved.forEach(function(e){if(e.img&&e.img.parentNode)e.img.remove();e.el.style.cssText=e.css;if(e.attr===null)e.el.removeAttribute('data-v72-exact-icon');else e.el.setAttribute('data-v72-exact-icon',e.attr)});"+
           "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
         }catch(Exception ignored){}
+    }
+    // Swiping away the app may terminate the process halfway through
+    // replacing an MHTML. Recover the previous complete archive on restart.
+    private static void recoverInterruptedArchive(java.io.File target){
+        if(target==null||target.isFile())return;
+        java.io.File backup=new java.io.File(target.getParentFile(),target.getName()+".previous");
+        if(backup.isFile()&&backup.length()>1024)backup.renameTo(target);
     }
     // Replace an existing archive without losing the previous valid copy.
     // File.renameTo(existing) is not portable across Android filesystems.
