@@ -825,11 +825,21 @@ jobs:
           else:
               raise AssertionError('Emulator UI services did not restart: '+readiness)
           stop()
+          # Gold geometry must be recorded on the interactive online WebView.
+          # Airplane boot seeded a native overlay which can still cover it during the bridge transition.
+          shadow=saved+'.before-online-media'
+          adb('shell','mv',saved,shadow)
           adb('reverse','tcp:443','tcp:8443')
           adb('shell','cmd','connectivity','airplane-mode','disable')
           adb('shell','svc','wifi','enable')
           adb('shell','svc','data','enable')
-          time.sleep(3)
+          def network_validated():
+              return any('INTERNET' in line and 'VALIDATED' in line
+                         for line in adb('shell','dumpsys','connectivity').splitlines()
+                         if 'NetworkAgentInfo' in line or 'Capabilities:' in line)
+          deadline=time.monotonic()+30
+          while not network_validated() and time.monotonic()<deadline:time.sleep(.35)
+          assert network_validated(),'emulator never validated initial online network'
           def screen_image():
               return Image.open(io.BytesIO(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=15))).convert('RGB')
           def dimensions(im, color):
@@ -867,6 +877,7 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open main chat fixture',button=True)
+          expect('Live same thread fixture',seconds=25,button=True)
           expect('Online media geometry measured',seconds=35,button=True)
           gold={m['name']:m for m in qa_geometry}
           assert set(gold)==set(qa_media),gold
@@ -887,6 +898,12 @@ jobs:
           # Seed durable local drafts with signed-in synthetic data while disconnected.
           stop()
           set_network(False)
+          adb('shell','mkdir','-p',saved)
+          adb('shell','cp','-a',shadow+'/.',saved+'/')
+          cached_inbox=pathlib.Path('/tmp/qa-media-inbox.html');cached_inbox.write_text(data['inbox.html'])
+          install_data(cached_inbox,saved+'/inbox.html',uid,gid)
+          cached_css=pathlib.Path('/tmp/qa-media-site.css');cached_css.write_text(data['site.css']+online_media_css)
+          install_data(cached_css,saved+'/site.css',uid,gid)
           f=pathlib.Path('/tmp/qa-long-thread-77.html');f.write_text(long_thread)
           install_data(f,saved+'/thread-77.html',uid,gid)
           seed_queue()
@@ -924,6 +941,7 @@ jobs:
           print('PASS four offline pending media tiles match original online geometry; long history reached',flush=True)
           assert not posts and not attempts,'device posted while disconnected'
           set_network(True)
+          wait_until(network_validated,'validated reconnect network',seconds=35)
           expected_ids={m['id'] for m in qa_media.values()}
           wait_until(lambda:set(received_ids)==expected_ids,'four media uploads',seconds=70)
           wait_until(lambda:len(posts)==4,'four upload acknowledgements',seconds=30)
