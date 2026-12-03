@@ -414,17 +414,18 @@ jobs:
           played_requests=[]
           qa_played_assets={'qa-photo.png':('image/png',gallery_photo),
                             'qa-watched.mp4':('video/mp4',played_bytes),
-                            'qa-untouched.mp4':('video/mp4',played_bytes)}
+                            'qa-untouched.mp4':('video/mp4',played_bytes),
+                            'qa-video-gallery.mp4':('video/mp4',played_bytes)}
 
           def played_fixture():
               base=data['prefetched-88.html'][1:]
               def video(mid,path):
                   return ('<div class="message received" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
-                          '<video id="qa-video-'+mid+'" data-p72-visual="1" controls playsinline preload="none" style="width:100%;height:100%">'
+                          '<video id="qa-video-'+mid+'" aria-label="Fixture video '+mid+'" data-p72-visual="1" controls playsinline preload="none" style="width:100%;height:100%">'
                           '<source src="https://72virgin.com/uploads/'+path+'" type="video/mp4"></video></div></div>')
               rows=('<div class="message received" data-msg-id="8801"><img alt="Fixture gallery photo" style="width:85px;height:auto" '
                     'onclick="openLightbox(this.src,\'image\')" src="https://72virgin.com/uploads/qa-photo.png"></div>'
-                    +video('8802','qa-watched.mp4')+video('8803','qa-untouched.mp4'))
+                    +video('8804','qa-video-gallery.mp4')+video('8802','qa-watched.mp4')+video('8803','qa-untouched.mp4'))
               base=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+rows,base,count=1)
               assert 'qa-watched.mp4' in base
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
@@ -624,7 +625,7 @@ jobs:
                       if h:self.send_header('Content-Range',f'bytes {lo}-{hi}/{size}')
                       self.send_header('Content-Length',str(hi-lo+1));self.end_headers()
                       native='mozilla' not in self.headers.get('User-Agent','').lower()
-                      if native and name=='qa-photo.png' and not h:
+                      if native and name in ('qa-photo.png','qa-video-gallery.mp4') and not h:
                           for offset in range(lo,hi+1,60_000):
                               self.wfile.write(payload[offset:min(hi+1,offset+60_000)]);self.wfile.flush();time.sleep(.8)
                       else:self.wfile.write(payload[lo:hi+1])
@@ -994,8 +995,8 @@ jobs:
           print('PASS reconnect kept the same chat and sent four unique byte-identical media uploads once',flush=True)
           screenshot('preview-reconnect-acknowledged')
           gallery_root='content://media/external_primary/images/media'
-          def gallery_ids():
-              dump=adb('shell','content','query','--uri',gallery_root,'--projection','_id:_size:mime_type')
+          def gallery_ids(root=gallery_root):
+              dump=adb('shell','content','query','--uri',root,'--projection','_id:_size:mime_type')
               return set(re.findall(r'\b_id=(\d+)',dump))
           def sha_device(p):
               answer=adb('shell','if [ -f '+p+' ]; then sha256sum '+p+'; fi')
@@ -1025,6 +1026,19 @@ jobs:
           expect('Saved to Gallery',seconds=20)
           assert gallery_ids()==one_gallery,'Repeat save added duplicate Gallery row'
           print('PASS received image trusted tap, measured progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
+          # A trusted tap on received VIDEO, separate from the automatically archived watched sample.
+          video_album='content://media/external_primary/video/media'
+          before_video=gallery_ids(video_album)
+          tap('Fixture video 8804',seconds=20)
+          wait_until(visible_download_percent,'measured received video download percentage',seconds=18)
+          wait_until(lambda:len(gallery_ids(video_album)-before_video)==1,'one published Gallery video',seconds=30)
+          saved_videos=gallery_ids(video_album)
+          video_uri=video_album+'/'+next(iter(saved_videos-before_video))
+          assert subprocess.check_output(('adb','exec-out','content','read','--uri',video_uri),timeout=20)==played_bytes
+          tap('Fixture video 8804',seconds=20)
+          time.sleep(2)
+          assert gallery_ids(video_album)==saved_videos,'Repeat video tap added duplicate Gallery row'
+          print('PASS received video trusted tap, measured progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
           tap('Play online sample',button=True)
           expect('Sample is playing',seconds=22,button=True)
           expected_sha=hashlib.sha256(played_bytes).hexdigest()
@@ -1059,16 +1073,17 @@ jobs:
               set_network(False)
               wait_until(airplane_enabled,'airplane cutover '+key,seconds=25)
               name,mid,body=first_cases[key]
-              expect('Record voice message',seconds=20)
+              expect('Offline',seconds=20)
+              expect(name,seconds=20)
               expect(body,seconds=20)
               adb('shell','input','keyevent','KEYCODE_BACK')
-              expect(name,seconds=25)
-              tap(name)
+              expect('Offline Alice fixture',seconds=25)
+              tap(name,seconds=25)
               expect(body,seconds=20)
               stop()
               start()
-              expect(name,seconds=25)
-              tap(name)
+              expect('Offline Alice fixture',seconds=25)
+              tap(name,seconds=25)
               expect(body,seconds=20)
               screenshot('preview-first-chat-'+key+'-offline')
               print('PASS first confirmed '+name+' stayed open at network cut, in Inbox, and after offline restart',flush=True)
