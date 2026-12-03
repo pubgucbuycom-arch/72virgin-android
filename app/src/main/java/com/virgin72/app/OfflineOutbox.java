@@ -62,7 +62,12 @@ final class OfflineOutbox {
         ArrayList<JSONObject> all=new ArrayList<>();
         File[] files=d.listFiles((p,n)->n.endsWith(".json")&&KEY.matcher(n.substring(0,n.length()-5)).matches());
         if(files!=null)for(File f:files){
-            try{JSONObject j=read(f);if(f.getName().equals(j.optString("id")+".json"))all.add(j);}catch(Exception ignored){}
+            try{JSONObject j=read(f);
+                if(f.getName().equals(j.optString("id")+".json")&&(("accepted".equals(j.optString("state"))&&System.currentTimeMillis()-j.optLong("acked")>48L*3600*1000)||
+                   ("draft".equals(j.optString("state"))&&System.currentTimeMillis()-j.optLong("created")>48L*3600*1000))){
+                    new AtomicFile(f).delete();new AtomicFile(blob(d,j.optString("id"))).delete();continue;
+                }
+                if(f.getName().equals(j.optString("id")+".json"))all.add(j);}catch(Exception ignored){}
         }
         all.sort((a,b)->{int c=Long.compare(a.optLong("created"),b.optLong("created"));return c!=0?c:a.optString("id").compareTo(b.optString("id"));});
         return all;
@@ -95,7 +100,7 @@ final class OfflineOutbox {
         String body=text==null?"":text.trim();
         if(body.isEmpty()||body.length()>16000)throw new IOException("Enter between 1 and 16,000 characters");
         File d=folder(ctx,owner);
-        if(entries(d).size()>=100)throw new IOException("Outbox is full");
+        if(entries(d).stream().filter(j->!"accepted".equals(j.optString("state"))).count()>=100)throw new IOException("Outbox is full");
         String id=UUID.randomUUID().toString();
         save(entry(d,id),make(id,chat,"text","",body,"text/plain",System.currentTimeMillis(),0));
     }
@@ -123,12 +128,14 @@ final class OfflineOutbox {
             else if(file.endsWith(".wav"))mime="audio/wav";
         }
         String kind=kind(mime);
+        boolean draft="draft".equals(requested);
+        if(draft&&!"image".equals(kind)&&!"video".equals(kind))throw new IOException("Select a supported image or video");
         if("document".equals(requested))kind="document";
         String name=cleanName(rawName,"attachment");
         if("document".equals(kind)&&!permittedDocument(name))throw new IOException("This document type is not supported");
         File d=folder(ctx,owner);
         List<JSONObject> old=entries(d);
-        if(old.size()>=100)throw new IOException("Outbox is full");
+        if(old.stream().filter(j->!"accepted".equals(j.optString("state"))&&!"draft".equals(j.optString("state"))).count()>=100)throw new IOException("Outbox is full");
         File[] all=d.listFiles((f,n)->n.endsWith(".blob"));
         long used=0;if(all!=null)for(File f:all)used+=f.length();
         long limit=Math.min("document".equals(kind)?DOCUMENT_LIMIT:MEDIA_LIMIT,ACCOUNT_LIMIT-used);
@@ -141,8 +148,20 @@ final class OfflineOutbox {
             if(total==0)throw new IOException("Selected file is empty");
             bytes.finishWrite(o);o=null;
             if(!accountMatches(ctx,owner))throw new IOException("Account changed");
-            save(entry(d,id),make(id,chat,kind,name,"",mime,System.currentTimeMillis(),Math.max(0,duration)));
+            JSONObject j=make(id,chat,kind,name,"",mime,System.currentTimeMillis(),Math.max(0,duration)).put("size",total);
+            if(draft){
+                j.put("state","draft");
+                for(JSONObject previous:old)if(chat.equals(previous.optString("chat"))&&"draft".equals(previous.optString("state"))){
+                    new AtomicFile(entry(d,previous.optString("id"))).delete();new AtomicFile(blob(d,previous.optString("id"))).delete();
+                }
+            }
+            save(entry(d,id),j);
         }catch(Exception e){if(o!=null)bytes.failWrite(o);bytes.delete();throw e;}
+    }
+    static synchronized boolean hasDraft(Context ctx,String owner,String chat){
+        if(!ownerOk(owner)||!chatOk(chat))return false;
+        try{return entries(folder(ctx,owner)).stream().anyMatch(j->chat.equals(j.optString("chat"))&&"draft".equals(j.optString("state")));}
+        catch(Exception e){return false;}
     }
     static synchronized String preview(Context ctx,String owner,String chat){
         JSONArray out=new JSONArray();
@@ -152,17 +171,62 @@ final class OfflineOutbox {
                 if(!chat.equals(j.optString("chat")))continue;
                 JSONObject p=new JSONObject().put("id",j.optString("id")).put("state",j.optString("state"))
                   .put("kind",j.optString("kind")).put("name",j.optString("name")).put("text",j.optString("text"))
-                  .put("detail",j.optString("detail"));
+                  .put("detail",j.optString("detail")).put("duration",j.optInt("duration"))
+                  .put("size",j.optLong("size")).put("created",j.optLong("created"))
+                  .put("serverId",j.optString("serverId")).put("serverMedia",j.optString("serverMedia"));
                 out.put(p);
             }
         }catch(Exception ignored){}
         return out.toString();
     }
+    static synchronized String submitDraft(Context ctx,String owner,String chat,String id,String caption){
+        if(!foreground(owner)||!chatOk(chat)||id==null||!KEY.matcher(id).matches())return "Open the chat again first";
+        try{
+            File d=folder(ctx,owner),f=entry(d,id);JSONObject j=read(f);
+            if(!chat.equals(j.optString("chat"))||!"draft".equals(j.optString("state"))||!blob(d,id).isFile())return "Select the file again";
+            if(caption==null||caption.length()>16000)return "Caption is too long";
+            if(entries(d).stream().filter(x->!"accepted".equals(x.optString("state"))&&!"draft".equals(x.optString("state"))).count()>=100)return "Outbox is full";
+            j.put("state","pending").put("text",caption).put("created",System.currentTimeMillis());save(f,j);return "";
+        }catch(Exception e){return "Could not save the selected file";}
+    }
+    static synchronized android.webkit.WebResourceResponse localMedia(Context ctx,String owner,String chat,String id,String range){
+        if(!foreground(owner)||!accountMatches(ctx,owner)||!chatOk(chat)||id==null||!KEY.matcher(id).matches())return null;
+        try{
+            File d=folder(ctx,owner),file=blob(d,id);JSONObject j=read(entry(d,id));
+            String mime=j.optString("mime");
+            if(!chat.equals(j.optString("chat"))||"document".equals(kind(mime))||!file.isFile())return null;
+            long length=file.length(),start=0,end=length-1;
+            boolean partial=range!=null&&range.matches("bytes=[0-9]+-[0-9]*");
+            if(partial){
+                String[] parts=range.substring(6).split("-", -1);
+                start=Long.parseLong(parts[0]);
+                if(!parts[1].isEmpty())end=Math.min(end,Long.parseLong(parts[1]));
+                if(start>end)return new android.webkit.WebResourceResponse(mime,null,416,"Range Not Satisfiable",
+                    Collections.singletonMap("Content-Range","bytes */"+length),null);
+            }
+            FileInputStream in=new FileInputStream(file);
+            try{in.getChannel().position(start);}catch(IOException ex){in.close();throw ex;}
+            final long count=end-start+1;
+            InputStream data=new FilterInputStream(in){
+                long remaining=count;
+                @Override public int read()throws IOException{if(remaining<=0)return -1;int n=super.read();if(n>=0)remaining--;return n;}
+                @Override public int read(byte[] b,int off,int len)throws IOException{
+                    if(remaining<=0)return -1;int n=super.read(b,off,(int)Math.min(remaining,len));if(n>0)remaining-=n;return n;
+                }
+                @Override public long skip(long n)throws IOException{long k=super.skip(Math.min(remaining,n));remaining-=k;return k;}
+                @Override public int available()throws IOException{return (int)Math.min(remaining,super.available());}
+            };
+            Map<String,String> h=new HashMap<>();
+            h.put("Content-Length",String.valueOf(count));h.put("Accept-Ranges","bytes");h.put("Cache-Control","no-store");
+            if(partial)h.put("Content-Range","bytes "+start+"-"+end+"/"+length);
+            return new android.webkit.WebResourceResponse(mime,null,partial?206:200,partial?"Partial Content":"OK",h,data);
+        }catch(Exception ex){return null;}
+    }
     static synchronized boolean cancel(Context ctx,String owner,String chat,String id){
         if(!foreground(owner)||!chatOk(chat)||id==null||!KEY.matcher(id).matches())return false;
         try{
             File d=folder(ctx,owner);File f=entry(d,id);JSONObject j=read(f);
-            if(!chat.equals(j.optString("chat"))||"sending".equals(j.optString("state")))return false;
+            if(!chat.equals(j.optString("chat"))||Arrays.asList("sending","accepted").contains(j.optString("state")))return false;
             new AtomicFile(f).delete();new AtomicFile(blob(d,id)).delete();return true;
         }catch(Exception e){return false;}
     }
@@ -217,7 +281,7 @@ final class OfflineOutbox {
     private static void copy(InputStream in,OutputStream out)throws IOException{
         byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
     }
-    private static JSONObject send(File d,JSONObject j,String cookie,String owner,boolean upgraded,boolean[] attempting)throws Exception{
+    private static JSONObject send(File d,JSONObject j,String cookie,String owner,Context ctx,boolean upgraded,boolean[] attempting)throws Exception{
         HttpsURLConnection con=connect("/api?ajax_send=1",cookie);
         String boundary="p72Offline"+UUID.randomUUID().toString().replace("-","");
         con.setRequestMethod("POST");con.setDoOutput(true);con.setRequestProperty("Origin",ORIGIN);
@@ -250,9 +314,9 @@ final class OfflineOutbox {
         con.setRequestProperty("Content-Type","multipart/form-data; boundary="+boundary);
         con.setFixedLengthStreamingMode(body.size());
         try{
-            if(!foreground(owner))throw new Retryable("App is not open");
+            if(!foreground(owner)||!accountMatches(ctx,owner))throw new Retryable("App is not open or account changed");
             con.connect();
-            if(!foreground(owner))throw new Retryable("App is not open");
+            if(!foreground(owner)||!accountMatches(ctx,owner))throw new Retryable("App is not open or account changed");
             attempting[0]=true;
             try(OutputStream out=con.getOutputStream()){body.writeTo(out);}
             return result(con);
@@ -272,21 +336,23 @@ final class OfflineOutbox {
         File d=folder(ctx,owner);
         List<JSONObject> list;
         synchronized(OfflineOutbox.class){list=entries(d);}
-        if(list.isEmpty()||!foreground(owner))return false;
+        if(list.isEmpty()||!foreground(owner)||!accountMatches(ctx,owner))return false;
         boolean hasPending=false;
         for(JSONObject j:list)if(Arrays.asList("pending","sending","server").contains(j.optString("state"))){hasPending=true;break;}
         if(!hasPending)return false;
-        boolean upgraded=capability(owner,cookie);
+        // The production chat endpoint already accepts text, image, video and voice.
+        // Do not gate them on the optional (undeployed) documents/idempotency endpoint.
+        boolean upgraded=false;
         java.util.HashSet<String> stoppedChats=new java.util.HashSet<>();
         for(JSONObject item:list){
             String id=item.optString("id"),chat=item.optString("chat");
-            if(!KEY.matcher(id).matches()||!chatOk(chat)||!stoppedChats.add(chat))continue;
+            if(!KEY.matcher(id).matches()||!chatOk(chat)||Arrays.asList("draft","accepted").contains(item.optString("state"))||!stoppedChats.add(chat))continue;
             File f=entry(d,id);
             JSONObject j;
             synchronized(OfflineOutbox.class){
                 if(!f.isFile())continue;
                 j=read(f);String state=j.optString("state");
-                if("check".equals(state)||"failed".equals(state))continue;
+                if(Arrays.asList("check","failed","draft","accepted").contains(state))continue;
                 if("sending".equals(state)&&!upgraded){
                     j.put("state","check").put("detail","Check the chat before retrying. It may already have sent.");save(f,j);continue;
                 }
@@ -298,10 +364,21 @@ final class OfflineOutbox {
             }
             boolean[] attempting={false};
             try{
-                JSONObject response=send(d,j,cookie,owner,upgraded,attempting);
+                JSONObject response=send(d,j,cookie,owner,ctx,upgraded,attempting);
                 synchronized(OfflineOutbox.class){
-                    if(response.optBoolean("success")&&!response.optString("msg_id","").isEmpty()){
-                        new AtomicFile(f).delete();new AtomicFile(blob(d,id)).delete();return true;
+                    String serverId=response.optString("msg_id","");
+                    if(response.optBoolean("success")&&chatOk(serverId)){
+                        String type=j.optString("kind");
+                        String url=response.optString(type+"_url","");
+                        if(url.startsWith("uploads/"))url="/"+url;
+                        if(!url.matches("/uploads/[A-Za-z0-9_./-]{1,350}")||url.contains(".."))url="";
+                        if(!"text".equals(type)&&url.isEmpty()){
+                            j.put("state","check").put("detail","The server did not confirm the attachment. Check the chat before trying again.");
+                            save(f,j);return false;
+                        }
+                        j.put("state","accepted").put("serverId",serverId).put("serverMedia",url)
+                          .put("acked",System.currentTimeMillis()).put("detail","");
+                        save(f,j);return true;
                     }
                     j.put("state","failed").put("detail",response.optString("message","Server rejected this message"));save(f,j);
                 }
@@ -317,3 +394,4 @@ final class OfflineOutbox {
         return false;
     }
 }
+

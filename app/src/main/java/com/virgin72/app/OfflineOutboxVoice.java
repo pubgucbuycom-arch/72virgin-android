@@ -15,11 +15,12 @@ final class OfflineOutboxVoice {
     private static MediaRecorder recorder;
     private static File temp;
     private static String owner,chat;
-    private static long began;
+    private static volatile long began;
     private static volatile boolean recording=false;
     private static final long MAX_MS=120000;
     private static final Runnable MAX=()->cancel();
     static boolean active(){return recording;}
+    static long seconds(){return recording?Math.max(0,(SystemClock.elapsedRealtime()-began)/1000):0;}
     static void toggle(Activity a,String expectedOwner,String expectedChat){
         if(!OfflineOutbox.foreground(expectedOwner)||!OfflineOutbox.chatOk(expectedChat))return;
         if(recorder!=null){
@@ -56,7 +57,6 @@ final class OfflineOutboxVoice {
         new Thread(()->{
             try(FileInputStream in=new FileInputStream(file)){
                 OfflineOutbox.enqueueAttachment(a,o,k,in,"voice-message.m4a","audio/mp4","voice",(int)Math.max(1,ms/1000));
-                a.runOnUiThread(()->Toast.makeText(a,"Voice message queued",Toast.LENGTH_SHORT).show());
             }catch(Exception e){a.runOnUiThread(()->Toast.makeText(a,"Voice message could not be queued",Toast.LENGTH_SHORT).show());}
             finally{file.delete();}
         },"72-offline-voice").start();
@@ -69,3 +69,4 @@ final class OfflineOutboxVoice {
         if(f!=null)f.delete();
     }
 }
+

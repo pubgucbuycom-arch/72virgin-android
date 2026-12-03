@@ -294,7 +294,7 @@
   }
   function syncProgress(){
     const now=performance.now();
-    document.querySelectorAll('.message.voice-message .voice-message-bubble').forEach(function(bubble){
+    document.querySelectorAll('.message.voice-message:not(.p72-local-pending) .voice-message-bubble').forEach(function(bubble){
       const wave=bubble.querySelector('.voice-waveform');
       const label=bubble.querySelector('.voice-time');
       const button=bubble.querySelector('.play-pause-btn');
@@ -486,7 +486,7 @@
     else enterSelectionMode(msg,msg.dataset.msgId);
   },true);
   function update(){
-    document.querySelectorAll('.message.voice-message .voice-bubble-inner').forEach(function(inner){
+    document.querySelectorAll('.message.voice-message:not(.p72-local-pending) .voice-bubble-inner').forEach(function(inner){
       const msg=inner.closest('.message.voice-message');
       if(!msg)return;
       let avatar=inner.querySelector('.v29-voice-avatar');
@@ -598,3 +598,4 @@
   const observer=new MutationObserver(decorate);
   observer.observe(document.documentElement,{childList:true,subtree:true});
 })();
+
