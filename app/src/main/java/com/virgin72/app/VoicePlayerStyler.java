@@ -418,6 +418,10 @@ public final class VoicePlayerStyler {
         final String owner=cacheOwner(a);
         final java.io.File dest=conversationArchive(a,name);
         if(dest==null||owner==null)return;
+        // Once an original-icon conversation archive is saved, avoid
+        // replacing it with the plain foreground archive on each reopen.
+        if(dest.isFile()&&dest.length()>1024&&
+           cachePrefs(a).getBoolean(owner+"_thread_icons_stable_"+safeFriendKey(name),false))return;
         // Refresh saved conversations as the user reads new messages online.
         if(PushApplication.isAppVisible()&&dest.exists()&&
            System.currentTimeMillis()-dest.lastModified()<45000)return;
@@ -452,6 +456,8 @@ public final class VoicePlayerStyler {
                             }
                             if(saved){
                                 indexSavedFriend(a,name);
+                                if(offscreen)cachePrefs(a).edit()
+                                    .putBoolean(owner+"_thread_icons_stable_"+safeFriendKey(name),true).apply();
                                 // Do not erase the selected friend yet: when
                                 // the app stops, the offscreen pass can upgrade
                                 // this exact conversation with original icons.
