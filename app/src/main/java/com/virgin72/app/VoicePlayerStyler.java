@@ -649,6 +649,14 @@ public final class VoicePlayerStyler {
         if(!offscreen&&now-lastWebArchiveSave<4500)return;
         lastWebArchiveSave=now;
         ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
+        // Android may suspend WebView callbacks as soon as an Activity stops.
+        // A lost callback must not block ALL future offline saves.
+        MAIN.postDelayed(()->{
+            if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.remove(a))){
+                android.util.Log.w("72VirginOffline","Archive callback timed out; retry permitted");
+                restoreLiveOriginalIcons(w);
+            }
+        },15000);
         try{
             // Check the live page before capturing. Never archive the sign-in
             // form, a Chromium error page or an otherwise empty document.
