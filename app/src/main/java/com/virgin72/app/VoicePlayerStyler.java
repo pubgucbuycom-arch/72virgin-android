@@ -1010,6 +1010,51 @@ public final class VoicePlayerStyler {
         OFFLINE_VIEWS.put(a,panel);
     }
     public static boolean offlineFallbackShown(Activity a){return OFFLINE_VIEWS.containsKey(a);}
+    // Fresh install: Cloudflare can return a temporary 522 timeout while
+    // the first WebView request warms up. Recover once in the same launch
+    // instead of requiring the user to force-close and reopen the app.
+    // Do not run on returning installations, offline pages, or normal Chats.
+    private static final java.util.WeakHashMap<Activity,Boolean> FIRST_OPEN_RETRIED=new java.util.WeakHashMap<>();
+    public static void checkFirstInstallConnection(Activity a){
+        if(a==null||a.isFinishing()||a.isDestroyed()||
+           !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
+           !hasConnection(a))return;
+        android.content.SharedPreferences state=a.getSharedPreferences("first_open_connection_v1",android.content.Context.MODE_PRIVATE);
+        if(state.getBoolean("site_loaded",false))return;
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(w==null)return;
+        String url=w.getUrl();
+        if(url==null||!(url.startsWith("https://72virgin.com/")||
+                         url.startsWith("https://www.72virgin.com/")||
+                         url.equals("https://72virgin.com")))return;
+        try{
+            w.evaluateJavascript("(function(){"+
+                "if(!document.body||document.readyState==='loading')return 'loading';"+
+                "var t=(document.body.innerText||'').trim();"+
+                "if(/(?:error\\s*522|connection timed out|connection timeout|origin connection time-out)/i.test(t)"+
+                    "&&/cloudflare|522|connection timed out/i.test(t))return 'cloudflare_timeout';"+
+                "if(/Web page not available|ERR_INTERNET_DISCONNECTED|net::ERR_/i.test(t))return 'browser_error';"+
+                "if(t.length>40&&(document.querySelector('.google-signin-wrap')||"+
+                    "document.querySelector('input,button,a')||/search for friends/i.test(t)))return 'site_ready';"+
+                "return 'loading';})()",result->{
+                if(a.isFinishing()||a.isDestroyed()||!hasConnection(a))return;
+                if("\"site_ready\"".equals(result)){
+                    state.edit().putBoolean("site_loaded",true).apply();
+                }else if(("\"cloudflare_timeout\"".equals(result)||
+                           "\"browser_error\"".equals(result))&&
+                          !Boolean.TRUE.equals(FIRST_OPEN_RETRIED.get(a))){
+                    FIRST_OPEN_RETRIED.put(a,Boolean.TRUE);
+                    android.util.Log.w("72VirginStartup","First install encountered temporary connection error; retrying original site once");
+                    // No cookie clearing, redirect, or WebView recreation.
+                    // Preserve the complete Build #219 UI and login flow.
+                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    w.loadUrl("https://72virgin.com/");
+                }
+            });
+        }catch(Exception e){
+            android.util.Log.w("72VirginStartup","First-install connection probe skipped",e);
+        }
+    }
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
