@@ -79,22 +79,22 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 278
+      - name: Install the exact signed APK from build 281
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47043160077 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47044657541 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
-          adb install /tmp/signed/72Virgin-v30-release.apk
+          adb install -g /tmp/signed/72Virgin-v30-release.apk
           adb shell pm grant com.virgin72.app android.permission.POST_NOTIFICATIONS || true
       - name: Exercise real APK login and conversations with synthetic local test data
         run: |
           set -e
           cat > /tmp/offline_smoke.py <<'PY'
-          import hashlib,json,pathlib,sqlite3,subprocess,time,xml.etree.ElementTree as ET
+          import base64,gzip,hashlib,json,pathlib,sqlite3,subprocess,time,xml.etree.ElementTree as ET
           package='com.virgin72.app'
           datadir='/data/user/0/'+package
           def adb(*args):
@@ -156,25 +156,155 @@ jobs:
               adb('shell','rm','-f',cookies+'-wal',cookies+'-shm')
               install_data('/tmp/fixture-cookies.db',cookies,uid,gid)
           account='4242'
-          saved=datadir+'/no_backup/offline-chats-v2-'+hashlib.sha256(account.encode()).hexdigest()+'.json'
-          adb('shell','mkdir','-p',datadir+'/no_backup')
+          saved=datadir+'/no_backup/offline-original-v3-'+hashlib.sha256(account.encode()).hexdigest()
+          adb('shell','mkdir','-p',saved)
           adb('shell','chown',str(uid)+':'+str(gid),datadir+'/no_backup')
-          pathlib.Path('/tmp/offline-chats.json').write_text(json.dumps([
-              {'k':'thread:77','l':'Offline Alice fixture','m':[{'t':'Previously loaded message A','o':False}]},
-              {'k':'thread:88','l':'Offline Bina fixture','m':[{'t':'Previously loaded message B','o':True}]}
-          ]))
+          adb('shell','chown',str(uid)+':'+str(gid),saved)
+          adb('shell','restorecon',saved)
           set_cookies(account)
           start()
-          expect('Saved chats')
-          expect('Open a conversation online once')
+          expect('Welcome back to 72Virgin')
+          print('PASS no separate inbox when the original screen has not been saved')
           stop()
-          print('PASS saved login is not trapped behind disabled Continue to Chats when no cache exists')
-          install_data('/tmp/offline-chats.json',saved,uid,gid)
-          set_cookies(account)
+          data=json.loads(gzip.decompress(base64.b64decode(
+              'H4sIALUBEWsC/+19e3fbRrLnV+l1jo+sewUY6MZTiuechJNZz6ycm4wn2r13s39AIEjimiJ5CEqyrZPvvr+qboCNByVSdsbx'
+              'HNkx0Wg0uqu6q6rr1cjds6rcFG5eVc9OxbPT9XK5EXe/LgT+OM7l1Llcjj+cinm5KLK1M11n47JYbF74KhwX0xPxjfQuZZYJ'
+              '7znKnpcXY1/4nvf8+MzqIl8uNhk6WJ+Kbyb8p/V0lm3oQThJJpn9YFZkY3pn59i59JPwUo+djf0gjPtjl4vV9QZIvL+nHwyc'
+              'TgwORVrkxaTfz1VRVdm0cK4rRmPsT2RxOdQgKwewXK6BiX5U+PS3ebQp3m+c1bq8ytaYZkwh/Wk/rQpM4Fg/j/hPt+OqWGXr'
+              'bLNkyIpCFr0WPA2nNXrN08kyv65Mm9N6MZun1SwbL2+deTmd4d319DJ74Z3wX9dvTc6srDA4waen0n42Lqvscl6M9RLjrzX4'
+              'wkL96K+LTbE+OhFHPy43S/E2W1Tiz8VNtsim2bpEvZOtVvPCqT5Um+LqRHyP5Xz3Jsvf8v1f0BdefVtMl4X45a9orts51yWK'
+              '6AtztC63iGvawkXjFnmr982zcbaY4lm+nOsJzVUYbKGurvMcS908luGflbUiE/CP3XFodTwpijGmhGbCm0hrJqpyXFyCNG/L'
+              '8WZ2KmQLnEV242T5prwptmO214lalItOm4T/oM1v/B+xsQsieudcLceFcLPNJstnzmq5ul4Jly/OcrUpl4vT2fKmWNcy4DLL'
+              '303Xy+sFLaAc01/d57/dYd2m5eLUO1tl43G5mKIEPgMyH+nGEB5qzszwd7zgk+yqnH84vcnWL9okcHxmjaUfG/FzfHZVLuop'
+              'BWfezKwhCdjJfHl7OivH42JxpvHX79vMdXzm3BaX78qNYaryI3h1/N/XFXf5/Gy4FqC7jfi60+vDD1rQbG/GuBtCo+nj+AwM'
+              'sZpnH04n8+L9Gf2ARdZFzlMP4K+vFj2cAMU3Rr5Uo7on8W+NnK4Ry1ZgxemMGbYmhM0a1A/xAIkn/kd5tVquN9lic9Z5c3kN'
+              'Ysiz+XxJYmKxXBR6lV2SzqDLBQkCI5C10LgpqxJ8XcOA90i+6nf7AzFhsDjZ2aKZtQchN/R0KPo2RtjyrvZ6n6WekifCjxP6'
+              '8U4EpF94/Oi5pJFPNa8O8dh+4z3x3z+b/1zsPjwZd733T/3eCwYgEEH+gkEUjtCwtDae4+Oz1RLqFw29LuYZEcVZQylz7KrO'
+              'KlsUc4O4SmhfoLUw95LuH0DX0MFaz9DqvaiW83JsoOnqD3vNzna2n+sW1WyNvXiAFvZCDrsPXRhmcOndgRB0xzQrMjj0N1eY'
+              'lJ9otNFnHWyoa1c3aUZgOdBGX9PCXcNLbrKGVPJdicvgsuoXmjW9XG42y6s9FrW9ShYzs6LxEcrDmPDwHlwwDYBgZtiUm3mh'
+              'ZQqx7anv+gQ3V9zq7mOosloe3M4g99rElUHOLlgcVqd5Qcrf2TRbnSar9w8NKso7a3ZYYsowPKn/sbxsJFRELGJ4AIr/dXUa'
+              'Et02YOtZ3zGk4daMCaJqUwsB67mKXh5AZZ/+xOU1FnBRczdBatZFDUNtFHUmpQdm4Lg18Ta6KUGcX68rPF0tS4aWd0m98ti3'
+              'sOPI6sHFIiFdTj7UfPsIxLWm+cBayuNtlxXst3xmMUz4AMPQW13y79O4xQCdoYSrr7SN3j00IXsKYr2cijhvi4hiRAgNIivf'
+              'a5Z/F3ezQXc8uHD34GB0t9tyMysXd6Yre8e2DcLjM0tr8wT9VQCm1lBIQSH9hIntnjHBrT2doDFpH3iTkLzbQfW2Zldrn9ym'
+              'xdtEIWeW3vCQDrRbfXkQ0NNTkEdezJZzkupPOO/AmeTCXUdvcj6cZtebZZchvEZnbBpW+Xo5n1Mb1rO5B13nXBaz7KYEAIbp'
+              'HtrNTk/r3nUHsMCNKA66e9BAU2czu766vOszfW/3bTM+83bLGjBWQEu86KoBIaMfbOcpagSHftIR7LrSkhJbeNmuqESRVYVp'
+              'pne0ZNvZoXqGGY1WfoyVRy0NaSwgho4JpFzMinXZs5sGzK+29cads3Wl95FTKI7Oh6ZrXvRTTCE4Q1SbD3MaVT+0VJ5YNr6V'
+              'fs2w/aSf3ZagMSzaYlpoYt0abxOwgDaIy3m5+VBrh9bkT5brK40NKLH4rxfecc8adbObbJOtRXk1rQ1DQ41BF2Krpka72qzL'
+              'vGfi9nfYztbYau1qs/Se5mZS5sUEOkqHHNpbx5eztDsELwYp/mS7LG0++Lx2env9RQVYixdQwRKz/F/Uq2NT3V1fVra1pp20'
+              'uj+p9vVZ4zq6/G9YXM6khA5J5NpzCJ2SvxR/O+iRK94Zr7OpLWG4sirm6NGuHp4Sq4ERmE5xgymt7CefwOA7xMbwCgzCcd8b'
+              'wl0uSANwxsvNdv2ySzDlNXR+I7W9M236e7VGILdmBpcHzAxr5o172+gjsrsFtDTcB6F0l5MJlfsSZqe2oLvSxcVkWSsOWyeI'
+              't7OtcBfZlbFQb2t71xuwhXaqP60tuWvvgP1AFJfF5rYAKdxnAg7CJdxN2YEu6EAXhYPg7TFNwp1nsL6uqumd3WH8YIdsLjqM'
+              'Gnjgdp2tej4PfqWpLKCMraqyOtPeSDAY6RB+y6TWwNF6r5zLbDwt+vJ0aAuxVQYTUbNlHZ7pFq0p2yovtY5ENJvsEEL+NtBi'
+              '4OetLdqGX2yf5YRZeRc8PS7tLbg1A7WQr6M1Q93dN/7uN+xNqj+rTcT2eOtHx0JvXmxjQ8fiPiQ6cPuZn8niELiH3hiIT+0P'
+              'QuHR30NAGHrjDwBCd/Xui3/YwF3Ol/k7iiwya/WYyg5n7vYKMeN0WWaAWbpsQrDonYbCkKJjywjLmOkTpr17nNQUfdxmVJIn'
+              'tmZXgwhtK2ATUbSY3lZahNdWRRp2sCK0x832X6uLjf6jH9S+IcoIOLNVHU4RaMsOhtU2Dayglyccsp+8e2ynzlS6HNa1tGfe'
+              '+kSdOjA0xR0HtjAe7L4xKVrWZHdnaz8lq1BYJpK1jLaWZHIIesaeQbgfo66nfkuF7aU0lqzYacqKxuPVIw2pvQfWAMb9IYb8'
+              'H8Nma4vqhshj53qVzYptUfO1p/hBJPaYtJ3jQlgsBob23DC0OMRSOETYEPW82BBX0M5v5lBZNuajYXLbFlSvp0P7KffuadD0'
+              '8l0v3GcYeyYfDTMks73Vb2moUdFrl0aLwdb10jzvY9EYGP/nBcX+jneK1rbQbyGiZf8QlfR1J0EyK9yhPAlbe2r0ceFvlS1m'
+              'KZY7lkzZNV3tvJNHz7rppvxcHR1MClbGRG2t7BFl3Olzsbd+OxTZN9i7irrlQ7Y7sXal7qMO+PeHMFtJIb2YzOcOYe4TOjS+'
+              'y53RzpAUFlsB6kVPlPEDDSNJDJ2/cy43nSmx8NT3lvPejo/KgcibDU49h4FRvx6Cwnj3liSzNx8I/Z2v7PTydMC5/3329xhP'
+              'j7d1IwTeoBuh59cZ8OjsGo/ryJdzr8G/6yVj+fc3vMjzzvpGY2pJPns9DvfLdzUpTYqYOctcJUrdGpiD/voBK9y4yjosXquf'
+              '7x0r3NOVyN7OVK7elJkKKrLR0lY9PeFr9Va0/vR2AK8LrWj7y1oOBNF4EPq4ixbyjcZbaocS2z29Kaj18r0xvqHE0LK2n5w5'
+              'dPmii7fHePfNtba5scNKux+AA5jYehM0tbmudjp3BuLo8fH+/RqXnYnn1T7AXa8/Pklih4v53v7/tZMm9kH94LSJ+zt1yRvO'
+              'm9qA37dONLNmmcq702f2HKuPwzf+OEtCf++ebpZlXtTp/V3gdX705wa+M+QADp6XXCaXj+3QpVBzsYAK0Op0Mokuo8uzbAFz'
+              'VYc9r+dV4VyVOazKsII4nJQLIth9h50XGZTWzqRpGpLeSahOolRTUOPrZAD2nc77WfCLM9EW/V2MZE2COj68W1He7U1iOlKF'
+              'Drb9jFG1OWB5tLB61AD7TEB4fEjfMFNvs/V4EHoVn0jfP/E9+UngW0PsgL810IEI5HM6IzQ4+ZCrfqpO4g5v5L4XP2qEe+R4'
+              'Pc6BwG+r8vmyKu4O2u4eP86BfLTN57aULL8btYFNIdo/Ha2yzhnacXygk7nQawVhOi1Or9fzF78+G8O4OeWKl9XN9N/fX81P'
+              'nqsRigLFRfXqaLbZrE5fvry9vXVvlbtcT19Kz/Oo8ZF2B786kpF3ZDzN5uamLG6/X75/dUT6I2ro39Fz9QO6ngqKBrw6Iol4'
+              'JKrNevmueHX0XCp9/quucoxWiC5cL2xqzYgQ/qa7vFyDqkSOsRRezj/o6/rVUXL0UjdZZZuZGL86ekNweOI8DuuLCsU5KnH5'
+              'r15j6NJChuJn34fuHwpfmlvF7ek2ME/DkBRvvk31Q36132Oox/fj7TWga8jXPgjSgCA1CFKDcE5Xgpwe26BbUyGD9lxEA30L'
+              'DP8zsIl4dLoBHAnfAA30Tpc+UGgYYfC0uSS4xHwZgsSvVyUOGRLf689LzMOf++iivuI/rk/q+/5rNCsRzY7kJZBKQ0RXeose'
+              'J4OzGurhiCzrazrQPdYRk36O6WiuipqHfB3CNTGogjh2UCCRDZHMuR/YBVpVfiQHKTHWIPzsAx/fw/ipqSAKoHe4QtUtQIj8'
+              'CldEpoXuo4+lNOhJFVoFZcjMH2QNoE/9/kygYzJDfXtOVzDVudLX/nsEXEioenaBXkk6r9gEVJOyH2kKSvsTlBgIeD6agqYd'
+              'XRggA5qVkCaREMacyUBXnHMh5hkId2AiSYQQUVhXqYmDrkN4pAYN0CWjEffRUCQXjEDYFlhUKK/dcQt3AuFnpoE05Be5ghhA'
+              '+qZCmhaMbFJXxLqF6aOPZQ2QDO0CI9oF6OXUXLExoPTrs4F9h7VCPuHZOudptVgXqyLbnOrLbifUsB+5HXjemTa73Up3Jc92'
+              'ghadsGg32xJINSmX3awnM0Ldle0a2Z4MP70soNiRy0Hr9EdHZ/2UJk4uOePYs3c2eBjMTl6ytvgja4dfLaZoVBVRcFJefP8f'
+              'f7/1/tf/nC6/w58f3/4y++GXKRV/oJ/vR9/9J10nf8nf/o0Kf/5l/sPPF38P5NVPycvw32evp9+9nk7/9vKnfPbX+JZf+dvf'
+              'fwl/WL/723Q6ffXqyD5T11nXLkmAzEES/Hu2dQZ5ydlQZlodlfaGj4buc6zJ8sxYM3nP4YiWJQZNpNiAjmglzfDC5fl19Mni'
+              'Kzpd1XFM0m1tOXp9nzFno1mhdMocrBHRvr6O7dhyMGuq3eFibkC8KcfF0iGn4grT1IHvYXAePuDW8mhwqss9AAi+e8w03Tsv'
+              'D8FwVU2dbfKZnQByX2pYe0grtMcBy3b+l6xt3taYVbGgUFE/xa3rot99IsWMYsJG0gRJ2qP0XaMP4mZntRjoa3RbzuYdg7lr'
+              '2EoD3tLm4xP9GHBHnhqExDYcD0iaOxMS9nrR2Y5pNJxi040ifvb8Ec4QsYLBVs7MQHbI0OHwdqrPzhb1LA03+uQj6EOBdiuT'
+              'dygRuB3ZGMw+spODBkIEWxr5hlzwf6Xbdv6/nWm0XXrZWXozw/cfFxsM44fbXuyElW3idmti98rmOh7KHGnn1u7KhFGtIynt'
+              'FCqTl2b6sz9PUve3LjT0FqSWv6C9WszXdW6Y7waHpQvdYhK36TILUE0235FL03rYim+t1oVjRbh4htYsJflF+iDHFfA5L6aG'
+              '4GwY3xXrRb//WvW7p4n5cEAvPy5IWvkcQ9XbrYkU5l6aLO1qGZY0by/BjupmZWgKTsUlpOg7h+bVnmKuHXjYj/j1jgehzaJc'
+              'Xc8zo3Z2zwfwfA8dKug838Wm+jRlczrEPk0pdic0t0m6farSdlz6xyd4RrkAzOuDLtTdcus/X1C+4fF90NtH9wYzXLq75D19'
+              '1V/56R+VaU+I9UGg406e32JJCgXIoRjfNxJttc5yMf/wCUONi0l2Pe8vrXu9mi8zdi07nKx9Xz4r73rbQH5P9j/UtVuBM+e1'
+              'vsyBg7bY7x+msau22Y4DEnnPz3VRsKr1qauBFLGBxM7e/vH83pRNe1PZztfQlD42RfWwXaTDUvZJZvVgPvBnWOZ2ottQjmJy'
+              '3GJkaWX6tTCJavd4H5Pg+HGwtfM1h86uhXv1vK35NKr+F6XIz0hf25rHEtYhQ3x++jBuA4tSPockO4zlHwXu7g+l7QTaAGqA'
+              'pk/53QP0J3O3BbR2Oxw6xzrwr8HNPZXK/eeYo5hezP8eMckNvI+YZAMpQ51Gcizl3pPchvrQWdafRPi/mw+r4tWvzyblvPj1'
+              '2f97MP27beprM7FWkI0fUOw+etJo494DMm9QRO7+1pT2RG1zCH9rJQabg+K2m/G3/RJm2Y/yW52Pap0ats8LPy4B5LeHP+Bj'
+              '+3koeNx/5aGvvPxW+38sr10inze5u+ySsVyHp8mgA6/pxl0XeYG5HHdSfibbFhW5Uu2n5uOjfWQaOr2znA786NmJeFYu8MSd'
+              'ba7m9KXX82/H5Y322YNYbax/fSbyeVZVqO7QBp6UY1N9jtqfdOWfuKv6ndbXvOqH/Fr3E1ndN7tr0X3efACKHpSCfPrsgCtz'
+              'p8R4aGGBPskqMckAxxW5oun0cUWvUVC/RtpQenHVBBB2+f0ggjBKNjceT8f1ZdjNNMfYbO6RxcHjzysAKrJ1mTna74Dazfqa'
+              'KuvUgF+fkf0X+pL+EXgm7PTrszcyjITyXT93/MB3A+E5EE6uL1KFwU1ZekkOwZu6kRTSd1Uo0sBNExFGbhpThNaN8bp0Q7C7'
+              'q2InDFwZizTEL5VjLsdoI10K2uEHpSRGczdWgePjxYRKue/KIBVKBK4nffzG2Lhi9GLKeRRRBxxFdX0HYMfY2ALPjZwQYKW5'
+              'km6kwBbUKkrRifBT1ENqxUCNy7lBUzBqDqGpTFmilf9WpdSWpkTUc/PxjS9juo/1RMUuYPccJTFnhAwK1Kyq7wRVyAoFrhFc'
+              '89YPgK7uQ1j9feQl6HaNu7pzX6Nqd89VGIC70kNQEYPIWLmJGaTp9+MblahPhj/w/AZ+q7+PRJCUZQLGul7TKdIR6dKoffmn'
+              'bylCid/yT7G8KElUfPsSnNZmt7bsJOrMGtYZ+sYLel4v+anOU8X9bF1MqKfNZlWdvnxpjv+7sbzhQSGwbsBR45doti6qGd5g'
+              '/sYrf69r9ub06sMiB39uviouD8C8YCz8RHMnSMBw9KNGKmKuxWLiqU+MgbVmspcjPyLGxH2MpqlIpasCEgJhIvwELJY7oRso'
+              '3ERuAopwY8gCFbgJyA8cCZb1XJnkPsuIkHrCs8gBeQJAPFPgN/Q7IvEBDlUElJ+kACGNGIQ0ylUMgIFTrIgS/YTUDxfEGLvJ'
+              'OYHr02dRRjIlIeVDJiVCeRHRv1SECnoOUA5mfgAoRkESEwHjWQw8IgrHu0qXPMizixASIxjRPUBNUxFA3KRoD1tDWBP4EbPp'
+              '0yAANgI3oVGgp8LR6DOKDqEoNIoqYZ4Ba9J8QkaJwNc44po7BksnVg5j6TCWDmPJeUcqGEkaBksEaUjpA/SbJOjIR9cRlV9j'
+              '7CgaycBV+hmmDA/SCMiioEi23ZAISiHK0crDzABfLFkEew24UtmnmjmRhqPpw6f1FkGYEL6AChAnRnRSKcecByyQYwhNJ/KI'
+              'RCSWAEIdW4EcBVHMYCvug+AJ6M3t/O0nPb59mf2OUuF6ATWxnBOrWZJhBC3hSQF4UgCeFIDPogB8CRZ+W2w2MJaqg9h4+nVt'
+              '7CkJaKVk7mEPimh/9cG2tDcqJ3Glx3sKhLoDCR+BxMGx/igIeJeMUxLoAUpRzGI5IZKpHOJCsL5yIxADRLqjQrDS3OohR0WK'
+              'Jtj6fKGHSdzAr8s8JCCi7cwBu6WJk9Lm6kSKdAAukzBIQFgMN3ZNLCrAx/tBRBLCUwxyDIGDARPWVFIjdlQgwaFMgYpya8G7'
+              '0QXkEtQN7KJuKJVDVZq6ExZMgCl0EwldwQPmgCgmSiZNwGM28SrevEP9iKQJJgObeuSP/JQ23dj1PJIgYAnFUidlUSiTG2hP'
+              'SQJtiSaTYaJN0zeg+oqEje97rn+eBCScqEk0ggKFXZc270RgGaQUCfk0RRyRuOIy+DQl/D09a9Q4DU1ZzyBoAksueMkFL7me'
+              'f6GXnNdL6BWPIIuxNSuauAiFQF+w2rzYghdb0GILvdiO9TZpeh7hS8utqUrwcjvWcLnHOprg5dYAChtYs9qCV9vh1Ra82o5e'
+              'bV5sRy+2nsHAJ9WFaVQmpCMChADqiplyDMhrLXitWVIlgtdamLWm9QHLUCYm6UPEQHo/Q6ni5XY0JfByO3q5lU96ZOgFhrqC'
+              'NCGVk0vY524cPTjUOPAItBtowCDHVNFqJVJEHnMNFj+eW/QL9EP6/8a4AQ3nsv5n5rEh+FEQskKqgLpmaz0NNYvrjUIpqIwB'
+              'oPNBGYlHvJmkVEi8txJEgHmKtXKJa5VQ2joaUHo2GijocD51IUxXf1zh/Y/ldDovBH0oSdCHkg4Q4ldLGv8rkuLa6CKBKWn3'
+              'Jv0f5hExLN1TKcfKKjKFoLQTGUWQGwEZThBGQZSDSUBR2J5BXWgZU5Y1CRsF3YkYxw1gQkBTTyKQElEJ8UtACjmXSfEhfvI9'
+              '6h30FpM9ReYL2xExTD8MEUL6Q3GnpPiIeA3aFEAk0eZTTRrC0CF1H/uISxYk8VFtLnAJtp7UhgNrFLz9aNT/uGR4vpwurw8x'
+              'BCpy5eKVr85HkLJxN4uCEVlzMS8Ti9yI1FYuBclb84yojQ6z+NHrNGKNMoobjVIp1ijlhc87sn5Y12vdcjtMqvdS2gr1KFFg'
+              'BiH1k04MSQwxIhmbCN5BYt5Z6axFcgPaGQEMFQvdgIDWiHx8QzI8Ydkfzh0id5AvCU8yWrCRumGcEGwSu5hChYycANY6FBNY'
+              'u57SHg1CJyR1HYLblCH5PXSIHdHH3o2dEnDgztOKdZTyNLDpYTCmspI3EW3Y27kItFatH87Rh6A+5qZb0tOBCcFIRhLZ5glp'
+              '4hYIeQNm4rPlrkh5SSA0DCLzBudRiPfoAf2acgBIhDVFB7Cg9uH1PXnWJ7y7PvXtB70PYaWmq6+GiUIS3WAUrAoIgxQ4/ZvD'
+              '3pPsFArYMwYdIWXxraB0MHHGI7KvoBOC9FEvSUOHqknyUZG/B1JdqhHpUj7psqH5Ze3K56eBbklbBZQu/AQk7z3y0LEXKKYV'
+              '92OoUjnpMNCe/IRMYxAjuEGqiPeE2GGY5gy20MBjJNKw+DdgPVWXQ2Ii4YG8QpL7UHBJl+JymJLGtZ2Nj2/itPYkOLFHXsQw'
+              'JhXKZ62NtPSkojLXClNLOh61dZrauv1b3V1MW03d854kzOEr/tJGvrxa0SFlvIBtgfaOIhtz0pcJrtIWg2org43NSv5I/WS5'
+              'FpN1WSzGleu6RAb38gUFnLqBLe3s3neD2swIvJdx3I2cUeAQdcxT3D816cS0OBB6AO9xgqI+UvXVubOgaJD6w0mPdYlNHS6z'
+              'V0T/q/DPaWod/DPeH2MUao2b6FCl5MUCNbLMBquhEMu35HomQ1oaX4vMHWrJ3lza5tCSCtSSdCYma9Ol7htbKqwrsh/wCul9'
+              'qQOrhcxVsDLsULxELvLIWAOs3LMXmY6E0RZCG3YOWR4S0AlfoSImpESSdYuNJIZNQ4467JD8qpdoHU2Y8fcV/MNkTV8r7RIb'
+              'fW8Gdf+hCVl8Ny/zAkO831yvC/Etf+msbkrnQ7ZNMRweDo1Vf2cYbX9aFzfl8roCl1JGRDEWJoLd4j+tKh7IWknyIGtRkyfW'
+              'emKtPwZrfV8usi/BWa37XpfbzxzWG56u+ZEqfkcLjjNPam7dZJdmIiuLBZuPZurUoqcAz1OA5ynA83kCPCxgKGpaNcLmn+eu'
+              'sVhen5Uc4PlDmP3r2521dztiN7xPAXh779VxnWZLdkx11dw1m3TIoQR61XR4yOq/5an/sstPn377xNVfzRi2r2rxyY2rknhO'
+              'YTvJn8Vxof6gTLnfzPWQqHFKqR8SvO+5FHWg8kink1C3nkmfwSCBG+r4HV6npBfoTpx60rwdznkIPRzUKPJ0QDaTQA7ZDeB6'
+              'lK8TcbgNahGHD0NKkU7Qtckckm6csNcagsaNYidhH1+E3s/JFRGyY9rPlaL6iMNkqQeU6DMrlC4UpvXvHM29hGMzecIRJt+j'
+              'zimulRrHHXXMY8QEPCdBASR/FAJpPA1jngYifRVLdpSZST1IABL5fVkOWCw35QQEaPLpPoUTLov5/I/KCKRnDys78gLKghwp'
+              'mQroE+QjTQJWYiIuQdm5kORfG/Ed9lMo7dj60A4KBMUYSdFRIOPgPFCc9xVJ8s8FFA0h2kCbkHLLVBJyBJ0YiLQKiqzTR50S'
+              'E7PUiV7m32vKqaP8NrqPQYW+aQlNyUvN++AhFSrdsePKJKkHTEDegQbk3A9r+EYUYgwM3FGNDBUIvwtgOopq1H2woW8mhPzs'
+              'NEcXDJNxVXPmlhLa/PFGMvCb8Lh5zpP7mjaFN9QGsw/pEbPs8Ck4Cu0w5IBRwil2ylUj7XsMEp8T0jA5EQVWuRQkr4HgCP9M'
+              'reRWuq2MUk7Ooz4kWFOZvmXg6QCuMBAcwpw/2pzxZZl0UhTjT+PNRXELBFY6f/3rSVjh4N9rWOkjyopQpHpSwCYiAkMhCm6U'
+              'ikZU5VHWYYIfzTIJh5vegp71Ey54F6lmrMC8z5/6Yirm8BCnCcDeh0VD/BjSW/zfDLyf6wcebp36qRMFF1EwItg1TEFqYlEa'
+              'clB+LAmQmZNGoG7aNJpoGMOlS96IY1cph1q5FQuhmEXQLI0oesMBXRYGnMBAnWhu4H5kQnsnZwroEfXQ5JfYDk3eCh4Ie6ke'
+              'WnkBD03+k3po6pSzApIEQ490z1TJ/1KTTsqv8pU7063YHaKH/fgmUA3qHCUjBBw/cgiBgAo+BbHpAUcXuE5w9T0YkxzXGEN4'
+              'GozNQHrEGmMla4z5HwPJJYDNYDIiuhWjoRqMdc88t0GNMZXoVb5yZ7oVp3qoGmNqDinKV8p0No1I+FAjyi4mvdksB1Xz5HNT'
+              'LnnJjV4uj/1G9ZKknJ+By4ze1p2mOhtLN+OSLy/2j2uwOPsL5MqXlWyr9VKfSfsU4UY+0q9L8ZCcTpXHHm+aFKmiXctvYlt8'
+              '65g7h+UftFUSVFh23TRl7+VbXc9Gme6UGJ90alDraz+mHZFCeT7dk87OKeAAC5WKzL/U9QMK0EHbpqRwzsqPIl2eKdqbR1rF'
+              'YSFH3JeS95JL1IfmCO5VxazmULJ4DcEhxPimsEnRchfSOTHtc3cwYvusWMsHqs/5Nd66bfjsf/ODwaNdrbOB/XdeN4e+fndH'
+              'ZJ1E8n2WvxObpeh6I+tjiwcwRrZe08doisnmq2KPIIi1v2pkSpx7GSj6ZbHs61MMlIGkYJ2F5M2j35y9jtsfEC65tgTp3OGI'
+              'EpQgiGH8pXw+wYhNnatS0dkMOpVB+Dl07kI6KaV6zPGA9i1P+zStH9O7w73P61bNcz26LnIT4VV9qM4ZCWLe1wHtbxpJ2jA0'
+              '6pyM2EzIAXkXT1Gnp6jT7x51qnfeftRpK0i1CP1Rx6LaYaf2/9hlVxR4dziq9t5uA1c7gkzdY4MaOv0BKg3fd/+EE4VtLaiZ'
+              'BPO/n7C2gAv6fzAI8g49OSKfHJG/ryPyn6j31wTb+V+M9Agfys8/tDzYO4m7zNfLPzQDkEHfYwDSPVQoKcPO08q9Q5mplOcK'
+              'M/CG9QnP4af6gcMP8F/lkP1nqtD8Bk3JD6I8fTyWKEMK0//HNyrg4ygjOuWqE2d5D/Ekeyv4Y9Ouf6EjQmQzKCfydTBXUnRI'
+              'kauPgpRx7pBPMHEC2OSpyVlETViX6YXknHyK1CP5E/UgoeZv0rU4UfgtqXD8xNdna/0bSvcG+wo66RnRaZC0PtHhEyowMeKL'
+              'IArIGwRVLKFTyJw8m7D94icUtKQZUG4YYyrAq+wF1Hthov2OWgrNaF4T8CUJD7J9YkppJAdDiB6I7wJFvg0y4Om8Ddsz5OIJ'
+              '9K4ZwYwPvBvKfYzjkeJAaOATa6qIDhwF7AXmLfZCzwPf6dlm9ySvgF6Tz5VK23znsv15i+5nmLu7df3l2PqTH7V5Th+S1TlM'
+              'fm/b5m/1agbdmQUivtu9bddNKvO9jV2d/wN4Nf1BBHxA98uF2MzKSowxbl647UF2TVDzDRJbL+FP932vc4xpwAwW5gOJnu3U'
+              'zn98WBUiqwHknM66n132K2jqyX59sl+f7Ncn+/XJfv0Xtl/tVMsn8/XJfH0yX5/M1yfz9cl8fTJfvxbz9fsn87U2X3/7/y4c'
+              'YwKPqQAA'
+          )))
+          for key,text in data.items():
+              file=pathlib.Path('/tmp/'+key)
+              file.write_text(text)
+              install_data(file,saved+'/'+key,uid,gid)
           start()
-          expect('Saved chats')
+          expect('Search for friends')
           for label in ('Chats','Status','Calls','Notifications','Feed','Me','Refresh','Settings'):
               expect(label)
+          expect('Offline Alice fixture')
           pathlib.Path('/tmp/offline-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           tap('Offline Alice fixture')
           expect('Previously loaded message A')
@@ -187,7 +317,7 @@ jobs:
           start()
           tap('Offline Alice fixture')
           expect('Previously loaded message A')
-          print('PASS two separate saved conversations opened in the actual signed APK after force-stop while offline')
+          print('PASS original inbox and two original conversation snapshots rendered in the real signed APK after force-stop offline')
           set_cookies('4243',logout=True)
           start()
           expect('Welcome to 72Virgin')
