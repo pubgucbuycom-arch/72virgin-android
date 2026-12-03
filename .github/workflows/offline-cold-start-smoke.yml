@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 296
+      - name: Install the exact signed APK from build 298
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47055888503 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47057039830 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -371,6 +371,7 @@ jobs:
           x1,y1,x2,y2=map(int,nodes[-1].get('bounds').translate(str.maketrans('[],','   ')).split())
           adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
           adb('shell','input','text','Offline%squeue%stest')
+          expect('Offline queue test')
           tap('Send message')
           expect('Offline queue test')
           print('PASS real offline composer accepted and queued a text message')
@@ -569,7 +570,12 @@ jobs:
           expect('Connect to the internet to sign in')
           print('PASS signed-out user lands on login rather than previous account data')
           PY
-          python /tmp/offline_smoke.py
+          if ! python /tmp/offline_smoke.py; then
+            adb exec-out screencap -p > /tmp/reconnect-failure.png || true
+            adb shell uiautomator dump /sdcard/offline-diagnostic.xml || true
+            adb pull /sdcard/offline-diagnostic.xml /tmp/offline-diagnostic.xml || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -579,6 +585,7 @@ jobs:
             /tmp/offline-thread.png
             /tmp/first-launch-*.png
             /tmp/reconnect-*.png
+            /tmp/offline-diagnostic.xml
             /tmp/offline-media-pending.png
           if-no-files-found: ignore
       - name: Read emulator diagnostics
