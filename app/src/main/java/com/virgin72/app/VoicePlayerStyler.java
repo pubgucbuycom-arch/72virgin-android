@@ -1197,7 +1197,8 @@ public final class VoicePlayerStyler {
                         // the Activity is no longer visible instead.
                         if(hasConnection(a)){
                             installFriendCapture(w);
-                            captureOpenedConversation(a,w);
+                            // Conversation MHTML rasterization is deferred to
+                            // onActivityStopped to avoid online inbox flashes.
                         }
                     }
                 }
