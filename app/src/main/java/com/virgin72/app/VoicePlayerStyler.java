@@ -758,7 +758,26 @@ public final class VoicePlayerStyler {
         },180L);
     }
 
+    private static boolean bakedFullscreen(Activity a){
+        if(!mainActivity(a))return false;
+        try {
+            Class<?> c=a.getClass();
+            java.lang.reflect.Field custom=c.getDeclaredField("customView");
+            java.lang.reflect.Field frame=c.getDeclaredField("fullScreenContainer");
+            custom.setAccessible(true);frame.setAccessible(true);
+            Object v=custom.get(a), f=frame.get(a);
+            return v instanceof View&&f instanceof android.widget.FrameLayout&&
+                ((View)f).getVisibility()==View.VISIBLE&&((View)v).getParent()==f;
+        }catch(ReflectiveOperationException|RuntimeException e){return false;}
+    }
+    private static boolean dismissBakedFullscreen(Activity a){
+        if(!bakedFullscreen(a))return false;
+        a.onKeyDown(android.view.KeyEvent.KEYCODE_BACK,new android.view.KeyEvent(
+            android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_BACK));
+        return true;
+    }
     private static boolean canReturnToChats(Activity a){
+        if(bakedFullscreen(a))return true;
         if(isAiLanding(a,findWebView(a.getWindow().getDecorView())))return true;
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflinePane(stored.activeTab))&&stored.authorised();
@@ -815,6 +834,7 @@ public final class VoicePlayerStyler {
     }
 
     private static boolean returnToChats(Activity a){
+        if(dismissBakedFullscreen(a))return true;
         if(AiOfflineArchive.goBackFromSettings(a))return true;
         WebView aiWeb=findWebView(a.getWindow().getDecorView());
         if(handleOnlineAiBack(a,aiWeb))return true;
@@ -837,18 +857,18 @@ public final class VoicePlayerStyler {
         android.view.Window.Callback delegate=window.getCallback();
         WeakReference<android.view.Window.Callback> old=BACK_HOOKS.get(a);
         if(delegate==null||(old!=null&&old.get()==delegate))return;
-        final boolean[] claimed={false};
+        final boolean[] claimed={false}, fullscreenClaim={false};
         android.view.Window.Callback proxy=(android.view.Window.Callback)java.lang.reflect.Proxy.newProxyInstance(
             VoicePlayerStyler.class.getClassLoader(),new Class<?>[]{android.view.Window.Callback.class},(ignored,method,args)->{
                 if("dispatchKeyEvent".equals(method.getName())&&args!=null&&args.length==1&&args[0] instanceof android.view.KeyEvent){
                     android.view.KeyEvent key=(android.view.KeyEvent)args[0];
                     if(key.getKeyCode()==android.view.KeyEvent.KEYCODE_BACK){
                         if(key.getAction()==android.view.KeyEvent.ACTION_DOWN){
-                            if(key.getRepeatCount()==0)claimed[0]=canReturnToChats(a);
+                            if(key.getRepeatCount()==0){fullscreenClaim[0]=bakedFullscreen(a);claimed[0]=fullscreenClaim[0]||canReturnToChats(a);}
                             if(claimed[0])return true;
                         }else if(key.getAction()==android.view.KeyEvent.ACTION_UP&&claimed[0]){
-                            claimed[0]=false;
-                            if(!key.isCanceled())returnToChats(a);
+                            boolean wasFullscreen=fullscreenClaim[0];fullscreenClaim[0]=false;claimed[0]=false;
+                            if(!key.isCanceled()){if(wasFullscreen)dismissBakedFullscreen(a);else returnToChats(a);}
                             return true;
                         }
                     }
