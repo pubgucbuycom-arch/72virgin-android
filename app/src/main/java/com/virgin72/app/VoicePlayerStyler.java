@@ -429,7 +429,7 @@ public final class VoicePlayerStyler {
         // Once an original-icon conversation archive is saved, avoid
         // replacing it with the plain foreground archive on each reopen.
         if(dest.isFile()&&dest.length()>1024&&
-           cachePrefs(a).getBoolean(owner+"_thread_icons_stable_"+safeFriendKey(name),false))return;
+           cachePrefs(a).getBoolean(owner+"_thread_icons_stable_v2_"+safeFriendKey(name),false))return;
         // Refresh saved conversations as the user reads new messages online.
         if(PushApplication.isAppVisible()&&dest.exists()&&
            System.currentTimeMillis()-dest.lastModified()<45000)return;
@@ -452,20 +452,13 @@ public final class VoicePlayerStyler {
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
                             }
-                            boolean saved=tmp.renameTo(dest);
-                            if(!saved){
-                                try(java.io.FileInputStream in=new java.io.FileInputStream(tmp);
-                                    java.io.FileOutputStream out=new java.io.FileOutputStream(dest)){
-                                    byte[] buf=new byte[8192];int n;
-                                    while((n=in.read(buf))!=-1)out.write(buf,0,n);
-                                    out.getFD().sync();saved=true;
-                                }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive copy failed",ex);}
-                                tmp.delete();
-                            }
+                            boolean saved=promoteSavedArchive(tmp,dest);
+                            if(!saved)tmp.delete();
                             if(saved){
                                 indexSavedFriend(a,name);
-                                if(offscreen)cachePrefs(a).edit()
-                                    .putBoolean(owner+"_thread_icons_stable_"+safeFriendKey(name),true).apply();
+                                if(offscreen&&Boolean.TRUE.equals(ICON_CAPTURE_SUCCESS.get(w)))
+                                    cachePrefs(a).edit()
+                                    .putBoolean(owner+"_thread_icons_stable_v2_"+safeFriendKey(name),true).apply();
                                 // Do not erase the selected friend yet: when
                                 // the app stops, the offscreen pass can upgrade
                                 // this exact conversation with original icons.
@@ -595,6 +588,7 @@ public final class VoicePlayerStyler {
     // when Android WebView does not package the original icon font. This
     // does not invent or substitute a different icon: canvas rasterizes the
     // actual visible website glyph using its computed original font.
+    private static final java.util.WeakHashMap<WebView,Boolean> ICON_CAPTURE_SUCCESS=new java.util.WeakHashMap<>();
     private static void prepareExactOfflineIcons(WebView w,Runnable after){
         String js="(function(){"+
           "if(!document.body||window.__v72OriginalIconBackup)return 0;"+
@@ -642,6 +636,9 @@ public final class VoicePlayerStyler {
           "if(saved.length){document.head.appendChild(style);window.__v72OriginalIconBackup={saved:saved,style:style}}"+
           "return saved.length;})()";
         try{w.evaluateJavascript(js,result->{
+            boolean rendered=false;
+            try{rendered=Integer.parseInt(result)>0;}catch(Exception ignored){}
+            ICON_CAPTURE_SUCCESS.put(w,rendered);
             android.util.Log.i("72VirginOffline","Original rendered icons prepared: "+result);
             after.run();
         });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.run();}
@@ -652,6 +649,25 @@ public final class VoicePlayerStyler {
           "b.saved.forEach(function(e){e.el.style.cssText=e.css;if(e.attr===null)e.el.removeAttribute('data-v72-exact-icon');else e.el.setAttribute('data-v72-exact-icon',e.attr)});"+
           "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
         }catch(Exception ignored){}
+    }
+    // Replace an existing archive without losing the previous valid copy.
+    // File.renameTo(existing) is not portable across Android filesystems.
+    private static boolean promoteSavedArchive(java.io.File tmp,java.io.File target){
+        if(tmp==null||target==null||!tmp.isFile())return false;
+        java.io.File backup=new java.io.File(target.getParentFile(),target.getName()+".previous");
+        if(backup.exists())backup.delete();
+        boolean hadOld=target.isFile();
+        if(hadOld&&!target.renameTo(backup)){
+            android.util.Log.w("72VirginOffline","Preserving old archive; cannot create backup");
+            return false;
+        }
+        if(tmp.renameTo(target)){
+            if(hadOld)backup.delete();
+            return true;
+        }
+        if(hadOld&&!target.exists())backup.renameTo(target);
+        android.util.Log.w("72VirginOffline","Could not replace archive; previous copy restored");
+        return false;
     }
     private static void captureWebArchive(Activity a,WebView w){
         captureWebArchive(a,w,true);
@@ -671,7 +687,7 @@ public final class VoicePlayerStyler {
         // replace it after repeated app close/reopen cycles.
         // The v1 lock could freeze the HOME document as "Inbox" permanently.
         // Migrate to a fresh verified-Inbox lock: never trust that old flag.
-        boolean iconRich=cachePrefs(a).getBoolean(owner+"_verified_inbox_v2",false);
+        boolean iconRich=cachePrefs(a).getBoolean(owner+"_verified_inbox_v3",false);
         if(iconRich&&hasOfflineArchive(a))return;
         if(!offscreen&&destination.isFile()&&destination.length()>1024&&
            System.currentTimeMillis()-destination.lastModified()<300000)return;
@@ -716,19 +732,15 @@ public final class VoicePlayerStyler {
                                 tmp.delete();return;
                             }
                             // Never downgrade original icons on restart.
-                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_verified_inbox_v2",false)&&
+                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_verified_inbox_v3",false)&&
                                destination.isFile()){
                                 tmp.delete();return;
                             }
-                            if(!tmp.renameTo(destination)){
-                                // Android renameTo can reject replacing an
-                                // existing destination; keep the valid old
-                                // archive instead of deleting it.
-                                android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
+                            if(!promoteSavedArchive(tmp,destination)){
                                 tmp.delete();
                             }else{
-                                if(offscreen)
-                                    cachePrefs(a).edit().putBoolean(owner+"_verified_inbox_v2",true).apply();
+                                if(offscreen&&Boolean.TRUE.equals(ICON_CAPTURE_SUCCESS.get(w)))
+                                    cachePrefs(a).edit().putBoolean(owner+"_verified_inbox_v3",true).apply();
                                 android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
                             }
                         });
