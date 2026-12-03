@@ -124,8 +124,8 @@ jobs:
                   except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError): pass
                   time.sleep(1)
               raise AssertionError('Missing '+text+': '+xml[:3200])
-          def tap(text,button=False):
-              node=expect(text,button=button)
+          def tap(text,button=False,seconds=32):
+              node=expect(text,button=button,seconds=seconds)
               p=node.get('bounds').translate(str.maketrans('[],', '   ')).split()
               x1,y1,x2,y2=map(int,p)
               adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
@@ -428,21 +428,33 @@ jobs:
           print('PASS original inbox and two original conversation snapshots rendered in the real signed APK after force-stop offline')
           # Seed a synthetic attachment via the real picker, then reconnect to an isolated local test origin.
           # No real account, real recipient, or real site receives posts.
-          adb('shell','mkdir','-p','/sdcard/Download')
           photo=pathlib.Path('/tmp/72-QA-image.png')
           photo.write_bytes(png((8,155,110)))
-          adb('push',str(photo),'/sdcard/Download/'+photo.name)
-          adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/'+photo.name)
+          adb('push',str(photo),'/data/local/tmp/'+photo.name)
+          inserted=adb('shell','content','insert','--uri','content://media/external/images/media','--bind','_display_name:s:'+photo.name,'--bind','mime_type:s:image/png','--bind','relative_path:s:Pictures/','--bind','is_pending:i:1')
+          photo_uri=re.search(r'content://media/[^\s]+',inserted).group(0)
+          adb('shell','content write --uri '+photo_uri+' < /data/local/tmp/'+photo.name)
+          adb('shell','content','update','--uri',photo_uri,'--bind','is_pending:i:0')
+          print('Verified test photo in Android media library:',adb('shell','content','query','--uri',photo_uri,'--projection','_display_name:mime_type:_size'),flush=True)
           tap('singleAttachBtn')
           tap('Image')
           try:
               expect(photo.name,seconds=7)
           except AssertionError:
               tap('Show roots')
-              tap('Downloads')
+              tap('Images')
+              try:
+                  tap('Pictures',seconds=4)
+              except AssertionError:
+                  pass
+          try:
+              tap('List view',seconds=3)
+          except AssertionError:
+              pass
           tap(photo.name)
           expect(photo.name)
           tap('sendBtn')
+          time.sleep(2)
           # The chosen media is queued with an empty caption, never a synthetic text message.
           outbox_dir=saved.replace('offline-original-v3-','outbox-v1-')
           def outbox():
