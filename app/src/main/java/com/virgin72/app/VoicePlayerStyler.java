@@ -295,7 +295,7 @@ public final class VoicePlayerStyler {
         // This is a read-only local replica, not a functioning offline server.
         String js="(function(){"+
             "if(document.readyState!=='complete'||!document.body)return '';"+
-            "if(document.querySelector('.google-signin-wrap,input[type=password]'))return '';"+
+            "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return '';"+
             "if((document.body.innerText||'').trim().length<90)return '';"+
             "var clone=document.documentElement.cloneNode(true);"+
             "clone.querySelectorAll('script,iframe,object,embed,form,textarea,input,select,button,meta[http-equiv=refresh],link[rel=preload],link[rel=prefetch]').forEach(function(n){n.remove()});"+
