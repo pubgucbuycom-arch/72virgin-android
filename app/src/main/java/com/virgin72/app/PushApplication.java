@@ -49,6 +49,18 @@ public final class PushApplication extends Application implements Application.Ac
         // transition so "72Virgin" cannot appear in a half-laid-out WebView.
         // Keep the Build #219 offline landing and Cloudflare recovery intact.
         VoicePlayerStyler.showOfflineAtLaunch(a);
+        // Cold starts (including swipe-away from Recents) recreate WebView
+        // after onActivityCreated. Cookies and the WebView tree may not be
+        // ready on the first callback. Recheck the local account-owned archive
+        // after initialization instead of relying on in-memory WebView state.
+        // This does not navigate or refresh an already restored thread.
+        android.os.Handler startup=new android.os.Handler(android.os.Looper.getMainLooper());
+        for(int delayMs:new int[]{350,900,1800,3500,6000}){
+            startup.postDelayed(()->{
+                if(!a.isFinishing()&&!a.isDestroyed())
+                    VoicePlayerStyler.restoreColdStartOffline(a);
+            },delayMs);
+        }
         // Give a connected first install time to finish initial WebView loading.
         // On unreachable servers, show a native fallback
         // rather than exposing a blank WebView or the Chromium error page.
