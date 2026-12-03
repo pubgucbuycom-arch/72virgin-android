@@ -556,7 +556,7 @@
   window.__virginNativeGoogleInstalled=true;
   let activeHandler=null;
   const css=document.createElement('style');
-  css.textContent='.google-signin-wrap .g_id_signin{display:none!important}.virgin-native-google-btn{display:inline-flex;align-items:center;justify-content:center;gap:11px;width:300px;max-width:100%;min-height:42px;padding:8px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:22px;font:500 14px Arial,sans-serif;letter-spacing:.15px;cursor:pointer}.virgin-native-google-btn:active{background:#f1f3f4}.virgin-native-google-btn:focus-visible{outline:2px solid #4285f4;outline-offset:2px}.virgin-native-google-btn svg{width:20px;height:20px;flex:none}';
+  css.textContent='.google-signin-wrap.v72-native-google-ready .g_id_signin{display:none!important}.virgin-native-google-btn{display:inline-flex;align-items:center;justify-content:center;gap:11px;width:300px;max-width:100%;min-height:42px;padding:8px 14px;background:#fff;color:#3c4043;border:1px solid #dadce0;border-radius:22px;font:500 14px Arial,sans-serif;letter-spacing:.15px;cursor:pointer}.virgin-native-google-btn:active{background:#f1f3f4}.virgin-native-google-btn:focus-visible{outline:2px solid #4285f4;outline-offset:2px}.virgin-native-google-btn svg{width:20px;height:20px;flex:none}';
   (document.head||document.documentElement).appendChild(css);
   function error(message) {
     const guest=activeHandler==='handleChatGoogleSignIn';
@@ -591,7 +591,11 @@
         try{window.VirginGoogleSignIn.start();}
         catch(e){error('Google account picker unavailable. Please try again.');}
       });
+      // Keep the original login button visible until the APK replacement
+      // is in the DOM. Switching both in the same JS task prevents a
+      // temporary empty login region or a Google-button flash.
       original.parentNode.insertBefore(button,original);
+      wrap.classList.add('v72-native-google-ready');
     });
   }
   decorate();
