@@ -431,11 +431,17 @@ jobs:
           photo=pathlib.Path('/tmp/72-QA-image.png')
           photo.write_bytes(png((8,155,110)))
           adb('push',str(photo),'/data/local/tmp/'+photo.name)
-          inserted=adb('shell','content','insert','--uri','content://media/external/images/media','--bind','_display_name:s:'+photo.name,'--bind','mime_type:s:image/png','--bind','relative_path:s:Pictures/','--bind','is_pending:i:1')
-          photo_uri=re.search(r'content://media/[^\s]+',inserted).group(0)
+          # Android's content insert command does not print the inserted URI.
+          photo_store='content://media/external/images/media'
+          adb('shell','content','insert','--uri',photo_store,'--bind','_display_name:s:'+photo.name,'--bind','mime_type:s:image/png','--bind','relative_path:s:Pictures/')
+          index=adb('shell','content','query','--uri',photo_store,'--projection','_id:_display_name')
+          match=next((re.search(r'_id=(\d+)',row) for row in index.splitlines() if '_display_name='+photo.name in row),None)
+          assert match,('Missing seeded MediaStore photo',index)
+          photo_uri=photo_store+'/'+match.group(1)
           adb('shell','content write --uri '+photo_uri+' < /data/local/tmp/'+photo.name)
-          adb('shell','content','update','--uri',photo_uri,'--bind','is_pending:i:0')
-          print('Verified test photo in Android media library:',adb('shell','content','query','--uri',photo_uri,'--projection','_display_name:mime_type:_size'),flush=True)
+          photo_row=adb('shell','content','query','--uri',photo_uri,'--projection','_display_name:mime_type:_size')
+          print('Verified test photo in Android media library:',photo_row,flush=True)
+          assert '_size=0' not in photo_row and 'mime_type=image/png' in photo_row,photo_row
           tap('singleAttachBtn')
           tap('Image')
           try:
