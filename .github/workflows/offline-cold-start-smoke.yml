@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 281
+      - name: Install the exact signed APK from build 286
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47044657541 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47047017582 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -e
           cat > /tmp/offline_smoke.py <<'PY'
-          import base64,gzip,hashlib,json,pathlib,sqlite3,subprocess,time,xml.etree.ElementTree as ET
+          import base64,gzip,hashlib,itertools,json,pathlib,re,sqlite3,struct,subprocess,time,xml.etree.ElementTree as ET,zlib
           package='com.virgin72.app'
           datadir='/data/user/0/'+package
           def adb(*args):
@@ -300,10 +300,25 @@ jobs:
               'W+e9/na/ykVagbDvQa+qsSFnGc2jo7Ps6Cw7OsuOzrKjs+zoLDs6y/6fnGXmqbejr+zoKzv6yo6+sqOv7OgrO/rKjr6yo6/s'
               '6Cv79fjKvjn6yhq+sp//Dz98xXqJwQAA'
           )))
+          ids={'Alice':'aaaaaaaaaaaaaaaa','Bina':'bbbbbbbbbbbbbbbb'}
+          colours={'Alice':(188,35,92),'Bina':(28,145,129)}
+          def png(col):
+              def enc(k,v):
+                  return struct.pack('!I',len(v))+k+v+struct.pack('!I',zlib.crc32(k+v))
+              return b'\x89PNG\r\n\x1a\n'+enc(b'IHDR',struct.pack('!IIBBBBB',40,40,8,2,0,0,0))+enc(b'IDAT',zlib.compress((b'\0'+bytes(col)*40)*40))+enc(b'IEND',b'')
+          def new_avatar(name):
+              return '<div class="avatar"><img width="40" height="40" alt="Avatar '+name+'" style="width:40px;height:40px;border-radius:50%;display:block" data-offline-avatar="'+ids[name]+'"></div>'
+          for filename,names in [('inbox.html',['Alice','Bina']),('thread-77.html',['Alice']),('thread-88.html',['Bina'])]:
+              it=iter(names)
+              data[filename]=re.sub(r'<div class="avatar">.*?</div>',lambda m:new_avatar(next(it)),data[filename],count=len(names),flags=re.S)
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
               file.write_text(text)
               install_data(file,saved+'/'+key,uid,gid)
+          for name,k in ids.items():
+              filename='avatar-'+k+'.png'
+              file=pathlib.Path('/tmp/'+filename);file.write_bytes(png(colours[name]))
+              install_data(file,saved+'/'+filename,uid,gid)
           start()
           expect('Offline Alice fixture')
           pathlib.Path('/tmp/offline-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
@@ -313,9 +328,14 @@ jobs:
           expect('Previously loaded message A')
           expect('Voice Call')
           pathlib.Path('/tmp/offline-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-          tap('Back to chats')
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Offline Alice fixture')
+          expect('Offline Bina fixture')
+          print('PASS Android system Back returned to the original Chats list, not the launcher')
           tap('Offline Bina fixture')
           expect('Previously loaded message B')
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Offline Alice fixture')
           stop()
           start()
           tap('Offline Alice fixture')
