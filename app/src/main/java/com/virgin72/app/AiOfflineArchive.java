@@ -35,10 +35,10 @@ final class AiOfflineArchive {
         Thread t=new Thread(r,"72-ai-offline-disk");t.setDaemon(true);return t;
     });
     private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
-    private static String captureAsset;
+    private static String captureAsset, composerAsset;
     private static JSONObject settingsPanels;
     private static final class State {
-        String previousUrl="", liveOwner="", liveRoute="", temporaryUrl="";
+        String previousUrl="", liveOwner="", liveRoute="", temporaryUrl="", liveComposeGuard="";
         JSONObject temporaryShell;
         long capturedAt;
         boolean capturing;
@@ -60,6 +60,7 @@ final class AiOfflineArchive {
         JSONObject settingsChrome,aiChrome;
         String aiRoute="/",beforeTemporary="/";
         volatile boolean imageOpen;
+        final LinkedHashMap<String,String> drafts=new LinkedHashMap<>(8,0.75f,true);
         String route;
         long retryAt;
         boolean checking;
@@ -278,11 +279,22 @@ final class AiOfflineArchive {
         }catch(Exception ignored){captureAsset="";}
         return captureAsset;
     }
+    private static String composer(Context a){
+        if(composerAsset!=null)return composerAsset;
+        try(InputStream in=a.getAssets().open("ai_offline_composer.js")){
+            composerAsset=new String(readWithLimit(in,14000),StandardCharsets.UTF_8).trim();
+        }catch(Exception ignored){composerAsset="";}
+        return composerAsset;
+    }
     static void capture(Activity a,WebView live,String mode){
         if(live==null||mode==null||mode.isEmpty())return;
         final String url=live.getUrl(),route=routeFor(mode,url),owner=owner(mode);
         if(route.isEmpty()||owner.isEmpty())return;
         State state=state(a);
+        if(!state.liveComposeGuard.isEmpty()){
+            state.liveComposeGuard="";
+            try{live.evaluateJavascript("if(window.p72OfflineLiveCompose)window.p72OfflineLiveCompose.active=false;",null);}catch(Exception ignored){}
+        }
         long now=SystemClock.elapsedRealtime();
         if(state.capturing||(url.equals(state.previousUrl)&&now-state.capturedAt<UPDATE_EVERY))return;
         String asset=asset(a);if(asset.isEmpty())return;
@@ -361,9 +373,17 @@ final class AiOfflineArchive {
     }
     static boolean keepTemporary(Activity a,WebView live,String mode){
         State state=STATES.get(a);
-        return live!=null&&state!=null&&!state.temporaryUrl.isEmpty()&&
+        boolean keep=live!=null&&state!=null&&!state.temporaryUrl.isEmpty()&&
             state.temporaryUrl.equals(live.getUrl())&&"/temporary".equals(routeFor(mode,live.getUrl()))&&
             !state.liveOwner.isEmpty()&&state.liveOwner.equals(owner(mode));
+        if(keep&&!state.temporaryUrl.equals(state.liveComposeGuard)){
+            String js=composer(a);
+            if(!js.isEmpty())try{
+                live.evaluateJavascript(js+"(\"\",\"/temporary\",true);",null);
+                state.liveComposeGuard=state.temporaryUrl;
+            }catch(Exception ignored){}
+        }
+        return keep;
     }
     static boolean hasPanel(Activity a){
         State s=STATES.get(a);return s!=null&&s.panel!=null;
@@ -419,7 +439,7 @@ final class AiOfflineArchive {
         String preference=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).getString(owner,"");
         return "dark".equals(preference)||(!"light".equals(preference)&&snapshot.optBoolean("dark"));
     }
-    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route,boolean dark){
+    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route,boolean dark,String composerJs,String draft){
         String root=classes(j.optString("rootClass")),body=classes(j.optString("bodyClass")),css=j.optString("css");
         // The original signed-in AI renderer switches its body.dark class.
         body=body.replaceAll("(?:^| )dark(?= |$)","").trim();
@@ -433,7 +453,9 @@ final class AiOfflineArchive {
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
-            "<script nonce=\""+nonce+"\">"+(!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
+            "<script nonce=\""+nonce+"\">"+
+            (!composerJs.isEmpty()?composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);\n":"")+
+            (!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
             (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
                 JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
@@ -502,6 +524,20 @@ final class AiOfflineArchive {
             return state!=null&&state.panel==panel&&!a.isFinishing()&&!a.isDestroyed()&&
                 panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route)&&
                 panel.owner.equals(owner(panel.mode));
+        }
+        @android.webkit.JavascriptInterface public void draft(String route,String value){
+            Activity a=activity.get();
+            if(a==null||route==null||value==null||value.length()>100000)return;
+            a.runOnUiThread(()->{
+                State state=STATES.get(a);
+                if(state==null||state.panel!=panel||a.isDestroyed()||a.isFinishing()||
+                    !route.equals(panel.route)||settingsRoute(route)||!panel.owner.equals(owner(panel.mode)))return;
+                if(value.isEmpty())panel.drafts.remove(route);
+                else{
+                    panel.drafts.put(route,value);
+                    while(panel.drafts.size()>8)panel.drafts.remove(panel.drafts.keySet().iterator().next());
+                }
+            });
         }
         @android.webkit.JavascriptInterface public void view(boolean open){
             Activity a=activity.get();if(a==null)return;
@@ -732,6 +768,7 @@ final class AiOfflineArchive {
         }
         if("/temporary".equals(route)&&panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route))
             panel.beforeTemporary=panel.route;
+        if("/temporary".equals(panel.route)&&!"/temporary".equals(route))panel.drafts.remove("/temporary");
         panel.route=route;panel.retryAt=0;panel.checking=false;panel.imageOpen=false;
         panel.settingsChrome=j;
         if(!settingsRoute(route)&&!"/temporary".equals(route)){panel.aiRoute=route;panel.aiChrome=j;}
@@ -741,7 +778,8 @@ final class AiOfflineArchive {
         if(rows==null&&!temporary)rows=j.optJSONArray("historyRows");
         boolean dark=replayDark(a,panel.owner,j);
         panel.offline.setBackgroundColor(dark?0xff212121:0xffffffff);
-        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route,dark),"text/html","UTF-8",null);
+        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route,dark,
+            settingsRoute(route)?"":composer(a),panel.drafts.getOrDefault(route,"")),"text/html","UTF-8",null);
     }
     static boolean show(Activity a,WebView live,String mode){
         if(a.isDestroyed()||a.isFinishing())return false;
@@ -857,6 +895,15 @@ final class AiOfflineArchive {
         "if(typeof cgInitialLoading!=='undefined'&&cgInitialLoading)return '';"+
         "if(location.pathname.startsWith('/settings')&&document.querySelector('#cgFull')?.hidden)return '';"+
         "return 'signed';})()";
+    private static void restoreOfflineDraft(Activity a,Panel p,WebView w,String route,Runnable complete){
+        String draft=p.drafts.get(route),account=identity(p.mode,p.owner),url=w.getUrl();
+        if(draft==null||draft.isEmpty()||account.isEmpty()||settingsRoute(route)||url==null){complete.run();return;}
+        String script="(function(d,u,id){if(location.origin!=='https://chat.72virgin.com'||location.href!==u||"+
+            "typeof salaamHistoryScope72!=='string'||salaamHistoryScope72!==id||document.querySelector('.guest-shell,#guestSide'))return;"+
+            "var i=document.querySelector('#mainContainer #userInput');if(i&&!i.value){i.value=d;i.dispatchEvent(new Event('input',{bubbles:true}));}})("+
+            JSONObject.quote(draft)+","+JSONObject.quote(url)+","+JSONObject.quote(account)+")";
+        try{w.evaluateJavascript(script,result->complete.run());}catch(Exception e){complete.run();}
+    }
     static boolean reconnect(Activity a,WebView live){
         State s=STATES.get(a);
         if(s==null||s.panel==null||live==null)return false;
@@ -877,7 +924,7 @@ final class AiOfflineArchive {
                 if(a.isDestroyed()||s.panel!=p||!wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl()))){p.checking=false;return;}
                 if("\"guest\"".equals(result)){p.checking=false;hide(a);live.loadUrl(domain(p.mode)+("legacy".equals(p.mode)?"/chat":"/"));return;}
                 if(!"\"signed\"".equals(result)){p.checking=false;return;}
-                syncLiveTheme(a,live,p.mode,p.owner,()->{
+                syncLiveTheme(a,live,p.mode,p.owner,()->restoreOfflineDraft(a,p,live,wanted,()->{
                 p.checking=false;
                 if(a.isDestroyed()||s.panel!=p||!p.owner.equals(owner(p.mode))||
                    !wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl())))return;
@@ -887,7 +934,7 @@ final class AiOfflineArchive {
                            wanted.equals(p.route)&&wanted.equals(routeFor(p.mode,live.getUrl())))hide(a);
                     }
                 });else hide(a);
-                });
+                }));
             });
         }catch(Exception ignored){p.checking=false;}
         return true;
