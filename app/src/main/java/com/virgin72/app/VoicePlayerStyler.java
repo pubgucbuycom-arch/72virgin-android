@@ -224,7 +224,7 @@ public final class VoicePlayerStyler {
     }
     // Read the persisted website cookies to choose an offline landing.
     // Offline state does not confer authenticated access to server data.
-    private static boolean hasSavedLogin(Activity a) {
+    private static boolean hasSavedLogin(android.content.Context a) {
         try {
             String cookies=android.webkit.CookieManager.getInstance().getCookie("https://72virgin.com/");
             if(cookies==null)return false;

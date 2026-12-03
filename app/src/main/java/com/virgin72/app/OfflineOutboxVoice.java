@@ -27,7 +27,7 @@ final class OfflineOutboxVoice {
             else cancel();
             return;
         }
-        if(a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+        if(android.os.Build.VERSION.SDK_INT>=23&&a.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             a.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},8102);
             Toast.makeText(a,"Allow microphone access, then tap the mic again",Toast.LENGTH_LONG).show();
             return;
