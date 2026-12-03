@@ -10,6 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
       - name: Prepare Android emulator and start offline
         run: |
           set -e
@@ -38,6 +42,7 @@ jobs:
             sleep 10
           done
           adb install /tmp/signed/72Virgin-v30-release.apk
+          adb shell pm grant com.virgin72.app android.permission.POST_NOTIFICATIONS || true
       - name: Exercise real APK login and conversations with synthetic local test data
         run: |
           set -e
