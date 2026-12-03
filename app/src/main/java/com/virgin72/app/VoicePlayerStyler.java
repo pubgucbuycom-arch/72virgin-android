@@ -461,6 +461,10 @@ public final class VoicePlayerStyler {
         if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
            !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return;
         try{
+            // evaluateJavascript requires JS enabled. Enable it after the
+            // archived navigation has settled; its original on-load handlers
+            // have already been skipped while JS was disabled.
+            if(attempt==0)w.getSettings().setJavaScriptEnabled(true);
             w.evaluateJavascript("(function(){return !!(document.readyState!=='loading'&&document.body&&(document.body.innerText||'').trim().length>25)})()",ready->{
                 if(!"true".equals(ready)&&attempt<12){
                     MAIN.postDelayed(()->installOfflineClickHandling(a,w,attempt+1),550);
