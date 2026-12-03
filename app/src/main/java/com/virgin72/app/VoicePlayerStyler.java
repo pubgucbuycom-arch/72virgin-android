@@ -600,7 +600,7 @@ public final class VoicePlayerStyler {
         return tab!=null&&tab.matches("status|calls|notifications|feed|profile");
     }
 
-    private static String offlineTabPane(String tab,String saved,String storedHeading){
+    private static String offlineTabPane(String tab,String storedHeading){
         String title="profile".equals(tab)?"Me":tab.substring(0,1).toUpperCase(java.util.Locale.ROOT)+tab.substring(1);
         final String close="<button type=\"button\" class=\"tab-close-btn\" aria-label=\"Close\">×</button>";
         String heading;
@@ -619,18 +619,13 @@ public final class VoicePlayerStyler {
         }
         StringBuilder pane=new StringBuilder("<section id=\"p72OfflineTab\" class=\"p72-tab-offline\" hidden><div class=\"p72-offline-head panel-tab-page active\">");
         pane.append(heading).append("</div>");
-        if("profile".equals(tab)&&!saved.isEmpty()){
-            pane.append("<div class=\"p72-tab-data\">").append(saved).append("</div>");
-        }else{
-            if("profile".equals(tab))pane.append("<p class=\"p72-tab-caption\" role=\"status\">Waiting for internet</p>");
-            pane.append("<div role=\"img\" aria-label=\"Waiting for internet\" class=\"p72-skeleton-list p72-skeleton-").append(tab).append("\">");
-            for(int j=0;j<6;j++)pane.append("<div class=\"p72-sk-row\"><span class=\"p72-shimmer p72-sk-avatar\"></span><span class=\"p72-sk-lines\"><i class=\"p72-shimmer\"></i><i class=\"p72-shimmer p72-sk-short\"></i></span></div>");
-            pane.append("</div>");
-        }
+        pane.append("<div role=\"img\" aria-label=\"Waiting for internet\" class=\"p72-skeleton-list p72-skeleton-").append(tab).append("\">");
+        for(int j=0;j<6;j++)pane.append("<div class=\"p72-sk-row\"><span class=\"p72-shimmer p72-sk-avatar\"></span><span class=\"p72-sk-lines\"><i class=\"p72-shimmer\"></i><i class=\"p72-shimmer p72-sk-short\"></i></span></div>");
+        pane.append("</div>");
         return pane.append("</section>").toString();
     }
 
-    private static String originalDocument(String css,String markup,boolean dark,String outboxChat,String tab,String saved,String feedHeading){
+    private static String originalDocument(String css,String markup,boolean dark,String outboxChat,String tab,String tabHeading){
         if(css.isEmpty()||markup.isEmpty())return "";
         String nonce=java.util.UUID.randomUUID().toString().replace("-","");
         boolean compose=OfflineOutbox.chatOk(outboxChat);
@@ -638,7 +633,7 @@ public final class VoicePlayerStyler {
             +"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
             +"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: https://offline.72virgin.invalid; media-src https://offline.72virgin.invalid; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'nonce-"+nonce+"'\">"
             +"<style>"+css+(compose?OFFLINE_VOICE_CSS:"")+OFFLINE_TABS_CSS+"\n[data-static-icon]::before{content:none!important}.verified-badge-small i.fa-check:not([data-static-icon])::before,.verified-badge-large i.fa-check:not([data-static-icon])::before{content:'✓'!important;font-family:Arial,sans-serif!important;font-weight:900;color:#fff}.verified-badge-small [data-static-icon],.verified-badge-large [data-static-icon]{color:#fff!important}img[data-offline-avatar]:not([src]),img.v29-voice-avatar:not([src]){background:#edf1f4;color:transparent;font-size:0}</style></head><body"+(dark?" class=\"dark-mode\"":"")+(isOfflineTab(tab)?" data-p72-offline-tab=\""+tab+"\"":"")+(compose?" data-p72-outbox-chat=\""+outboxChat+"\"":"")+"><div class=\"container\"><div class=\"app-body\">"
-            +restoreOriginalAttachIcon(markup)+"</div></div>"+(isOfflineTab(tab)?offlineTabPane(tab,saved,feedHeading):"")
+            +restoreOriginalAttachIcon(markup)+"</div></div>"+(isOfflineTab(tab)?offlineTabPane(tab,tabHeading):"")
             +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+"</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+"</script>":"")+"</body></html>";
     }
     private static void captureVisibleContent(Activity a,WebView w){
@@ -779,10 +774,9 @@ public final class VoicePlayerStyler {
             if(!key.equals(composeChat)&&OfflineOutboxVoice.active())OfflineOutboxVoice.cancel();
             if(!key.equals(composeChat)){SAVED_RECONNECT_AT.remove(activity);RECOVERY_TARGET.remove(activity);}
             composeChat=key;
-            // Keep syncing the snapshots, but never display cached activity in these four tabs.
-            String saved="profile".equals(tab)?withCachedAvatars(activity,owner,snapshot(activity,owner,"tab-profile.html")):"";
-            String feedHeading=isOfflineTab(tab)&&!"profile".equals(tab)?snapshot(activity,owner,"tab-"+tab+"-heading.html"):"";
-            String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),page.charAt(0)=='D',key,tab,saved,feedHeading);
+            // Display only the original tab header and a skeleton, never a cached non-chat body.
+            String tabHeading=isOfflineTab(tab)&&!"profile".equals(tab)?snapshot(activity,owner,"tab-"+tab+"-heading.html"):"";
+            String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),page.charAt(0)=='D',key,tab,tabHeading);
             if(html.isEmpty())return false;
             offline.loadDataWithBaseURL(OFFLINE_SITE+"/",html,"text/html","UTF-8",null);
             inThread=name.startsWith("thread-");
