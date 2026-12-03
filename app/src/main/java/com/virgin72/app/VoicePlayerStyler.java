@@ -431,7 +431,7 @@ public final class VoicePlayerStyler {
                     clickedFriend=null;
                     try{
                         java.io.File tmp=new java.io.File(dest.getParentFile(),dest.getName()+".tmp.mht");
-                        prepareExactOfflineIcons(w,ignoredCount->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        prepareExactOfflineIcons(w,()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
                             restoreLiveOriginalIcons(w);
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
@@ -519,7 +519,7 @@ public final class VoicePlayerStyler {
         lastOriginalIconCapture=now;
         String script="(function(){"+
           "if(window.__v72FontsBusy||document.getElementById('__v72OriginalIconFonts')||document.readyState==='loading')return;"+
-          "window.__v72FontsBusy=true;window.__v72OriginalFontScanStarted=Date.now();"+
+          "window.__v72FontsBusy=true;"+
           "var faces=[],seen={};"+
           "function add(family,src,weight,style,base){"+
           "if(!family||!src||faces.length>100)return;"+
@@ -559,7 +559,7 @@ public final class VoicePlayerStyler {
           "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
           "try{localStorage.setItem('__v72OriginalIconFontCount',String(fonts.filter(Boolean).length))}catch(e){}"+
           "}"+
-          "}).catch(function(){}).then(function(){window.__v72FontsBusy=false;window.__v72OriginalFontScanFinished=true});"+
+          "}).catch(function(){}).then(function(){window.__v72FontsBusy=false});"+
           "})()";
         try{w.evaluateJavascript(script,null);}
         catch(Exception ex){android.util.Log.w("72VirginOffline","Original icon-font capture skipped",ex);}
@@ -568,7 +568,7 @@ public final class VoicePlayerStyler {
     // when Android WebView does not package the original icon font. This
     // does not invent or substitute a different icon: canvas rasterizes the
     // actual visible website glyph using its computed original font.
-    private static void prepareExactOfflineIcons(WebView w,java.util.function.Consumer<String> after){
+    private static void prepareExactOfflineIcons(WebView w,Runnable after){
         String js="(function(){"+
           "if(!document.body||window.__v72OriginalIconBackup)return 0;"+
           "var saved=[],style=document.createElement('style');"+
@@ -609,16 +609,15 @@ public final class VoicePlayerStyler {
           "el.style.setProperty('background-position','center','important');"+
           "el.style.setProperty('background-size','contain','important');"+
           "el.style.setProperty('color','transparent','important');"+
-          // Preserve the original element box. Min sizes shifted Group
-          // badges, wrapped text onto a second line and changed row height.
-          "el.style.setProperty('background-origin','content-box','important');"+
+          "el.style.setProperty('min-width',width+'px');"+
+          "el.style.setProperty('min-height',height+'px');"+
           "});"+
           "if(saved.length){document.head.appendChild(style);window.__v72OriginalIconBackup={saved:saved,style:style}}"+
           "return saved.length;})()";
         try{w.evaluateJavascript(js,result->{
             android.util.Log.i("72VirginOffline","Original rendered icons prepared: "+result);
-            after.accept(result);
-        });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.accept("0");}
+            after.run();
+        });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.run();}
     }
     private static void restoreLiveOriginalIcons(WebView w){
         if(w==null)return;
@@ -627,30 +626,7 @@ public final class VoicePlayerStyler {
           "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
         }catch(Exception ignored){}
     }
-    // Diagnostic markers are account-free and contain no page content.
-    // They explain why a first-run offline archive did not materialize.
-    private static void archiveStatus(Activity a,String status){
-        try{
-            a.getSharedPreferences("offline_archive_status",android.content.Context.MODE_PRIVATE)
-                .edit().putString("last",status)
-                .putLong("at",System.currentTimeMillis()).apply();
-            android.util.Log.i("72VirginOffline","Archive status: "+status);
-        }catch(Exception ignored){}
-    }
-    private static String lastArchiveStatus(Activity a){
-        try{
-            android.content.SharedPreferences p=a.getSharedPreferences("offline_archive_status",android.content.Context.MODE_PRIVATE);
-            String status=p.getString("last","No save attempt recorded");
-            long at=p.getLong("at",0);
-            if(at<=0)return status;
-            return status+" ("+java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
-                .format(new java.util.Date(at))+")";
-        }catch(Exception ex){return "Archive status unavailable";}
-    }
     private static void captureWebArchive(Activity a,WebView w){
-        captureWebArchive(a,w,false);
-    }
-    private static void captureWebArchive(Activity a,WebView w,boolean offscreen){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
         String url=w.getUrl();
         if(url==null||!(url.startsWith("https://72virgin.com/")||
@@ -658,56 +634,26 @@ public final class VoicePlayerStyler {
                 url.startsWith("https://www.72virgin.com/")))return;
         String owner=cacheOwner(a);
         java.io.File destination=archiveFile(a);
-        if(owner==null||destination==null){archiveStatus(a,"No account cache key");return;}
+        if(owner==null||destination==null)return;
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
-        // A plain archive may have missing fonts. Upgrade it once with
-        // pixels captured from the *original visible* icons while offscreen.
-        // Never replace a known icon-rich archive with an icon-less one.
-        if(offscreen&&hasOfflineArchive(a)&&
-           cachePrefs(a).getBoolean(owner+"_archive_icons_ready",false))return;
-        // Only refresh the original-chat archive occasionally. Earlier code
-        // replaced visible icons every 12 seconds, causing an inbox flash.
-        // A fresh first-run archive should still be captured immediately.
-        // Freeze Build #223's original icon-rich Chat appearance once an
-        // offline archive with captured icons exists. Never downgrade it
-        // by periodically saving a plain font-dependent WebArchive.
-        if(hasOfflineArchive(a)&&cachePrefs(a).getBoolean(owner+"_archive_icons_ready",false))
-            return;
-        if(!offscreen&&destination.isFile()&&destination.length()>1024&&
-           System.currentTimeMillis()-destination.lastModified()<300000)return;
         long now=android.os.SystemClock.elapsedRealtime();
-        if(!offscreen&&now-lastWebArchiveSave<4500)return;
+        if(now-lastWebArchiveSave<12000)return;
         lastWebArchiveSave=now;
         ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
-        archiveStatus(a,"Attempting Chats archive");
-        // Android may suspend WebView callbacks as soon as an Activity stops.
-        // A lost callback must not block ALL future offline saves.
-        MAIN.postDelayed(()->{
-            if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.remove(a))){
-                android.util.Log.w("72VirginOffline","Archive callback timed out; retry permitted");
-                restoreLiveOriginalIcons(w);
-            }
-        },15000);
         try{
             // Check the live page before capturing. Never archive the sign-in
             // form, a Chromium error page or an otherwise empty document.
             w.evaluateJavascript("(function(){"+
-                "if(document.readyState==='loading'||!document.body)return 'waiting for page';"+
+                "if(document.readyState==='loading'||!document.body)return false;"+
                 "var t=(document.body.innerText||'').trim();"+
-                "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return 'page not ready';"+
-                "function actuallyVisible(n){if(!n)return false;var c=getComputedStyle(n),r=n.getBoundingClientRect();return c.display!=='none'&&c.visibility!=='hidden'&&Number(c.opacity)>0&&r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;}"+
-                "var login=Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(actuallyVisible);"+
-                "var chatList=/search for friends/i.test(t)||!!document.querySelector('[placeholder*=friends], [placeholder*=Friends], .friends-list, .chat-list, .conversations-list');"+
-                "if(!chatList&&login)return 'visible sign in';"+
-                "if(!chatList)return 'not on Chats list';"+
-                // The initial plain archive must not be blocked forever by
-                // an inaccessible cross-origin font stylesheet. Its offscreen
-                // icon-rich version is saved as a separate quality upgrade.
-                "return 'ready';})()",result->{
-                    // An Activity may be finishing while Android writes the
-                    // offline archive. Do not discard valid captured content.
-                    if(!"\"ready\"".equals(result)||!owner.equals(cacheOwner(a))){
-                        archiveStatus(a,"Skipped: "+String.valueOf(result));
+                "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return false;"+
+                "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return false;"+
+                // Only the friends list belongs in the main archive. Never
+                // overwrite it with a single open conversation.
+                "if(Array.from(document.querySelectorAll('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input')).some(function(n){return !!n.getClientRects().length}))return false;"+
+                "return true;})()",result->{
+                    if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
+                        !owner.equals(cacheOwner(a))){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         return;
                     }
@@ -715,69 +661,27 @@ public final class VoicePlayerStyler {
                         java.io.File tmp=new java.io.File(destination.getParentFile(),destination.getName()+".tmp.mht");
                         // Chromium writes an MHTML archive of the actual
                         // rendered page, including styles and inline resources.
-                        // Onscreen saveWebArchive is visually inert: make a
-                        // durable first-visit backup while Chats is visible.
-                        // Only the offscreen pass rasterizes original icons.
-                        final int[] iconsCaptured=new int[]{0};
-                        Runnable save=()->{
-                            try{
-                                w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
-                                    if(offscreen)restoreLiveOriginalIcons(w);
-                                    ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                        prepareExactOfflineIcons(w,()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                            restoreLiveOriginalIcons(w);
+                            ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                             if(path==null||!owner.equals(cacheOwner(a))){
-                                archiveStatus(a,"Archive callback failed or account changed");
                                 tmp.delete();return;
                             }
                             if(tmp.length()<1024||tmp.length()>25000000){
-                                archiveStatus(a,"Archive rejected, bytes="+tmp.length());
-                                tmp.delete();return;
-                            }
-                            if(offscreen&&iconsCaptured[0]<1&&destination.isFile()){
-                                // A plain first-run archive is still better
-                                // than losing the previously visible chats.
-                                archiveStatus(a,"Icon upgrade unavailable; original backup preserved");
                                 tmp.delete();return;
                             }
                             if(!tmp.renameTo(destination)){
-                                // Keep the original valid archive if promotion
-                                // fails; a newer temporary file isn't enough.
-                                archiveStatus(a,"Cannot commit archive file");
                                 android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
                                 tmp.delete();
-                            }else{
-                                if(offscreen&&iconsCaptured[0]>0)
-                                    cachePrefs(a).edit().putBoolean(owner+"_archive_icons_ready",true).apply();
-                                archiveStatus(a,"Saved Chats archive, bytes="+destination.length()+
-                                    (iconsCaptured[0]>0?", original icons="+iconsCaptured[0]:""));
-                                android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
-                            }
-                                });
-                            }catch(Exception ex){
-                                ARCHIVE_SAVE_IN_PROGRESS.remove(a);
-                                archiveStatus(a,"Save failed: "+ex.getClass().getSimpleName());
-                                android.util.Log.w("72VirginOffline","Web archive save exception",ex);
-                            }
-                        };
-                        if(offscreen){
-                            // Build #219 showed the correct icons with this
-                            // technique. It was accidentally disabled in #227.
-                            // The rasterizer no longer sets min width/height,
-                            // so Group badge geometry stays untouched.
-                            prepareExactOfflineIcons(w,count->{
-                                try{iconsCaptured[0]=Integer.parseInt(count.replace("\"","").trim());}
-                                catch(Exception ignored){iconsCaptured[0]=0;}
-                                save.run();
-                            });
-                        }else save.run();
+                            }else android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                        }));
                     }catch(Exception ex){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
-                        archiveStatus(a,"Archive preparation failed: "+ex.getClass().getSimpleName());
                         android.util.Log.w("72VirginOffline","Original page archive failed",ex);
                     }
                 });
         }catch(Exception ex){
             ARCHIVE_SAVE_IN_PROGRESS.remove(a);
-            archiveStatus(a,"Archive probe failed: "+ex.getClass().getSimpleName());
             android.util.Log.w("72VirginOffline","Original page archive unavailable",ex);
         }
     }
@@ -1051,8 +955,6 @@ public final class VoicePlayerStyler {
         status.setText(failed
             ? (savedLogin?"Your login is saved, but no offline page was stored yet. Open Home online once to save it.":"The site could not load. Check internet and retry to sign in.")
             : (savedLogin?"Your login is saved. Open Home online once to keep a read-only offline copy.":"You are offline. Connect to the internet to sign in."));
-        if(savedLogin && failed)
-            status.setText(status.getText()+"\\n\\nCache status: "+lastArchiveStatus(a));
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
@@ -1111,12 +1013,6 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
-        // Prefer the persistent account-owned archive on the FIRST offline
-        // launch, rather than trusting a partially cached network document.
-        if(!hasConnection(a)&&hasSavedLogin(a)){
-            WebView offlineWeb=findWebView(a.getWindow().getDecorView());
-            if(offlineWeb!=null && restoreOfflineSnapshot(a,offlineWeb))return;
-        }
         // Cached original HTML is preferred, but blank offline content must
         // never be left visible. Inspect the page and keep native fallback
         // until a real document is ready.
@@ -1168,12 +1064,8 @@ public final class VoicePlayerStyler {
             showOfflineFallback(a,null);
             return;
         }
-        // Restore the saved original Chats page immediately when it already
-        // exists, even on the first airplane-mode startup after installation.
-        // The older delayed readiness probe could accept a transient stale
-        // WebView document and skip the archive until a SECOND launch.
-        WebView immediate=findWebView(a.getWindow().getDecorView());
-        if(immediate!=null&&restoreOfflineSnapshot(a,immediate))return;
+        // Never show synthetic Home/Chats tabs. Restore the captured original
+        // 72virgin.com DOM if WebView cannot load its own cached document.
         if(Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
         OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
         MAIN.postDelayed(()->{
@@ -1181,9 +1073,8 @@ public final class VoicePlayerStyler {
             if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
                 Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
             WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null){
-                if(!restoreOfflineSnapshot(a,w))checkStartupPage(a);
-            }else showOfflineFallback(a,null);
+            if(w!=null)checkStartupPage(a);
+            else showOfflineFallback(a,null);
         },1800);
     }
     private static void hideOfflineFallback(Activity a){
@@ -1193,11 +1084,6 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
-            // First offline startup: load private saved page directly, before
-            // any online URL/cache navigation or recurring check can race it.
-            if(w!=null&&hasSavedLogin(a)&&
-               !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a))&&
-               restoreOfflineSnapshot(a,w))return;
             // The original offline chat has already been validated: never
             // cover it again just because the periodic refresh runs.
             if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a))&&
@@ -1282,15 +1168,10 @@ public final class VoicePlayerStyler {
                         captureVisibleContent(a,w);
                         preserveOriginalIconFonts(a,w);
                         capturePageSnapshot(a,w);
-                        // A plain MHTML backup is saved during the FIRST
-                        // successful online visit. This never changes the live
-                        // DOM. Enhancing icons later is optional, not required
-                        // to get the first offline restore working.
                         captureWebArchive(a,w);
                         if(hasConnection(a)){
                             installFriendCapture(w);
-                            // Conversation MHTML rasterization is deferred to
-                            // onActivityStopped to avoid online inbox flashes.
+                            captureOpenedConversation(a,w);
                         }
                     }
                 }
@@ -1322,20 +1203,6 @@ public final class VoicePlayerStyler {
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
-    }
-    // Save the faithful chat+icons only when the screen is offstage.
-    // This preserves the exact offline appearance without changing any
-    // online icon layout while a user opens the chat inbox.
-    public static void captureOfflineAfterStop(Activity a){
-        if(a==null||a.isDestroyed()||
-           !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
-           !hasConnection(a)||!hasSavedLogin(a))return;
-        WebView w=findWebView(a.getWindow().getDecorView());
-        if(w==null)return;
-        // Archive capture itself performs the signed-in page checks.
-        captureWebArchive(a,w,true);
-        // Opened conversations also receive their own saved archives.
-        captureOpenedConversation(a,w);
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
