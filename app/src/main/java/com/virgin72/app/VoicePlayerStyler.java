@@ -277,7 +277,7 @@ public final class VoicePlayerStyler {
     }
     private static boolean hasOfflineSnapshot(Activity a){
         java.io.File f=snapshotFile(a);
-        return f!=null&&f.isFile()&&f.length()>256&&f.length()<1500000;
+        return f!=null&&f.isFile()&&f.length()>256&&f.length()<4000000;
     }
     private static void capturePageSnapshot(Activity a,WebView w){
         if(!hasConnection(a)||!hasSavedLogin(a)||w==null)return;
@@ -288,15 +288,15 @@ public final class VoicePlayerStyler {
         final String owner=cacheOwner(a);
         if(owner==null)return;
         long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastHtmlSnapshot<7000)return;
+        if(now-lastHtmlSnapshot<3500)return;
         lastHtmlSnapshot=now;
         // Snapshot *rendered* DOM after online JavaScript has populated it.
         // Exclude credentials, scripts, form fields, event handlers and embeds.
         // This is a read-only local replica, not a functioning offline server.
         String js="(function(){"+
-            "if(document.readyState!=='complete'||!document.body)return '';"+
+            "if(document.readyState==='loading'||!document.body)return '';"+
             "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return '';"+
-            "if((document.body.innerText||'').trim().length<90)return '';"+
+            "if((document.body.innerText||'').trim().length<35)return '';"+
             "var clone=document.documentElement.cloneNode(true);"+
             "clone.querySelectorAll('script,iframe,object,embed,form,textarea,input,select,button,meta[http-equiv=refresh],link[rel=preload],link[rel=prefetch]').forEach(function(n){n.remove()});"+
             "clone.querySelectorAll('*').forEach(function(n){"+
@@ -314,7 +314,10 @@ public final class VoicePlayerStyler {
                     Object value=new org.json.JSONTokener(result).nextValue();
                     if(!(value instanceof String))return;
                     String html=(String)value;
-                    if(html.length()<500||html.length()>900000)return;
+                    if(html.length()<350||html.length()>3500000){
+                        android.util.Log.w("72VirginOffline","HTML snapshot length rejected: "+html.length());
+                        return;
+                    }
                     // Jsoup strips executable content and javascript: URLs.
                     org.jsoup.nodes.Document doc=org.jsoup.Jsoup.parse(html,"https://72virgin.com/");
                     doc.select("script,iframe,object,embed,form,input,textarea,select,button,meta[http-equiv=refresh]").remove();
@@ -335,12 +338,16 @@ public final class VoicePlayerStyler {
                     if(f==null)return;
                     java.io.File tmp=new java.io.File(f.getParentFile(),f.getName()+".tmp");
                     byte[] bytes=doc.outerHtml().getBytes(StandardCharsets.UTF_8);
-                    if(bytes.length>1000000)return;
+                    if(bytes.length>3800000){
+                        android.util.Log.w("72VirginOffline","HTML snapshot too large: "+bytes.length);
+                        return;
+                    }
                     try(java.io.FileOutputStream out=new java.io.FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}
                     if(!tmp.renameTo(f)){
                         try(java.io.FileOutputStream out=new java.io.FileOutputStream(f)){out.write(bytes);}
                         tmp.delete();
                     }
+                    android.util.Log.i("72VirginOffline","Saved private offline page: "+bytes.length+" bytes");
                 }catch(Exception ex){android.util.Log.w("72VirginOffline","HTML snapshot skipped",ex);}
             });
         }catch(Exception ex){android.util.Log.w("72VirginOffline","HTML snapshot unavailable",ex);}
@@ -349,7 +356,10 @@ public final class VoicePlayerStyler {
         if(w==null||hasConnection(a)||!hasSavedLogin(a))return false;
         if(Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return true;
         java.io.File f=snapshotFile(a);
-        if(f==null||!hasOfflineSnapshot(a))return false;
+        if(f==null||!hasOfflineSnapshot(a)){
+            android.util.Log.i("72VirginOffline","No saved offline page yet; open Home online after installing update");
+            return false;
+        }
         try{
             byte[] bytes=new byte[(int)f.length()];
             try(java.io.FileInputStream in=new java.io.FileInputStream(f)){
@@ -517,8 +527,8 @@ public final class VoicePlayerStyler {
         android.widget.TextView status=new android.widget.TextView(a);
         boolean failed=Boolean.TRUE.equals(STARTUP_FAILED.get(a));
         status.setText(failed
-            ? (savedLogin?"Your login is saved. Unable to reconnect right now. Check your internet and retry.":"The site could not load. Check internet and retry to sign in.")
-            : (savedLogin?"You are offline. Your login is saved. Reconnect to continue your chats.":"You are offline. Connect to the internet to sign in."));
+            ? (savedLogin?"Your login is saved, but no offline page was stored yet. Open Home online once to save it.":"The site could not load. Check internet and retry to sign in.")
+            : (savedLogin?"Your login is saved. Open Home online once to keep a read-only offline copy.":"You are offline. Connect to the internet to sign in."));
         status.setTextSize(14);
         status.setTextColor(android.graphics.Color.rgb(90,101,119));
         status.setGravity(android.view.Gravity.CENTER);
