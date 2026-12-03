@@ -506,6 +506,62 @@ public final class VoicePlayerStyler {
             w.evaluateJavascript(js,null);
         }catch(Exception ex){android.util.Log.w("72VirginOffline","Offline navigation unavailable",ex);}
     }
+    // Exact icon fonts from the loaded 72virgin.com stylesheets, never
+    // lookalike icons. Store font bytes as inline @font-face declarations in
+    // the page before saving its archive. Private account archive keeps them
+    // after WebView HTTP cache eviction and device restarts.
+    private static long lastOriginalIconCapture;
+    private static void preserveOriginalIconFonts(Activity a,WebView w){
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a)||!isTrustedPage(w))return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastOriginalIconCapture<20000)return;
+        lastOriginalIconCapture=now;
+        String script="(function(){"+
+          "if(window.__v72FontsBusy||document.readyState==='loading')return;"+
+          "window.__v72FontsBusy=true;"+
+          "var faces=[],seen={};"+
+          "function add(family,src,weight,style,base){"+
+          "if(!family||!src||faces.length>100)return;"+
+          "var m=/url\\(\\s*(['\\\"]?)([^)\\\"']+)\\1\\s*\\)/i.exec(src);"+
+          "if(!m)return;"+
+          "var url;try{url=new URL(m[2],base||location.href).href}catch(e){return}"+
+          "if(!/^https:\\/\\//i.test(url)&&!url.startsWith('data:'))return;"+
+          "var f=family.replace(/^['\\\"]|['\\\"]$/g,'').trim();"+
+          "var key=f+'|'+url;if(seen[key])return;seen[key]=true;"+
+          "faces.push({family:f,url:url,weight:weight||'normal',style:style||'normal'});"+
+          "}"+
+          "function scan(sheet){try{Array.from(sheet.cssRules||[]).forEach(function(r){"+
+          "if(r.cssRules){try{Array.from(r.cssRules).forEach(function(x){if(x.type===5)add(x.style.fontFamily,x.style.src,x.style.fontWeight,x.style.fontStyle,sheet.href)})}catch(e){}}"+
+          "if(r.type===5)add(r.style.fontFamily,r.style.src,r.style.fontWeight,r.style.fontStyle,sheet.href);"+
+          "if(r.styleSheet)scan(r.styleSheet);"+
+          "});}catch(e){}}"+
+          "Array.from(document.styleSheets).forEach(scan);"+
+          "var links=Array.from(document.querySelectorAll('link[rel~=stylesheet][href]')).slice(0,20);"+
+          "Promise.all(links.map(function(l){return fetch(l.href,{credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(css){"+
+          "if(css.length>1300000)return;var rx=/@font-face\\s*\\{([^}]+)\\}/gi,m;"+
+          "while((m=rx.exec(css))!==null){var x=m[1],fm=/font-family\\s*:\\s*([^;]+)/i.exec(x),sm=/src\\s*:\\s*([^;]+)/i.exec(x),wm=/font-weight\\s*:\\s*([^;]+)/i.exec(x),st=/font-style\\s*:\\s*([^;]+)/i.exec(x);"+
+          "if(fm&&sm)add(fm[1].trim(),sm[1].trim(),wm?wm[1].trim():'normal',st?st[1].trim():'normal',l.href);"+
+          "}}).catch(function(){})})).then(function(){"+
+          "faces.sort(function(a,b){var x=/icon|awesome|fa-|solid|brands|bootstrap|material|remix|phosphor|feather|icomoon|ionicon|boxicon/i;return Number(x.test(b.family+' '+b.url))-Number(x.test(a.family+' '+a.url))});"+
+          "return Promise.all(faces.slice(0,24).map(function(f){return fetch(f.url,{credentials:'same-origin'}).then(function(r){if(!r.ok)return null;var len=Number(r.headers.get('content-length')||0);if(len>450000)return null;return r.blob()}).then(function(blob){"+
+          "if(!blob||blob.size>450000)return null;return new Promise(function(resolve){var reader=new FileReader();reader.onload=function(){resolve({f:f,data:String(reader.result)})};reader.onerror=function(){resolve(null)};reader.readAsDataURL(blob)})"+
+          "}).catch(function(){return null})}));"+
+          "}).then(function(fonts){"+
+          "var css='',total=0;fonts.forEach(function(item){if(!item||!/^data:font\\/|^data:application\\/(?:font|octet-stream)/i.test(item.data))return;"+
+          "var f=item.f,fn=f.family.replace(/['\\\"<>]/g,'').slice(0,100);"+
+          "var weight=/^(normal|bold|[1-9]00)$/.test(f.weight)?f.weight:'normal';"+
+          "var style=/^(normal|italic|oblique)$/.test(f.style)?f.style:'normal';"+
+          "var rule='@font-face{font-family:\\"'+fn+'\\";src:url('+item.data+') format(\\"woff2\\");font-weight:'+weight+';font-style:'+style+';font-display:block}';"+
+          "if(total+rule.length>2500000)return;total+=rule.length;css+=rule;"+
+          "});"+
+          "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
+          "try{localStorage.setItem('__v72OriginalIconFontCount',String(fonts.filter(Boolean).length))}catch(e){}"+
+          "}"+
+          "}).catch(function(){}).then(function(){window.__v72FontsBusy=false});"+
+          "})()";
+        try{w.evaluateJavascript(script,null);}
+        catch(Exception ex){android.util.Log.w("72VirginOffline","Original icon-font capture skipped",ex);}
+    }
     private static void captureWebArchive(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
         String url=w.getUrl();
@@ -1045,6 +1101,7 @@ public final class VoicePlayerStyler {
                             android.webkit.CookieManager.getInstance().flush();
                         }
                         captureVisibleContent(a,w);
+                        preserveOriginalIconFonts(a,w);
                         capturePageSnapshot(a,w);
                         captureWebArchive(a,w);
                         if(hasConnection(a)){
