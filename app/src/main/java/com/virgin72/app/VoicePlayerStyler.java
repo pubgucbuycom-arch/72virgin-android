@@ -505,7 +505,11 @@ public final class VoicePlayerStyler {
               "document.addEventListener('click',function(e){"+
               "var row=e.target;for(var i=0;i<5&&row;i++,row=row.parentElement){"+
               "var text=(row.innerText||'').replace(/\\s+/g,' ').trim();"+
-              "var found=names.find(function(n){return text===n||text.indexOf(n+' ')==0||text.indexOf(n+'\\n')==0});"+
+              "var label=row.querySelector&&row.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
+              "var head=(label?label.innerText:'').replace(/\\s+/g,' ').trim();"+
+              "var found=names.find(function(n){return head===n||text===n||"+
+                 "text.indexOf(n+' ')==0||text.indexOf(n+'\\n')==0||"+
+                 "text.indexOf(' '+n+' ' )>=0||text.endsWith(' '+n)});"+
               "if(found){e.preventDefault();e.stopImmediatePropagation();"+
               "VirginOfflineArchive.openFriend(found);return;}}"+
               "},true);"+
@@ -1097,6 +1101,13 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
+        // A saved, account-owned Inbox archive takes precedence over a
+        // partially cached network page. Do not accept a stale WebView as
+        // "ready" and skip restoring the actual offline Inbox.
+        if(!hasConnection(a)&&hasSavedLogin(a)){
+            WebView saved=findWebView(a.getWindow().getDecorView());
+            if(saved!=null&&restoreOfflineSnapshot(a,saved))return;
+        }
         // Cached original HTML is preferred, but blank offline content must
         // never be left visible. Inspect the page and keep native fallback
         // until a real document is ready.
@@ -1148,8 +1159,11 @@ public final class VoicePlayerStyler {
             showOfflineFallback(a,null);
             return;
         }
-        // Never show synthetic Home/Chats tabs. Restore the captured original
-        // 72virgin.com DOM if WebView cannot load its own cached document.
+        // On every offline cold start, restore the real saved Inbox BEFORE
+        // Chromium's incomplete network cache can take over its WebView.
+        // This retains the existing user-specific conversation archive.
+        WebView immediate=findWebView(a.getWindow().getDecorView());
+        if(immediate!=null&&restoreOfflineSnapshot(a,immediate))return;
         if(Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
         OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
         MAIN.postDelayed(()->{
@@ -1157,8 +1171,9 @@ public final class VoicePlayerStyler {
             if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
                 Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
             WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null)checkStartupPage(a);
-            else showOfflineFallback(a,null);
+            if(w!=null){
+                if(!restoreOfflineSnapshot(a,w))checkStartupPage(a);
+            }else showOfflineFallback(a,null);
         },1800);
     }
     private static void hideOfflineFallback(Activity a){
