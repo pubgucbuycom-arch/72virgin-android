@@ -563,6 +563,68 @@ public final class VoicePlayerStyler {
         try{w.evaluateJavascript(script,null);}
         catch(Exception ex){android.util.Log.w("72VirginOffline","Original icon-font capture skipped",ex);}
     }
+    // Preserve exact *rendered* icon glyph pixels in offline MHTML, even
+    // when Android WebView does not package the original icon font. This
+    // does not invent or substitute a different icon: canvas rasterizes the
+    // actual visible website glyph using its computed original font.
+    private static void prepareExactOfflineIcons(WebView w,Runnable after){
+        String js="(function(){"+
+          "if(!document.body||window.__v72OriginalIconBackup)return 0;"+
+          "var saved=[],style=document.createElement('style');"+
+          "style.id='__v72ExactOfflineIconRules';"+
+          "style.textContent='[data-v72-exact-icon]::before,[data-v72-exact-icon]::after{content:none!important}';"+
+          "var nodes=document.querySelectorAll('i,[class*=\\\"fa-\\\"],[class*=\\\"icon-\\\"],[class*=\\\"material-icons\\\"],[class*=\\\"bi-\\\"],svg');"+
+          "Array.from(nodes).slice(0,300).forEach(function(el){"+
+          "if(el.tagName.toLowerCase()==='svg')return;"+
+          "var c=getComputedStyle(el),p=getComputedStyle(el,'::before'),q=getComputedStyle(el,'::after');"+
+          "var f=null,glyph='';"+
+          "function clean(x){if(!x||x==='normal'||x==='none')return '';"+
+          "if((x[0]==='\\\"'&&x[x.length-1]==='\\\"')||(x[0]===\\\"'\\\"&&x[x.length-1]===\\\"'\\\"))x=x.slice(1,-1);return x}"+
+          "var pc=clean(p.content),qc=clean(q.content);"+
+          "if(pc&&pc.length<=4){glyph=pc;f=p}else if(qc&&qc.length<=4){glyph=qc;f=q}"+
+          "else if(el.children.length===0){var raw=(el.textContent||'').trim();"+
+          "if(raw.length>0&&raw.length<=3){glyph=raw;f=c}}"+
+          "if(!glyph||!f)return;"+
+          "var family=f.fontFamily||c.fontFamily||'';"+
+          "var isIcon=/awesome|icon|material|remix|bootstrap|phosphor|solid|brands|icomoon|ionicon|boxicon/i.test(family+' '+el.className);"+
+          "if(!isIcon&&!/[\\uE000-\\uF8FF]/.test(glyph))return;"+
+          "var size=parseFloat(f.fontSize||c.fontSize)||18;"+
+          "if(size<8||size>80)return;"+
+          "var canvas=document.createElement('canvas'),scale=2,pad=5;"+
+          "var width=Math.min(180,Math.max(22,Math.ceil(size*glyph.length*1.15+pad*2)));"+
+          "var height=Math.min(180,Math.max(22,Math.ceil(size*1.55+pad*2)));"+
+          "canvas.width=width*scale;canvas.height=height*scale;"+
+          "var ctx=canvas.getContext('2d');if(!ctx)return;ctx.scale(scale,scale);"+
+          "ctx.fillStyle=f.color||c.color||'#777';"+
+          "ctx.font=(f.fontStyle||'normal')+' '+(f.fontWeight||'normal')+' '+size+'px '+family;"+
+          "ctx.textAlign='center';ctx.textBaseline='middle';"+
+          "ctx.fillText(glyph,width/2,height/2);"+
+          "var data;try{data=canvas.toDataURL('image/png')}catch(e){return}"+
+          "if(!data||data.length<180)return;"+
+          "saved.push({el:el,css:el.style.cssText,attr:el.getAttribute('data-v72-exact-icon')});"+
+          "el.setAttribute('data-v72-exact-icon','1');"+
+          "el.style.setProperty('background-image','url('+data+')','important');"+
+          "el.style.setProperty('background-repeat','no-repeat','important');"+
+          "el.style.setProperty('background-position','center','important');"+
+          "el.style.setProperty('background-size','contain','important');"+
+          "el.style.setProperty('color','transparent','important');"+
+          "el.style.setProperty('min-width',width+'px');"+
+          "el.style.setProperty('min-height',height+'px');"+
+          "});"+
+          "if(saved.length){document.head.appendChild(style);window.__v72OriginalIconBackup={saved:saved,style:style}}"+
+          "return saved.length;})()";
+        try{w.evaluateJavascript(js,result->{
+            android.util.Log.i("72VirginOffline","Original rendered icons prepared: "+result);
+            after.run();
+        });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.run();}
+    }
+    private static void restoreLiveOriginalIcons(WebView w){
+        if(w==null)return;
+        try{w.evaluateJavascript("(function(){var b=window.__v72OriginalIconBackup;if(!b)return;"+
+          "b.saved.forEach(function(e){e.el.style.cssText=e.css;if(e.attr===null)e.el.removeAttribute('data-v72-exact-icon');else e.el.setAttribute('data-v72-exact-icon',e.attr)});"+
+          "if(b.style&&b.style.parentNode)b.style.remove();delete window.__v72OriginalIconBackup;})()",null);
+        }catch(Exception ignored){}
+    }
     private static void captureWebArchive(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
         String url=w.getUrl();
@@ -598,7 +660,8 @@ public final class VoicePlayerStyler {
                         java.io.File tmp=new java.io.File(destination.getParentFile(),destination.getName()+".tmp.mht");
                         // Chromium writes an MHTML archive of the actual
                         // rendered page, including styles and inline resources.
-                        w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                        prepareExactOfflineIcons(w,()->w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                            restoreLiveOriginalIcons(w);
                             ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                             if(path==null||!owner.equals(cacheOwner(a))){
                                 tmp.delete();return;
@@ -610,7 +673,7 @@ public final class VoicePlayerStyler {
                                 android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
                                 tmp.delete();
                             }else android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
-                        });
+                        }));
                     }catch(Exception ex){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         android.util.Log.w("72VirginOffline","Original page archive failed",ex);
