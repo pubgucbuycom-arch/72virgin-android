@@ -35,7 +35,7 @@ final class AiOfflineArchive {
         Thread t=new Thread(r,"72-ai-offline-disk");t.setDaemon(true);return t;
     });
     private static final android.os.Handler MAIN=new android.os.Handler(android.os.Looper.getMainLooper());
-    private static String captureAsset, composerAsset;
+    private static String captureAsset, composerAsset, drawerAsset;
     private static JSONObject settingsPanels;
     private static final class State {
         String previousUrl="", liveOwner="", liveRoute="", temporaryUrl="", liveComposeGuard="";
@@ -286,10 +286,17 @@ final class AiOfflineArchive {
         }catch(Exception ignored){composerAsset="";}
         return composerAsset;
     }
+    private static String drawerScript(Context a){
+        if(drawerAsset!=null)return drawerAsset;
+        try(InputStream in=a.getAssets().open("ai_sidebar_navigation.js")){
+            drawerAsset=new String(readWithLimit(in,12000),StandardCharsets.UTF_8);
+        }catch(Exception ignored){drawerAsset="";}
+        return drawerAsset;
+    }
     static void capture(Activity a,WebView live,String mode){
         if(live==null||mode==null||mode.isEmpty())return;
         final String url=live.getUrl(),route=routeFor(mode,url),owner=owner(mode);
-        if(route.isEmpty()||owner.isEmpty())return;
+        if(route.isEmpty())return;
         State state=state(a);
         if(!state.liveComposeGuard.isEmpty()){
             state.liveComposeGuard="";
@@ -297,6 +304,9 @@ final class AiOfflineArchive {
         }
         long now=SystemClock.elapsedRealtime();
         if(state.capturing||(url.equals(state.previousUrl)&&now-state.capturedAt<UPDATE_EVERY))return;
+        String sidebar=drawerScript(a);
+        if(!sidebar.isEmpty())try{live.evaluateJavascript(sidebar,null);}catch(Exception ignored){}
+        if(owner.isEmpty()){state.previousUrl=url;state.capturedAt=now;return;}
         String asset=asset(a);if(asset.isEmpty())return;
         state.previousUrl=url;state.capturedAt=now;state.capturing=true;
         syncLiveTheme(a,live,mode,owner,()->{});
@@ -446,11 +456,12 @@ final class AiOfflineArchive {
         if(dark)body=(body+" dark").trim();
         int scroll=Math.max(0,Math.min(1000000,j.optInt("scrollTop")));
         if(css.toLowerCase(Locale.ROOT).contains("</style"))css="";
-        return "<!doctype html><html class=\""+root+"\" style=\""+styleAttr(j.optString("rootStyle"))+"\"><head><meta charset=\"utf-8\">"+
+        return "<!doctype html><html class=\""+(root+" p72ArchiveDrawerBoot").trim()+"\" style=\""+styleAttr(j.optString("rootStyle"))+"\"><head><meta charset=\"utf-8\">"+
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"+
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'\">"+
             "<style>"+css+"\n.p72-offline-label{position:fixed;bottom:env(safe-area-inset-bottom,0px);right:6px;z-index:2147483600;background:#222;color:#fff;border-radius:6px;padding:2px 6px;font:11px system-ui;pointer-events:none;opacity:.75}"+
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
+            "html.p72ArchiveDrawerBoot #sidebar,html.p72ArchiveDrawerBoot #mainContainer,html.p72ArchiveDrawerBoot #backdrop{transition:none!important}"+
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
             (!composerJs.isEmpty()?"<script nonce=\""+nonce+"\">"+composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);</script>":"")+
@@ -481,6 +492,7 @@ final class AiOfflineArchive {
         "(function(){function menu(on){var s=document.getElementById('sidebar'),o=document.getElementById('backdrop'),m=document.getElementById('mainContainer'),t=document.getElementById('cgSidebar'),h=document.getElementById('headerToggle');"+
         "if(s)s.classList.toggle('open',on);if(o)o.classList.toggle('show',on);if(m)m.classList.toggle('cg-side-open',on);"+
         "if(t)t.setAttribute('aria-expanded',on?'true':'false');if(h)h.style.display=on?'none':'';}"+
+        "menu(false);requestAnimationFrame(function(){document.documentElement.classList.remove('p72ArchiveDrawerBoot');});"+
         "var settingsTheme=document.querySelector('#cgFull #cgThemeSelect');"+
         "if(settingsTheme){for(var option of Array.from(settingsTheme.options)){var name=option.textContent.trim().toLowerCase();if(name==='light'||name==='dark')option.value=name;else option.remove();}"+
         "if(settingsTheme.options.length===2){settingsTheme.disabled=false;settingsTheme.removeAttribute('aria-disabled');}else settingsTheme=null;}"+
@@ -499,7 +511,7 @@ final class AiOfflineArchive {
         "document.addEventListener('click',function(e){if(messageAction(e))return;var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
         "e.preventDefault();e.stopImmediatePropagation();var r=n.getAttribute('data-p72-route'),x=n.getAttribute('data-p72-action');"+
         "if(n.matches('#themeBtn,#sidebar button[title=\"Change theme\"],#p72Rail button[title=\"Change theme\"]'))setTheme(!document.body.classList.contains('dark'));"+
-        "else if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
+        "else if(r&&r.charAt(0)==='/'){menu(false);location.href='/open?path='+encodeURIComponent(r);}"+
         "else if(x==='history-online')location.href='/open?history=online';"+
         "else if(x==='settings-back')location.href='/open?back=settings';"+
         "else if(x==='temporary-back')location.href='/open?back=temporary';"+
