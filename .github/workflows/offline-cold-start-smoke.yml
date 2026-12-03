@@ -12,7 +12,7 @@ jobs:
     env:
       ANDROID_AVD_HOME: /tmp/72virgin-avds
       ANDROID_USER_HOME: /tmp/72virgin-android-user
-      P72_QA_TABS_LAYOUT_ONLY: '1'
+      P72_QA_TABS_LAYOUT_ONLY: '0'
     steps:
       - name: Verify background tab snapshots without opening any tab
         run: |
@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 316
+      - name: Install the exact signed APK from build 321
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47095293354 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47098691568 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -370,6 +370,7 @@ jobs:
           data['tab-status.html']='<section class="panel-tab-page active"><div class="tab-header"><h2><i class="p72-status-dot" aria-hidden="true"></i>Status</h2><button class="tab-close-btn">×</button></div><div class="tab-body"><div class="my-status-item" style="display:flex;align-items:center;gap:12px;padding:15px"><img class="status-avatar" alt="Your status"><p>Cached status fixture</p><button class="status-add-btn">+ Add</button></div></div></section>'
           data['tab-notifications.html']='<section><p>Cached unread notification fixture</p></section>'
           data['tab-profile.html']='<section><p>Cached profile fixture</p></section>'
+          data['tab-feed.html']='<section><p>Cached feed fixture</p></section>'
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
               file.write_text(text)
@@ -383,9 +384,10 @@ jobs:
           pathlib.Path('/tmp/offline-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           for label in ('Chats','Status','Calls','Notifications','Feed','Me'):
               expect(label)
-          for tab, marker in [('Status','Cached status fixture'),('Calls','Cached missed call fixture'),('Notifications','Cached unread notification fixture'),('Feed','Waiting for internet'),('Me','Cached profile fixture')]:
+          for tab, marker in [('Status','Cached status fixture'),('Calls','Cached missed call fixture'),('Notifications','Cached unread notification fixture'),('Feed','Cached feed fixture'),('Me','Cached profile fixture')]:
               tap(tab)
-              caption=expect(marker)
+              caption=expect('Waiting for internet')
+              assert marker not in adb('exec-out','cat','/sdcard/offline-smoke.xml'),(tab,'cached content was visible')
               top=int(re.findall(r'\d+',caption.get('bounds'))[1])
               assert top<160,(tab,caption.get('bounds'))
               footer=expect('Chats')
@@ -403,7 +405,7 @@ jobs:
                   pathlib.Path('/tmp/offline-calls-cached.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
-          print('PASS Android offline tabs retain top header and close controls, bottom navigation, and correctly placed saved content or skeleton',flush=True)
+          print('PASS all five non-chat tabs show a skeleton even with cached data; original top and bottom bars stay put; Chats still shows saved threads',flush=True)
           if __import__('os').environ.get('P72_QA_TABS_LAYOUT_ONLY')=='1':
               raise SystemExit(0)
           tap('Offline Alice fixture')
@@ -556,7 +558,10 @@ jobs:
                       if 'offline_outbox_v1' in q: capability_probes.append(self.path);return self.send_error(403)
                       return self.reply('application/json','{"success":false}')
                   key=q.get('chat',[''])[0]
-                  if urllib.parse.urlparse(self.path).path!='/':return self.send_error(404)
+                  path=urllib.parse.urlparse(self.path).path
+                  if path=='/profile/4242':
+                      return self.reply('text/html','<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href=\'/feed\'">Profile back</button><h1>Own profile fixture</h1></header></main>')
+                  if path!='/':return self.send_error(404)
                   routes.append(key)
                   # Acknowledgements are delayed enough for the WebView to leave the cached
                   # screen before the POST completes. A later poll inserts the real matching IDs.
@@ -575,7 +580,8 @@ jobs:
                       }
                     });
                   }</script>"""
-                  if not key: script=''
+                  if not key:
+                      script='<a href="/profile/4242" style="position:fixed;top:100px;left:12px;z-index:300;background:white">Open my test profile</a>'
                   return self.reply('text/html','<!doctype html><title>72Virgin QA</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style><div class="container"><div class="app-body">'+body+companion+'</div></div><div style="position:fixed;top:55px;left:10px;background:white;color:black;z-index:100"><button>'+marker+'</button></div>'+script)
               def do_POST(self):
                   assert self.path=='/api?ajax_send=1',self.path
@@ -694,6 +700,15 @@ jobs:
           assert len(posts)==3,posts
           print('PASS signed Android client reconnected while in inbox without navigation to a different screen or duplicate delivery')
           pathlib.Path('/tmp/reconnect-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+          tap('Open my test profile')
+          expect('Own profile fixture')
+          tap('Back to Chats')
+          expect('Live same inbox fixture')
+          tap('Open my test profile')
+          expect('Back to Chats')
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Live same inbox fixture')
+          print('PASS signed Android own-online-profile toolbar Back and system Back both return to Chats',flush=True)
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
           adb('shell','svc','data','disable')
