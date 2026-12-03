@@ -218,8 +218,12 @@ public final class VoicePlayerStyler {
             if(android.os.Build.VERSION.SDK_INT>=23){
                 android.net.Network active=cm==null?null:cm.getActiveNetwork();
                 android.net.NetworkCapabilities caps=active==null?null:cm.getNetworkCapabilities(active);
-                return caps!=null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                // VALIDATED can be delayed or temporarily absent during a
+                // cold start, even though Wi-Fi/mobile internet is available.
+                // Do not mistake that state for airplane mode and navigate
+                // the online WebView into an offline cache/error document.
+                return caps!=null&&caps.hasCapability(
+                    android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
             }
             return info!=null&&info.isConnected();
         }catch(SecurityException e){
