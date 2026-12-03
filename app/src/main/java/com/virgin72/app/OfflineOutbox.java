@@ -284,6 +284,22 @@ final class OfflineOutbox {
             j.put("state","pending").put("text",caption).put("created",System.currentTimeMillis());save(f,j);return "";
         }catch(Exception e){return "Could not save the selected file";}
     }
+    static synchronized android.webkit.WebResourceResponse queuedPhoto(Context c,String owner,String chat,String ref){
+        if(!foreground(owner)||!accountMatches(c,owner)||!chatOk(chat)||ref==null)return null;
+        try{
+            File d=folder(c,owner);
+            if(KEY.matcher(ref).matches()){
+                JSONObject j=read(entry(d,ref));
+                return chat.equals(j.optString("chat"))&&"image".equals(j.optString("kind"))?localMedia(c,owner,chat,ref,null):null;
+            }
+            if(!ref.matches("[1-9][0-9]{0,19}"))return null;
+            for(JSONObject j:entries(d)){
+                if(chat.equals(j.optString("chat"))&&"image".equals(j.optString("kind"))&&"accepted".equals(j.optString("state"))&&ref.equals(j.optString("serverId")))
+                    return localMedia(c,owner,chat,j.optString("id"),null);
+            }
+        }catch(Exception ignored){}
+        return null;
+    }
     static synchronized android.webkit.WebResourceResponse localMedia(Context ctx,String owner,String chat,String id,String range){
         if(!foreground(owner)||!accountMatches(ctx,owner)||!chatOk(chat)||id==null||!KEY.matcher(id).matches())return null;
         try{

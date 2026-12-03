@@ -224,7 +224,7 @@ final class PlayedVideoArchive {
         }
         String ext=file.getName().substring(file.getName().lastIndexOf('.')+1);
         int t=Arrays.asList(EXT).indexOf(ext);if(t<0)return false;
-        String part=source.getPath();part=part.substring(part.lastIndexOf('/')+1).replaceFirst("\\.[A-Za-z0-9]{1,8}$","").replaceAll("[^A-Za-z0-9_-]","_");
+        String part=source==null?"72Virgin-photo":source.getPath();part=part.substring(part.lastIndexOf('/')+1).replaceFirst("\\.[A-Za-z0-9]{1,8}$","").replaceAll("[^A-Za-z0-9_-]","_");
         if(part.isEmpty())part="72Virgin-media";
         if(part.length()>60)part=part.substring(0,60);
         Uri added=null;
@@ -248,6 +248,84 @@ final class PlayedVideoArchive {
             added=null;return true;
         }catch(Exception ex){return false;}
         finally{if(added!=null)try{if(resolver.delete(added,null,null)>0)p.edit().remove(pref).apply();}catch(RuntimeException ignored){}}
+    }
+    private static final Set<android.app.Activity> PHOTO_SHARES=Collections.newSetFromMap(new WeakHashMap<>());
+    interface PhotoResult{void finish(String message);}
+    interface PhotoCurrent{boolean valid();}
+    /** User-selected share never writes to MediaStore. Downloads use the existing indexed album. */
+    static void photoAction(android.app.Activity a,String owner,String chat,String id,String lane,String raw,boolean share,
+                            PhotoCurrent current,PhotoResult result){
+        if(a==null||a.isFinishing()||a.isDestroyed()||!scope(a,owner,chat,id)||!Arrays.asList("remote","archive","queue").contains(lane)){result.finish("Photo unavailable");return;}
+        final URL url="remote".equals(lane)?destination(raw):null;
+        if("remote".equals(lane)&&url==null){result.finish("Photo unavailable");return;}
+        if(share)synchronized(PHOTO_SHARES){if(!PHOTO_SHARES.add(a)){result.finish("Another photo is opening");return;}}
+        final Context ctx=a.getApplicationContext();
+        final String k=key(chat,id,"image");
+        final File directory=folder(ctx,owner);
+        WORKER.execute(()->{
+            File file=null;
+            try{
+                if(!scope(ctx,owner,chat,id))throw new IOException("Photo unavailable");
+                File original=find(directory,k,"image");
+                android.webkit.WebResourceResponse queued=original==null&&!"remote".equals(lane)?OfflineOutbox.queuedPhoto(ctx,owner,chat,id):null;
+                if(original==null&&queued==null&&url!=null)original=download(ctx,owner,chat,id,"image",directory,url,new Job(k,false));
+                if(original==null&&queued==null)throw new IOException("Photo unavailable");
+                final int type;
+                if(original!=null){
+                    type=Arrays.asList(EXT).indexOf(original.getName().substring(original.getName().lastIndexOf('.')+1));
+                }else{
+                    int i=Arrays.asList(IMAGE_TYPES).indexOf(queued.getMimeType());
+                    type=i<0?-1:i+3;
+                }
+                if(type<3){
+                    if(queued!=null&&queued.getData()!=null)queued.getData().close();
+                    throw new IOException("Unsupported photo");
+                }
+                if(!share&&original!=null){
+                    final boolean ok=export(ctx,owner,chat,id,"image",original,k,url);
+                    a.runOnUiThread(()->result.finish(ok?"Saved to Gallery":"Could not save to Files"));return;
+                }
+                File cache=new File(ctx.getCacheDir(),"uploads");
+                if(!cache.isDirectory()&&!cache.mkdirs())throw new IOException("Photo cache unavailable");
+                File[] old=cache.listFiles((d,n)->n.startsWith("72Virgin-chat-share-"));
+                if(old!=null)for(File stale:old)if(stale.isFile()&&System.currentTimeMillis()-stale.lastModified()>24L*3600*1000)stale.delete();
+                file=File.createTempFile("72Virgin-chat-share-","."+EXT[type],cache);
+                try(InputStream in=original!=null?new FileInputStream(original):queued.getData();
+                    OutputStream out=new FileOutputStream(file)){
+                    if(in==null)throw new IOException("Photo unavailable");
+                    byte[] prefix=new byte[16];int off=0;
+                    while(off<prefix.length){int n=in.read(prefix,off,prefix.length-off);if(n<0)throw new IOException("Invalid photo");off+=n;}
+                    if(!signature(type,prefix))throw new IOException("Invalid photo");
+                    out.write(prefix);
+                    byte[] buf=new byte[32768];long total=prefix.length;
+                    for(int n;(n=in.read(buf))!=-1;){if((total+=n)>LIMIT||!scope(ctx,owner,chat,id))throw new IOException("Photo unavailable");out.write(buf,0,n);}
+                }
+                if(!share){
+                    boolean ok=export(ctx,owner,chat,id,"image",file,k,url);file.delete();
+                    a.runOnUiThread(()->result.finish(ok?"Saved to Gallery":"Could not save to Files"));return;
+                }
+                final File granted=file;
+                final Uri uri=Uri.parse("content://"+ctx.getPackageName()+".fileprovider/files/"+Uri.encode(granted.getName()));
+                a.runOnUiThread(()->{
+                    try{
+                        if(a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus()||!scope(a,owner,chat,id)||!current.valid()){granted.delete();result.finish("");return;}
+                        android.content.Intent send=new android.content.Intent(android.content.Intent.ACTION_SEND);
+                        send.setType(mime(type));send.putExtra(android.content.Intent.EXTRA_STREAM,uri);
+                        send.setClipData(android.content.ClipData.newRawUri("Photo",uri));
+                        send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        a.startActivity(android.content.Intent.createChooser(send,"Share photo"));
+                        result.finish("");
+                    }catch(RuntimeException ex){granted.delete();result.finish("Could not open Share");}
+                    finally{synchronized(PHOTO_SHARES){PHOTO_SHARES.remove(a);}}
+                });
+            }catch(Exception ex){
+                if(file!=null)file.delete();
+                a.runOnUiThread(()->{
+                    if(share)synchronized(PHOTO_SHARES){PHOTO_SHARES.remove(a);}
+                    result.finish("Original photo unavailable"); 
+                });
+            }
+        });
     }
     static boolean available(Context c,String owner,String chat,String id){return available(c,owner,chat,id,"video");}
     static boolean available(Context c,String owner,String chat,String id,String kind){
