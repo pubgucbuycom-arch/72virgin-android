@@ -639,24 +639,7 @@ public final class VoicePlayerStyler {
         // This does not depend on the evictable WebView cache.
         if(!hasSavedLogin(a))showOfflineFallback(a,null);
         else showSavedOfflineHome(a);
-        return;
-        // Legacy WebView grace-period branch is unreachable.
-        /*
-        // A saved session may have its original chat served from WebView's disk
-        // cache. Avoid briefly showing the reconnect page over that chat.
-        OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
-        MAIN.postDelayed(()->{
-            OFFLINE_LANDING_PENDING.remove(a);
-            if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
-               Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-            WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null){
-                checkStartupPage(a);
-                // The async readiness callback will show fallback if needed.
-            }else showOfflineFallback(a,null);
-        },2800);
     }
-        */
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
         if(v!=null&&v.getParent() instanceof android.view.ViewGroup)
