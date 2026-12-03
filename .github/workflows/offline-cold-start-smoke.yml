@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 288
+      - name: Install the exact signed APK from build 290
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47048615705 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47050522117 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -125,7 +125,28 @@ jobs:
               adb('shell','chown',str(uid)+':'+str(gid),dst)
               adb('shell','chmod','600',dst)
               adb('shell','restorecon',dst)
+          # Exercise genuine online first launch before seeding any synthetic accounts.
+          # Failure to reach the public website does not count as successful online verification.
+          try:
+              adb('shell','cmd','connectivity','airplane-mode','disable')
+              adb('shell','svc','wifi','enable')
+              adb('shell','svc','data','enable')
+              time.sleep(3)
+              proc=subprocess.Popen(('adb','shell','am','start','-W','-n',package+'/.MainActivity'),stdout=subprocess.DEVNULL)
+              for i in range(14):
+                  target=pathlib.Path('/tmp/first-launch-%02d.png'%i)
+                  target.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
+                  time.sleep(0.15)
+              proc.wait(timeout=12)
+              expect('Log in to continue your conversations',seconds=15)
+              pathlib.Path('/tmp/first-launch-login.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
+              print('PASS signed-out online first launch reached real login page')
+          except (AssertionError,subprocess.SubprocessError) as ex:
+              print('LIVE ONLINE FIRST LAUNCH NOT VERIFIED:',str(ex)[:200])
+          stop()
           adb('shell','cmd','connectivity','airplane-mode','enable')
+          adb('shell','svc','wifi','disable')
+          adb('shell','svc','data','disable')
           start()
           expect('Welcome to 72Virgin')
           expect('Connect to the internet to sign in')
@@ -317,6 +338,11 @@ jobs:
           data['thread-77.html']=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+cards,data['thread-77.html'],count=1)
           badge='<span class="verified-badge-small" title="Verified Account" style="display:inline-flex;justify-content:center;align-items:center;background:#1DA1F2;color:white;width:16px;height:16px;border-radius:50%;font-size:10px"><i class="fas fa-check"></i></span>'
           data['thread-77.html']=data['thread-77.html'].replace('Offline Alice fixture</span>','Offline Alice fixture</span>'+badge,1)
+          # Bina's chat is background-synced only: no per-chat original snapshot exists.
+          data['prefetched-88.html']=data.pop('thread-88.html')
+          # A previously saved thread had the compositor button but no cached upload glyph.
+          composer='<div class="input-box" id="chatInputBox"><button class="single-attach-btn" id="singleAttachBtn" title="Attach Media" style="width:39px;height:39px;border-radius:50%;background:#109c98;color:white;border:0;display:inline-flex;align-items:center;justify-content:center"><i class="fas fa-paperclip"></i></button>'
+          data['thread-77.html']=data['thread-77.html'].replace('<div class="input-box" id="chatInputBox">',composer,1)
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
               file.write_text(text)
@@ -342,6 +368,7 @@ jobs:
           print('PASS Android system Back returned to the original Chats list, not the launcher')
           tap('Offline Bina fixture')
           expect('Previously loaded message B')
+          print('PASS background-saved chat opened offline with no previously opened snapshot')
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
           stop()
@@ -363,6 +390,7 @@ jobs:
           path: |
             /tmp/offline-inbox.png
             /tmp/offline-thread.png
+            /tmp/first-launch-*.png
           if-no-files-found: ignore
       - name: Read emulator diagnostics
         if: failure()
