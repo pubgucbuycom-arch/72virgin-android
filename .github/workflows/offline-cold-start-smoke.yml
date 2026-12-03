@@ -450,13 +450,17 @@ jobs:
               tap('Show roots')
               tap('Images')
               try:
-                  tap('Pictures',seconds=4)
+                  tap('List view',seconds=6)
               except AssertionError:
                   pass
-          try:
-              tap('List view',seconds=3)
-          except AssertionError:
-              pass
+              # In the Images root the seeded photo is inside the Pictures folder.
+              # Wait for the folder after the view change before selecting the file.
+              for attempt in range(3):
+                  try:
+                      expect(photo.name,seconds=5)
+                      break
+                  except AssertionError:
+                      tap('Pictures',seconds=15)
           tap(photo.name)
           expect(photo.name)
           tap('sendBtn')
