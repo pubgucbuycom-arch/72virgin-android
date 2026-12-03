@@ -443,7 +443,7 @@ public final class VoicePlayerStyler {
         // Once an original-icon conversation archive is saved, avoid
         // replacing it with the plain foreground archive on each reopen.
         if(dest.isFile()&&dest.length()>1024&&
-           cachePrefs(a).getBoolean(owner+"_thread_icons_stable_v2_"+safeFriendKey(name),false))return;
+           cachePrefs(a).getBoolean(owner+"_thread_icons_stable_v3_"+safeFriendKey(name),false))return;
         // Refresh saved conversations as the user reads new messages online.
         if(PushApplication.isAppVisible()&&dest.exists()&&
            System.currentTimeMillis()-dest.lastModified()<45000)return;
@@ -647,6 +647,12 @@ public final class VoicePlayerStyler {
           "var family=f.fontFamily||c.fontFamily||'';"+
           "var isIcon=/awesome|icon|material|remix|bootstrap|phosphor|solid|brands|icomoon|ionicon|boxicon/i.test(family+' '+el.className);"+
           "if(!isIcon&&!/[\\uE000-\\uF8FF]/.test(glyph))return;"+
+          // A CSS private-use glyph without its original loaded font
+          // rasterizes as an X/tofu box. Never certify such a snapshot.
+          "var goodFont=false;try{var fam=family.replace(/['\\\"]/g,'').toLowerCase();"+
+          "document.fonts.forEach(function(face){if(face.status==='loaded'&&"+
+          "face.family.replace(/['\\\"]/g,'').toLowerCase()===fam)goodFont=true})}catch(e){}"+
+          "if(!goodFont)return;"+
           "var size=parseFloat(f.fontSize||c.fontSize)||18;"+
           "if(size<8||size>80)return;"+
           "var canvas=document.createElement('canvas'),scale=2,pad=5;"+
@@ -741,7 +747,7 @@ public final class VoicePlayerStyler {
         // replace it after repeated app close/reopen cycles.
         // The v1 lock could freeze the HOME document as "Inbox" permanently.
         // Migrate to a fresh verified-Inbox lock: never trust that old flag.
-        boolean iconRich=cachePrefs(a).getBoolean(owner+"_verified_inbox_v3",false);
+        boolean iconRich=cachePrefs(a).getBoolean(owner+"_verified_inbox_v4",false);
         if(iconRich&&hasOfflineArchive(a))return;
         if(!offscreen&&destination.isFile()&&destination.length()>1024&&
            System.currentTimeMillis()-destination.lastModified()<300000)return;
@@ -798,7 +804,7 @@ public final class VoicePlayerStyler {
                                 tmp.delete();return;
                             }
                             // Never downgrade original icons on restart.
-                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_verified_inbox_v3",false)&&
+                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_verified_inbox_v4",false)&&
                                destination.isFile()){
                                 tmp.delete();return;
                             }
