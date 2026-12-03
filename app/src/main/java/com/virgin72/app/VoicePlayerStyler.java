@@ -389,17 +389,35 @@ public final class VoicePlayerStyler {
               "if(!n)return;"+
               "var label=n.querySelector('strong,b,h3,h4,.name,.username,.user-name,.friend-name');"+
               "var text=(label?label.innerText:(n.innerText||'').split('\\n')[0]||'').replace(/\\s+/g,' ').trim().slice(0,80);"+
-              "if(text.length>=2&&text.length<=80&&window.VirginOfflineArchive)window.VirginOfflineArchive.noteFriend(text);"+
+              "if(text.length>=2&&text.length<=80){"+
+              "try{sessionStorage.setItem('__v72Friend',text);sessionStorage.setItem('__v72FriendAt',String(Date.now()))}catch(e){}"+
+              "if(window.VirginOfflineArchive)window.VirginOfflineArchive.noteFriend(text);}"+
               "},true);})()",null);
         }catch(Exception ex){android.util.Log.w("72VirginOffline","Friend click capture unavailable",ex);}
     }
     private static void captureOpenedConversation(Activity a,WebView w){
-        if(w==null||!hasConnection(a)||!hasSavedLogin(a)||clickedFriend==null||
-           android.os.SystemClock.elapsedRealtime()-clickedFriendAt>60000)return;
-        final String name=clickedFriend;
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
+        // sessionStorage survives same-origin navigation before the Java
+        // bridge is visible and preserves the last friend tapped in a SPA.
+        try{
+            w.evaluateJavascript("(function(){try{return JSON.stringify({name:sessionStorage.getItem('__v72Friend')||'',at:Number(sessionStorage.getItem('__v72FriendAt')||0)});}catch(e){return '{}';}})()",value->{
+                try{
+                    String decoded=new org.json.JSONTokener(value).nextValue().toString();
+                    org.json.JSONObject tap=new org.json.JSONObject(decoded);
+                    String name=tap.optString("name","");
+                    long time=tap.optLong("at",0);
+                    if(safeFriendKey(name)==null||time<=0||Math.abs(System.currentTimeMillis()-time)>60000)return;
+                    clickedFriend=name;
+                    clickedFriendAt=android.os.SystemClock.elapsedRealtime();
+                    captureOpenedConversationNow(a,w,name);
+                }catch(Exception ex){android.util.Log.w("72VirginOffline","Friend selection unavailable",ex);}
+            });
+        }catch(Exception ex){android.util.Log.w("72VirginOffline","Friend history unavailable",ex);}
+    }
+    private static void captureOpenedConversationNow(Activity a,WebView w,String name){
         final String owner=cacheOwner(a);
         final java.io.File dest=conversationArchive(a,name);
-        if(dest==null||owner==null)return;
+        if(dest==null||owner==null||dest.exists())return;
         // Save only after an actual composer/conversation is visible, not
         // while the friend list is still on screen.
         try{
@@ -415,8 +433,10 @@ public final class VoicePlayerStyler {
                             if(path==null||tmp.length()<1024||tmp.length()>25000000){
                                 tmp.delete();return;
                             }
-                            if(tmp.renameTo(dest))indexSavedFriend(a,name);
-                            else tmp.delete();
+                            if(tmp.renameTo(dest)){
+                                indexSavedFriend(a,name);
+                                try{w.evaluateJavascript("try{sessionStorage.removeItem('__v72Friend');sessionStorage.removeItem('__v72FriendAt')}catch(e){}",null);}catch(Exception ignored){}
+                            }else tmp.delete();
                         });
                     }catch(Exception ex){android.util.Log.w("72VirginOffline","Conversation archive unavailable",ex);}
                 });
@@ -441,6 +461,8 @@ public final class VoicePlayerStyler {
               "if(found){e.preventDefault();e.stopImmediatePropagation();"+
               "VirginOfflineArchive.openFriend(found);return;}}"+
               "},true);"+
+              "var isThread="+(w.getUrl()!=null&&w.getUrl().contains("offline_thread_")?"true":"false")+";"+
+              "if(!isThread)return;"+
               "var back=document.createElement('button');back.textContent='‹ Chats';"+
               "back.style.cssText='position:fixed;top:8px;right:8px;z-index:2147483647;padding:8px 12px;border-radius:18px;background:#1555cf;color:white;border:0;font-size:14px';"+
               "back.onclick=function(e){e.preventDefault();VirginOfflineArchive.goBack()};"+
@@ -471,6 +493,9 @@ public final class VoicePlayerStyler {
                 "var t=(document.body.innerText||'').trim();"+
                 "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return false;"+
                 "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return false;"+
+                // Only the friends list belongs in the main archive. Never
+                // overwrite it with a single open conversation.
+                "if(document.querySelector('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input'))return false;"+
                 "return true;})()",result->{
                     if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
                         !owner.equals(cacheOwner(a))){
