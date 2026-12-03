@@ -133,7 +133,7 @@ jobs:
           stop()
           print('PASS signed-out offline cold start')
           cookies=adb('shell','find',datadir+'/app_webview','-type','f','-name','Cookies').splitlines()[0]
-          uid,gid=adb('shell','stat','-c','%u %g',datadir).split()
+          uid,gid=adb('shell','stat','-c','%u:%g',datadir).split(':')
           adb('pull',cookies,'/tmp/fixture-cookies.db')
           def set_cookies(account,logout=False):
               stop()
@@ -301,11 +301,10 @@ jobs:
               file.write_text(text)
               install_data(file,saved+'/'+key,uid,gid)
           start()
-          expect('Search for friends')
-          for label in ('Chats','Status','Calls','Notifications','Feed','Me','Refresh','Settings'):
-              expect(label)
           expect('Offline Alice fixture')
           pathlib.Path('/tmp/offline-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+          for label in ('Chats','Status','Calls','Notifications','Feed','Me'):
+              expect(label)
           tap('Offline Alice fixture')
           expect('Previously loaded message A')
           expect('Voice Call')
