@@ -547,7 +547,7 @@ public final class VoicePlayerStyler {
           "if(!blob||blob.size>450000)return null;return new Promise(function(resolve){var reader=new FileReader();reader.onload=function(){resolve({f:f,data:String(reader.result)})};reader.onerror=function(){resolve(null)};reader.readAsDataURL(blob)})"+
           "}).catch(function(){return null})}));"+
           "}).then(function(fonts){"+
-          "var mime=/^data:(?:font\\/|application\\/(?:font|octet-stream|x-font|x-woff|x-ttf))/i;if(!item||!mime.test(item.data))return;"+
+          "var css='',total=0;fonts.forEach(function(item){var mime=/^data:(?:font\\/|application\\/(?:font|octet-stream|x-font|x-woff|x-ttf))/i;if(!item||!mime.test(item.data))return;"+
           "var f=item.f,fn=f.family.replace(/['\\\"<>]/g,'').slice(0,100);"+
           "var weight=/^(normal|bold|[1-9]00)$/.test(f.weight)?f.weight:'normal';"+
           "var style=/^(normal|italic|oblique)$/.test(f.style)?f.style:'normal';"+
