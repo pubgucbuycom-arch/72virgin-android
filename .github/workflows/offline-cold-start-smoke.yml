@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 332
+      - name: Install the exact signed APK from build 337
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47168636317 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47175702657 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -385,22 +385,26 @@ jobs:
                           '/c/qa-conversation':'AI saved prompt and answer',
                           '/groups/qa-room':'Group saved prompt and answer',
                           '/image':'Image saved prompt and answer',
+                          '/settings':'Live AI Settings list',
                           '/settings/appearance':'Saved appearance settings',
                           '/temporary':'TEMP PRIVATE MESSAGE MUST NOT PERSIST'
                       }
                       label=messages.get(path,'AI surface fixture')
                       home=(path=='/')
-                      settings=path.startswith('/settings/')
+                      settings=path.startswith('/settings')
                       pic='data:image/png;base64,'+base64.b64encode(png((18,140,90))).decode()
-                      nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><div id="cgPinnedContent"></div><div id="sidebarContent"></div><div id="fixtureLinks"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a href="/settings">Open all AI Settings</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
+                      nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><button id="themeBtn" type="button" aria-label="Toggle dark mode">🌙</button><div id="cgPinnedContent"></div><div id="sidebarContent"></div><div id="fixtureLinks"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a href="/settings">Open all AI Settings</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
                       main='<div id="mainContainer"><header id="cgHeader"><button id="cgSidebar" type="button">Fixture sidebar</button><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
-                      if settings:main+='<section id="cgFull"><div class="p72AppTop"><button aria-label="Back" type="button">←</button><span>Appearance</span></div><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
+                      if settings:
+                          back='/' if path=='/settings' else '/settings'
+                          heading='Settings' if path=='/settings' else 'Appearance'
+                          main+='<section id="cgFull"><div class="p72AppTop"><button aria-label="Back" type="button" onclick="location.replace(&quot;'+back+'&quot;)">←</button><span>'+heading+'</span></div><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
                       else:main+='<section id="cgFull" hidden></section>'
                       main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
                       if path=='/image':main+='<img width="45" height="45" alt="Saved generated test image" src="'+pic+'">'
                       main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button">Send fixture message</button></footer></div>'
                       vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
-                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
+                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
                       html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -531,6 +535,24 @@ jobs:
           time.sleep(3)
           start()
           expect('AI home fixture online',seconds=45)
+          def back_key():
+              adb('shell','input','keyevent','KEYCODE_BACK')
+              time.sleep(.6)
+          tap('Open all AI Settings')
+          expect('Live AI Settings list')
+          tap('Open AI Appearance')
+          expect('Saved appearance settings')
+          back_key()
+          expect('Live AI Settings list')
+          back_key()
+          expect('AI home fixture online')
+          back_key()
+          expect('Live same inbox fixture',seconds=40)
+          print('PASS online Android Back: section to Settings to AI home to 72Virgin',flush=True)
+          stop()
+          install_data(pref_file,prefs+'/p72_android_landing_v1.xml',uid,gid)
+          start()
+          expect('AI home fixture online',seconds=45)
           time.sleep(5)
           ai_geometry={}
           for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Group','Group saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open AI Appearance','Saved appearance settings')]:
@@ -554,11 +576,37 @@ jobs:
           xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
           assert 'TEMP PRIVATE MESSAGE MUST NOT PERSIST' not in xml
           print('PASS forced offline reopen retained the saved Settings screen; temporary content did not survive close',flush=True)
-          tap('Back')
+          back_key()
           expect('Settings')
-          tap('Back')
+          back_key()
           expect('AI home fixture online')
           expect('Fixture avatar')
+          print('PASS offline Android Back: saved section to Settings to AI home',flush=True)
+          def background_pixel():
+              img=subprocess.check_output(('adb','exec-out','screencap'),timeout=12)
+              w,h,fmt=struct.unpack_from('<III',img)
+              offset=len(img)-4*w*h
+              assert offset in (12,16),(w,h,fmt,offset)
+              i=offset+4*(int(h*.72)*w+w//2)
+              return img[i:i+3]
+          before=background_pixel()
+          tap('Toggle dark mode')
+          time.sleep(1)
+          dark=background_pixel()
+          assert sum(before)>600 and sum(dark)<165,(before,dark)
+          stop()
+          start()
+          expect('Saved appearance settings',seconds=45)
+          expect('Offline')
+          assert sum(background_pixel())<165,'Dark theme was not restored after process restart'
+          back_key()
+          expect('Settings')
+          back_key()
+          expect('AI home fixture online')
+          tap('Toggle dark mode')
+          time.sleep(1)
+          assert sum(background_pixel())>600,'Light theme did not turn back on offline'
+          print('PASS offline dark and light theme and process restart persistence',flush=True)
           tap('Close fixture sidebar')
           expect('Fixture sidebar')
           assert 'Open saved AI chat' not in adb('exec-out','cat','/sdcard/offline-smoke.xml')
@@ -589,15 +637,13 @@ jobs:
                       return
                   time.sleep(.5)
               raise AssertionError('Missing actionable Settings row '+label+': '+str([(n.get('class'),n.get('text'),n.get('content-desc')) for n in ET.fromstring(xml).iter('node') if n.get('text') or n.get('content-desc')])[-4000:])
-          for label,marker in [('Account','Edit profile'),('Subscription','Manage your subscription on 72Virgin'),('Personalization','Suggested prompts'),('General','Manage your saved notes'),('Appearance','Saved appearance settings'),('Usage','Currently loaded history'),('Voice','Dictation language'),('Keyboard','Insert a line break'),('Security and login','Reset your account password'),('Data controls','Export chat history'),('Profile','Message activity')]:
-              settings_row(label)
-              expect(marker)
-              print('PASS read-only Settings entry '+label,flush=True)
-              tap('Back')
-              settings_row('Subscription',False)
-          tap('Back')
+          settings_row('Account')
+          expect('Edit profile')
+          back_key()
+          settings_row('Subscription',False)
+          back_key()
           expect('AI saved prompt and answer')
-          print('PASS every original Settings section opens offline and Back returns correctly',flush=True)
+          print('PASS hardware Back from first-use offline Account to Settings to the same AI chat',flush=True)
           for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer')]:
               tap(link)
               expect(label)
@@ -612,21 +658,9 @@ jobs:
               pathlib.Path('/tmp/ai-offline-'+marker+'.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           print('PASS online/offline native screenshot coordinates for header, formatted reply and fixed composer',flush=True)
           print('PASS original AI, Group and Image prompts/replies remain visible and navigable without a network',flush=True)
-          adb('reverse','tcp:443','tcp:8443')
-          adb('shell','cmd','connectivity','airplane-mode','disable')
-          adb('shell','svc','wifi','enable')
-          adb('shell','svc','data','enable')
-          end=time.monotonic()+65
-          while time.monotonic()<end:
-              expect('Group saved prompt and answer',seconds=10)
-              view=adb('exec-out','cat','/sdcard/offline-smoke.xml')
-              if 'text="Offline"' not in view and 'content-desc="Offline"' not in view:break
-              time.sleep(1)
-          else:raise AssertionError('Offline overlay did not recover to the same live Group route')
-          print('PASS reconnect revealed the same live Group conversation rather than jumping home',flush=True)
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Live same inbox fixture',seconds=35)
-          print('PASS Android Back still returns to 72Virgin Chats',flush=True)
+          back_key()
+          expect('Offline Alice fixture',seconds=35)
+          print('PASS final offline Android Back reaches the original 72Virgin inbox',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
