@@ -978,7 +978,17 @@ public final class VoicePlayerStyler {
             // https://72virgin.com/. Never navigate to chat.72virgin.com:
             // that cross-origin redirect loses the main-site offline shell.
             // On a cold start, try the main site's local WebView cache once.
-            if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+            // A restored local MHTML file is the offline page. Never trigger
+            // a new network navigation that replaces it with an error page.
+            if(w!=null && !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)) &&
+               !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+                String existing=w.getUrl();
+                if(existing!=null&&existing.startsWith("file:")&&
+                    (existing.contains("offline_original_")||existing.contains("offline_thread_"))){
+                    OFFLINE_SNAPSHOT_SHOWN.put(a,Boolean.TRUE);
+                    MAIN.postDelayed(()->installOfflineClickHandling(a,w),450);
+                    return;
+                }
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
                 String current=w.getUrl();
                 if(current==null || (!current.startsWith("https://72virgin.com/") &&
@@ -990,7 +1000,8 @@ public final class VoicePlayerStyler {
                 }
             }
             // Wait for a cached document, never expose a permanent white screen.
-            if(w!=null && android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
+            if(w!=null && !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)) &&
+               android.os.SystemClock.elapsedRealtime()-resumedAt>3000)
                 checkStartupPage(a);
             return;
         }
@@ -1067,7 +1078,13 @@ public final class VoicePlayerStyler {
         OFFLINE_PAGE_READY.remove(a);
         OFFLINE_LANDING_PENDING.remove(a);
         OFFLINE_CHAT_NAVIGATED.remove(a);
-        OFFLINE_SNAPSHOT_SHOWN.remove(a);
+        // Keep the already-restored original page across activity pause/resume.
+        // Only reset readiness when a fresh WebView must restore from disk.
+        WebView existing=findWebView(a.getWindow().getDecorView());
+        String existingUrl=existing==null?null:existing.getUrl();
+        if(existingUrl==null||!existingUrl.startsWith("file:")||
+           !(existingUrl.contains("offline_original_")||existingUrl.contains("offline_thread_")))
+            OFFLINE_SNAPSHOT_SHOWN.remove(a);
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
