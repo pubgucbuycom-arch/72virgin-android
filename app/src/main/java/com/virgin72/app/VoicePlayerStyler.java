@@ -886,8 +886,13 @@ public final class VoicePlayerStyler {
         }
     }
     private static final java.util.WeakHashMap<WebView,Boolean> INBOX_LOOK_WEBVIEWS=new java.util.WeakHashMap<>();
-    private static void updateInboxRefresh(Activity a,WebView w,boolean active){
-        if(!active){
+    private static void updateInboxRefresh(Activity a,WebView w,String url){
+        android.net.Uri uri=url==null?null:android.net.Uri.parse(url);
+        boolean target=uri!=null&&"https".equals(uri.getScheme())&&
+            ("72virgin.com".equals(uri.getHost())||"www.72virgin.com".equals(uri.getHost()))&&
+            (uri.getPort()==-1||uri.getPort()==443)&&
+            (uri.getPath()==null||uri.getPath().isEmpty()||"/".equals(uri.getPath()));
+        if(!target){
             if(INBOX_LOOK_WEBVIEWS.remove(w)!=null)w.removeJavascriptInterface(INBOX_LOOK_BRIDGE);
             return;
         }
@@ -1441,9 +1446,8 @@ public final class VoicePlayerStyler {
                         w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
                         String aiMode=aiSurface(url);
-                        updateInboxRefresh(a,w,mainActivity(a)&&sendOwner!=null&&url!=null&&(
-                            url.equals("https://72virgin.com/")||url.equals("https://www.72virgin.com/")||
-                            url.startsWith("https://72virgin.com/?")||url.startsWith("https://www.72virgin.com/?")));
+                        // Visual detection uses the inbox/thread DOM, independent of cache credentials.
+                        updateInboxRefresh(a,w,url);
                         if(mainActivity(a)&&hasConnection(a)&&!aiMode.isEmpty()&&!LAUNCH_COVERS.containsKey(a)&&
                             !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a))AiOfflineArchive.capture(a,w,aiMode);
                         if(injection!=null && url!=null && (url.startsWith("https://72virgin.com/") ||

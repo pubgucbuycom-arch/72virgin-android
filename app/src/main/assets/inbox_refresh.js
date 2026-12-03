@@ -44,7 +44,7 @@
  function syncBridge(){
    if(pending===null)return;
    try{
-     if(window.VirginInboxLook){window.VirginInboxLook.setRefreshEnabled(pending);pending=null;}
+     if(window.VirginInboxLook){window.VirginInboxLook.setRefreshEnabled(pending);pending=null;localStorage.removeItem(storageKey);}
    }catch(_){}
  }
  function update(flag){
@@ -52,7 +52,7 @@
    if(pending===null)enabled=flag;
    render();
  }
- try{var saved=localStorage.getItem(storageKey);if(!offline&&!window.VirginInboxLook&&saved!==null)enabled=saved==='new';}catch(_){}
+ try{var saved=localStorage.getItem(storageKey);if(!offline&&!window.VirginInboxLook&&saved!==null){enabled=saved==='new';pending=enabled;}}catch(_){}
  window.p72InboxRefresh={update:update};
  var queued=false;
  var observer=new MutationObserver(function(mutations){
