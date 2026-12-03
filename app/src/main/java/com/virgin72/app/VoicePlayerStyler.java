@@ -661,7 +661,9 @@ public final class VoicePlayerStyler {
         // An original-icon-rich Inbox archive is a stable presentation
         // baseline. Foreground saves have no pixel glyphs and must never
         // replace it after repeated app close/reopen cycles.
-        boolean iconRich=cachePrefs(a).getBoolean(owner+"_inbox_icon_rich",false);
+        // The v1 lock could freeze the HOME document as "Inbox" permanently.
+        // Migrate to a fresh verified-Inbox lock: never trust that old flag.
+        boolean iconRich=cachePrefs(a).getBoolean(owner+"_verified_inbox_v2",false);
         if(iconRich&&hasOfflineArchive(a))return;
         if(!offscreen&&destination.isFile()&&destination.length()>1024&&
            System.currentTimeMillis()-destination.lastModified()<300000)return;
@@ -680,7 +682,13 @@ public final class VoicePlayerStyler {
                 // Only the friends list belongs in the main archive. Never
                 // overwrite it with a single open conversation.
                 "if(Array.from(document.querySelectorAll('textarea,[contenteditable=true],input[placeholder*=message],input[placeholder*=Message],.message-composer,.chat-input')).some(function(n){return !!n.getClientRects().length}))return false;"+
-                "return true;})()",result->{
+                // Never save Home/login/post feeds into the account's offline
+                // Inbox filename. That made offline Chats impossible to open.
+                "var rows=Array.from(document.querySelectorAll('[data-friend-id],[data-user-id],.friend-item,.chat-item,.chat-list-item,.contact-item,.conversation-item,.user-row,.user-card'));"+
+                "var seen=rows.some(function(n){return !!n.getClientRects().length});"+
+                "var headings=Array.from(document.querySelectorAll('h1,h2,h3,[role=heading]')).some(function(n){return /^(inbox|chats|messages|friends)$/i.test((n.innerText||'').trim())});"+
+                "var marked=false;try{marked=sessionStorage.getItem('__v72InboxTapped')==='1'}catch(e){}"+
+                "return seen||(headings&&marked);})()",result->{
                     if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
                         !owner.equals(cacheOwner(a))){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
@@ -700,7 +708,7 @@ public final class VoicePlayerStyler {
                                 tmp.delete();return;
                             }
                             // Never downgrade original icons on restart.
-                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_inbox_icon_rich",false)&&
+                            if(!offscreen&&cachePrefs(a).getBoolean(owner+"_verified_inbox_v2",false)&&
                                destination.isFile()){
                                 tmp.delete();return;
                             }
@@ -712,7 +720,7 @@ public final class VoicePlayerStyler {
                                 tmp.delete();
                             }else{
                                 if(offscreen)
-                                    cachePrefs(a).edit().putBoolean(owner+"_inbox_icon_rich",true).apply();
+                                    cachePrefs(a).edit().putBoolean(owner+"_verified_inbox_v2",true).apply();
                                 android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
                             }
                         });
@@ -1323,11 +1331,13 @@ public final class VoicePlayerStyler {
     // Build #223 anti-flash: only touch original icon nodes once the
     // Activity is no longer visible. Keep Build #219's offline code intact.
     public static void captureOfflineAfterStop(Activity a){
-        if(a==null||a.isFinishing()||a.isDestroyed()||
+        if(a==null||a.isDestroyed()||
            !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
            !hasConnection(a)||!hasSavedLogin(a))return;
         WebView w=findWebView(a.getWindow().getDecorView());
         if(w==null)return;
+        // Android can report isFinishing() during onActivityStopped.
+        // Capture before WebView teardown rather than silently skipping it.
         captureWebArchive(a,w);
         captureOpenedConversation(a,w);
     }
