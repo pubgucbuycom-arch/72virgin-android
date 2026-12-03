@@ -44,6 +44,9 @@ assert sum(
   and any(v.get(attr('name'))=='android.intent.category.LAUNCHER' for v in filter_node.findall('category'))
 )==1
 print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
+for component in app.findall('activity'):
+ if component.get(attr('name'))==package+'.MainActivity':
+  component.set(attr('enableOnBackInvokedCallback'),'true')
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.ACCESS_NETWORK_STATE'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECEIVE_BOOT_COMPLETED'})
