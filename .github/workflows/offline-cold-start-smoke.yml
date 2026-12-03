@@ -1,0 +1,139 @@
+name: 72Virgin offline cold-start smoke test
+on:
+  push:
+    branches: [qa/offline-cold-start-269]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Prepare Android emulator and start offline
+        run: |
+          set -e
+          sudo chmod 666 /dev/kvm
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager "emulator" "platform-tools" "$image"
+          echo no | avdmanager create avd -n offline-smoke -k "$image" --force
+          nohup "$ANDROID_HOME/emulator/emulator" @offline-smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          timeout 420 adb wait-for-device
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb root
+          timeout 45 adb wait-for-device
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Install the exact signed APK from build 269
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          for i in $(seq 1 30); do
+            if gh run download 47039844081 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            sleep 10
+          done
+          adb install /tmp/signed/72Virgin-v30-release.apk
+      - name: Exercise real APK login and conversations with synthetic local test data
+        run: |
+          set -e
+          cat > /tmp/offline_smoke.py <<'PY'
+          import hashlib,json,pathlib,sqlite3,subprocess,time,xml.etree.ElementTree as ET
+          package='com.virgin72.app'
+          datadir='/data/user/0/'+package
+          def adb(*args):
+              return subprocess.check_output(('adb',*args),text=True,stderr=subprocess.STDOUT).strip()
+          start=lambda: adb('shell','am','start','-W','-n',package+'/.MainActivity')
+          stop=lambda: adb('shell','am','force-stop',package)
+          def expect(text,seconds=40):
+              end=time.monotonic()+seconds
+              xml=''
+              while time.monotonic()<end:
+                  try:
+                      adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
+                      xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+                      for node in ET.fromstring(xml).iter('node'):
+                          if text in node.get('text',''):
+                              return node
+                  except (subprocess.CalledProcessError,ET.ParseError): pass
+                  time.sleep(1)
+              raise AssertionError('Missing '+text+': '+xml[:3200])
+          def tap(text):
+              node=expect(text)
+              p=node.get('bounds').translate(str.maketrans('[],', '   ')).split()
+              x1,y1,x2,y2=map(int,p)
+              adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+          def install_data(src,dst,uid,gid):
+              adb('push',str(src),'/data/local/tmp/offline-fixture')
+              adb('shell','cp','/data/local/tmp/offline-fixture',dst)
+              adb('shell','chown',str(uid)+':'+str(gid),dst)
+              adb('shell','chmod','600',dst)
+              adb('shell','restorecon',dst)
+          adb('shell','cmd','connectivity','airplane-mode','enable')
+          start()
+          expect('Welcome to 72Virgin')
+          expect('Connect to the internet to sign in')
+          adb('shell','input','keyevent','3')
+          stop()
+          print('PASS signed-out offline cold start')
+          cookies=adb('shell','find',datadir+'/app_webview','-type','f','-name','Cookies').splitlines()[0]
+          uid,gid=adb('shell','stat','-c','%u %g',datadir).split()
+          adb('pull',cookies,'/tmp/fixture-cookies.db')
+          def set_cookies(account,logout=False):
+              stop()
+              now=int((time.time()+11644473600)*1000000)
+              pairs={'72virgin_user_id':account,'72virgin_remember':'offline-fixture'}
+              if logout:pairs['72virgin_signed_out']='1'
+              with sqlite3.connect('/tmp/fixture-cookies.db') as db:
+                  db.execute("delete from cookies where host_key in ('72virgin.com','.72virgin.com')")
+                  cols=[r[1] for r in db.execute('pragma table_info(cookies)')]
+                  for name,value in pairs.items():
+                      fields=dict.fromkeys(cols,0)
+                      fields.update(host_key='72virgin.com',top_frame_site_key='',has_cross_site_ancestor=0,
+                                    name=name,value=value,encrypted_value=b'',path='/',is_secure=1,
+                                    is_httponly=0,expires_utc=now+86400000000,has_expires=1,
+                                    is_persistent=1,creation_utc=now,last_access_utc=now,last_update_utc=now,
+                                    source_scheme=2,source_port=443,source_type=1,samesite=-1,priority=1)
+                      db.execute('insert into cookies('+','.join(cols)+') values ('+','.join('?' for _ in cols)+')',[fields[x] for x in cols])
+                  db.commit()
+                  db.execute('pragma wal_checkpoint(truncate)')
+              adb('shell','rm','-f',cookies+'-wal',cookies+'-shm')
+              install_data('/tmp/fixture-cookies.db',cookies,uid,gid)
+          account='4242'
+          saved=datadir+'/no_backup/offline-chats-v2-'+hashlib.sha256(account.encode()).hexdigest()+'.json'
+          adb('shell','mkdir','-p',datadir+'/no_backup')
+          adb('shell','chown',str(uid)+':'+str(gid),datadir+'/no_backup')
+          pathlib.Path('/tmp/offline-chats.json').write_text(json.dumps([
+              {'k':'thread:77','l':'Offline Alice fixture','m':[{'t':'Previously loaded message A','o':False}]},
+              {'k':'thread:88','l':'Offline Bina fixture','m':[{'t':'Previously loaded message B','o':True}]}
+          ]))
+          install_data('/tmp/offline-chats.json',saved,uid,gid)
+          set_cookies(account)
+          start()
+          expect('Saved chats')
+          tap('Offline Alice fixture')
+          expect('Previously loaded message A')
+          tap('Back to chats')
+          tap('Offline Bina fixture')
+          expect('Previously loaded message B')
+          stop()
+          start()
+          tap('Offline Alice fixture')
+          expect('Previously loaded message A')
+          print('PASS two separate saved conversations opened in the actual signed APK after force-stop while offline')
+          set_cookies('4243',logout=True)
+          start()
+          expect('Welcome to 72Virgin')
+          expect('Connect to the internet to sign in')
+          print('PASS signed-out user lands on login rather than previous account data')
+          PY
+          python /tmp/offline_smoke.py
+      - name: Read emulator diagnostics
+        if: failure()
+        run: |
+          tail -80 "$RUNNER_TEMP/emulator.log" || true
+          adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline || true
