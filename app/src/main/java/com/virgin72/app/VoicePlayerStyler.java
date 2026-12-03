@@ -517,7 +517,7 @@ public final class VoicePlayerStyler {
         if(now-lastOriginalIconCapture<20000)return;
         lastOriginalIconCapture=now;
         String script="(function(){"+
-          "if(window.__v72FontsBusy||document.readyState==='loading')return;"+
+          "if(window.__v72FontsBusy||document.getElementById('__v72OriginalIconFonts')||document.readyState==='loading')return;"+
           "window.__v72FontsBusy=true;"+
           "var faces=[],seen={};"+
           "function add(family,src,weight,style,base){"+
@@ -547,11 +547,12 @@ public final class VoicePlayerStyler {
           "if(!blob||blob.size>450000)return null;return new Promise(function(resolve){var reader=new FileReader();reader.onload=function(){resolve({f:f,data:String(reader.result)})};reader.onerror=function(){resolve(null)};reader.readAsDataURL(blob)})"+
           "}).catch(function(){return null})}));"+
           "}).then(function(fonts){"+
-          "var css='',total=0;fonts.forEach(function(item){if(!item||!/^data:font\\/|^data:application\\/(?:font|octet-stream)/i.test(item.data))return;"+
+          "var mime=/^data:(?:font\\/|application\\/(?:font|octet-stream|x-font|x-woff|x-ttf))/i;if(!item||!mime.test(item.data))return;"+
           "var f=item.f,fn=f.family.replace(/['\\\"<>]/g,'').slice(0,100);"+
           "var weight=/^(normal|bold|[1-9]00)$/.test(f.weight)?f.weight:'normal';"+
           "var style=/^(normal|italic|oblique)$/.test(f.style)?f.style:'normal';"+
-          "var rule='@font-face{font-family:\\"'+fn+'\\";src:url('+item.data+') format(\\"woff2\\");font-weight:'+weight+';font-style:'+style+';font-display:block}';"+
+          "var fmt=/\\.woff2(?:[?#]|$)/i.test(f.url)?'woff2':/\\.woff(?:[?#]|$)/i.test(f.url)?'woff':/\\.ttf(?:[?#]|$)/i.test(f.url)?'truetype':'opentype';"+
+          "var rule='@font-face{font-family:\\\"'+fn+'\\\";src:url('+item.data+') format(\\\"'+fmt+'\\\");font-weight:'+weight+';font-style:'+style+';font-display:block}';"+
           "if(total+rule.length>2500000)return;total+=rule.length;css+=rule;"+
           "});"+
           "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
