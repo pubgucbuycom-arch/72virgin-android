@@ -47,10 +47,13 @@ print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
 for component in app.findall('activity'):
  if component.get(attr('name'))==package+'.MainActivity':
   component.set(attr('enableOnBackInvokedCallback'),'true')
+if not any(x.get(attr('name'))=='android.permission.RECORD_AUDIO' for x in root.findall('uses-permission')):
+ ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECORD_AUDIO'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.ACCESS_NETWORK_STATE'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECEIVE_BOOT_COMPLETED'})
 settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettingsActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Material.Light.Dialog.Alert',attr('label'):'Phone notifications'})
+ET.SubElement(app,'activity',{attr('name'):package+'.OfflineOutboxPickerActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Translucent.NoTitleBar',attr('excludeFromRecents'):'true'})
 ET.SubElement(app,'activity',{attr('name'):package+'.NotificationOpenActivity',attr('exported'):'false',attr('label'):'72Virgin',attr('launchMode'):'singleTop',attr('documentLaunchMode'):'never'})
 ET.SubElement(app,'service',{attr('name'):package+'.PollingJob',attr('permission'):'android.permission.BIND_JOB_SERVICE',attr('exported'):'true'})
 ET.SubElement(app,'meta-data',{attr('name'):'firebase_messaging_auto_init_enabled',attr('value'):'true'})
