@@ -57,7 +57,8 @@ final class AiOfflineArchive {
         final int oldA11y;
         android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
         String beforeSettings="/";
-        JSONObject settingsChrome;
+        JSONObject settingsChrome,aiChrome;
+        String aiRoute="/";
         String route;
         long retryAt;
         boolean checking;
@@ -365,8 +366,16 @@ final class AiOfflineArchive {
     private static String classes(String value){
         return value!=null&&value.length()<500&&value.matches("[A-Za-z0-9_ -]*")?value:"";
     }
-    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route){
+    private static final String THEME_STORE="p72-ai-offline-theme";
+    private static boolean replayDark(Activity a,String owner,JSONObject snapshot){
+        String preference=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).getString(owner,"");
+        return "dark".equals(preference)||(!"light".equals(preference)&&snapshot.optBoolean("dark"));
+    }
+    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route,boolean dark){
         String root=classes(j.optString("rootClass")),body=classes(j.optString("bodyClass")),css=j.optString("css");
+        // The original signed-in AI renderer switches its body.dark class.
+        body=body.replaceAll("(?:^| )dark(?= |$)","").trim();
+        if(dark)body=(body+" dark").trim();
         int scroll=Math.max(0,Math.min(1000000,j.optInt("scrollTop")));
         if(css.toLowerCase(Locale.ROOT).contains("</style"))css="";
         return "<!doctype html><html class=\""+root+"\" style=\""+styleAttr(j.optString("rootStyle"))+"\"><head><meta charset=\"utf-8\">"+
@@ -389,6 +398,13 @@ final class AiOfflineArchive {
         "(function(){function menu(on){var s=document.getElementById('sidebar'),o=document.getElementById('backdrop'),m=document.getElementById('mainContainer'),t=document.getElementById('cgSidebar'),h=document.getElementById('headerToggle');"+
         "if(s)s.classList.toggle('open',on);if(o)o.classList.toggle('show',on);if(m)m.classList.toggle('cg-side-open',on);"+
         "if(t)t.setAttribute('aria-expanded',on?'true':'false');if(h)h.style.display=on?'none':'';}"+
+        "var settingsTheme=document.querySelector('#cgFull #cgThemeSelect');"+
+        "if(settingsTheme){for(var option of Array.from(settingsTheme.options)){var name=option.textContent.trim().toLowerCase();if(name==='light'||name==='dark')option.value=name;else option.remove();}"+
+        "if(settingsTheme.options.length===2){settingsTheme.disabled=false;settingsTheme.removeAttribute('aria-disabled');}else settingsTheme=null;}"+
+        "function paintTheme(dark){document.body.classList.toggle('dark',dark);var button=document.getElementById('themeBtn');if(button)button.textContent=dark?'☀️':'🌙';if(settingsTheme)settingsTheme.value=dark?'dark':'light';}"+
+        "function setTheme(dark){paintTheme(dark);location.href='/open?theme='+(dark?'dark':'light');}"+
+        "paintTheme(document.body.classList.contains('dark'));"+
+        "if(settingsTheme)settingsTheme.addEventListener('change',function(){if(this.value==='light'||this.value==='dark')setTheme(this.value==='dark');});"+
         "if(document.body.hasAttribute('data-p72-temp')){menu(false);var main=document.getElementById('mainContainer'),box=document.getElementById('chatContainer'),settings=document.getElementById('cgFull');"+
         "for(var key of ['sidebarContent','cgPinnedContent']){var historyList=document.getElementById(key);if(historyList)historyList.textContent='';}"+
         "if(main){main.classList.remove('cg-started');main.classList.add('p72-temp-active');}if(settings)settings.hidden=true;"+
@@ -397,7 +413,8 @@ final class AiOfflineArchive {
         "for(var id of ['cgTemp','tempChatBtn']){var b=document.getElementById(id);if(b){b.classList.add('active');b.setAttribute('data-p72-route','/');b.setAttribute('aria-label','Exit temporary chat');}}}"+
         "document.addEventListener('click',function(e){var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
         "e.preventDefault();e.stopImmediatePropagation();var r=n.getAttribute('data-p72-route'),x=n.getAttribute('data-p72-action');"+
-        "if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
+        "if(n.matches('#themeBtn,#sidebar button[title=\"Change theme\"],#p72Rail button[title=\"Change theme\"]'))setTheme(!document.body.classList.contains('dark'));"+
+        "else if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
         "else if(x==='history-online')location.href='/open?history=online';"+
         "else if(x==='settings-back')location.href='/open?back=settings';"+
         "else if(x==='sidebar-search'){var input=document.getElementById('cgHistorySearch');if(input)input.hidden=!input.hidden;}"+
@@ -448,16 +465,40 @@ final class AiOfflineArchive {
         "}"+
         "sidebarHistory(HISTORY_ROWS,HISTORY_MODE,HISTORY_ROUTE);";
 
+    /** Consume one Back step in the offline settings route hierarchy. Do not exit AI here. */
+    static boolean goBackFromSettings(Activity a){
+        State s=STATES.get(a);
+        Panel p=s==null?null:s.panel;
+        if(p==null||p.route==null||!settingsRoute(p.route)||!p.owner.equals(owner(p.mode)))return false;
+        boolean toAi="/settings".equals(p.route);
+        String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?"/profile":"/settings";
+        JSONObject data=replay(a,p.owner,next,p.settingsChrome);
+        if(data==null&&toAi&&!"/".equals(next)){
+            next="/";
+            data=read(a,p.owner,next);
+        }
+        if(data==null&&toAi&&p.aiChrome!=null){
+            next=p.aiRoute;
+            data=p.aiChrome;
+        }
+        if(data!=null)showPage(a,p,next,data);
+        else Toast.makeText(a,"Open AI chat online once to save it",Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private static void showPage(Activity a,Panel panel,String route,JSONObject j){
         if(settingsRoute(route)&&panel.route!=null&&!settingsRoute(panel.route))
             panel.beforeSettings=panel.route;
         panel.route=route;panel.retryAt=0;panel.checking=false;
         panel.settingsChrome=j;
+        if(!settingsRoute(route)&&!"/temporary".equals(route)){panel.aiRoute=route;panel.aiChrome=j;}
         String nonce=UUID.randomUUID().toString().replace("-","");
         boolean temporary="/temporary".equals(route);
         JSONArray rows=temporary?null:readHistory(a,panel.owner,historyMode(j,route));
         if(rows==null&&!temporary)rows=j.optJSONArray("historyRows");
-        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route),"text/html","UTF-8",null);
+        boolean dark=replayDark(a,panel.owner,j);
+        panel.offline.setBackgroundColor(dark?0xff212121:0xffffffff);
+        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route,dark),"text/html","UTF-8",null);
     }
     static boolean show(Activity a,WebView live,String mode){
         if(a.isDestroyed()||a.isFinishing())return false;
@@ -491,17 +532,29 @@ final class AiOfflineArchive {
             replay.setMinimumFontSize(original.getMinimumFontSize());
             replay.setStandardFontFamily(original.getStandardFontFamily());
         }
-        panelView.setBackgroundColor(data.optBoolean("dark")?0xff212121:0xffffffff);
+        panelView.setBackgroundColor(replayDark(a,owner,data)?0xff212121:0xffffffff);
         final Panel panel=new Panel(panelView,mode,owner,(ViewGroup)decor,live);
         panelView.setWebViewClient(new WebViewClient(){
             private boolean go(Uri u){
                 if(!"https".equals(u.getScheme())||!"ai-offline.72virgin.invalid".equals(u.getHost())||
                         !"/open".equals(u.getPath())||!panel.owner.equals(owner(panel.mode)))return true;
+                String theme=u.getQueryParameter("theme");
+                if(theme!=null){
+                    if("dark".equals(theme)||"light".equals(theme)){
+                        a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).edit().putString(panel.owner,theme).apply();
+                        panel.offline.setBackgroundColor("dark".equals(theme)?0xff212121:0xffffffff);
+                    }
+                    return true;
+                }
                 if("online".equals(u.getQueryParameter("history"))){
                     Toast.makeText(a,"Connect to the internet to manage AI chats",Toast.LENGTH_SHORT).show();
                     return true;
                 }
-                String route="settings".equals(u.getQueryParameter("back"))?panel.beforeSettings:cleanRoute(u.getQueryParameter("path"));
+                if("settings".equals(u.getQueryParameter("back"))){
+                    goBackFromSettings(a);
+                    return true;
+                }
+                String route=cleanRoute(u.getQueryParameter("path"));
                 if(route.isEmpty())return true;
                 if("/temporary".equals(route)){
                     JSONObject shell=panel.owner.equals(s.liveOwner)?s.temporaryShell:null;

@@ -692,8 +692,59 @@ public final class VoicePlayerStyler {
         WebView web=findWebView(a.getWindow().getDecorView());
         return inOnlineChat(web)||inOwnProfile(a,web);
     }
+    private static final java.util.WeakHashMap<Activity,Long> AI_ONLINE_BACK=new java.util.WeakHashMap<>();
+    private static final String AI_ONLINE_SETTINGS_BACK=
+        "(function(){"+
+        "try {"+
+        "var h=location.hostname,p=location.pathname.replace(/\\/+$/,'')||'/';"+
+        "if(location.protocol!=='https:'||(h!=='chat.72virgin.com'&&!((h==='72virgin.com'||h==='www.72virgin.com')&&p==='/chat')))return false;"+
+        "var full=document.getElementById('cgFull');"+
+        "if(!full||full.hidden||full.getClientRects().length===0)return false;"+
+        "var edit=full.querySelector('#cgEditPanel #cgEditCancel');"+
+        "if(edit&&edit.getClientRects().length){edit.click();return true;}"+
+        "var back=full.querySelector('.p72AppTop > button[aria-label=\"Back\"]');"+
+        "if(back&&!back.disabled&&back.getClientRects().length){back.click();return true;}"+
+        "if(p!=='/settings'&&typeof cgFullOpen==='function'){cgFullOpen('Settings');return true;}"+
+        "if(typeof cgFullClose==='function'){cgFullClose();return true;}"+
+        "return false;"+
+        "} catch (_) { return false; }"+
+        "})()";
+
+    private static boolean handleOnlineAiBack(Activity a,WebView web){
+        if(web==null||!isAiLanding(a,web)||AI_OFFLINE.containsKey(a)||
+                AiOfflineArchive.hasPanel(a))return false;
+        final String url=web.getUrl();
+        if(aiSurface(url).isEmpty())return false;
+        long now=android.os.SystemClock.elapsedRealtime();
+        Long busyUntil=AI_ONLINE_BACK.get(a);
+        if(busyUntil!=null&&now<busyUntil)return true;
+        final long ticket=now+1200L;
+        AI_ONLINE_BACK.put(a,ticket);
+        try{
+            web.evaluateJavascript(AI_ONLINE_SETTINGS_BACK,result->{
+                Long current=AI_ONLINE_BACK.get(a);
+                if(current==null||current.longValue()!=ticket)return;
+                AI_ONLINE_BACK.remove(a);
+                if(a.isDestroyed()||a.isFinishing()||!isAiLanding(a,web))return;
+                if("true".equals(result)){
+                    // The site's own Back can travel through same-document history asynchronously.
+                    AI_ONLINE_BACK.put(a,android.os.SystemClock.elapsedRealtime()+220L);
+                }else if(url.equals(web.getUrl())&&!AiOfflineArchive.hasPanel(a)&&!AI_OFFLINE.containsKey(a)){
+                    exitAiLanding(a,web);
+                }
+            });
+            return true;
+        }catch(Exception e){
+            AI_ONLINE_BACK.remove(a);
+            return false;
+        }
+    }
+
     private static boolean returnToChats(Activity a){
-        if(exitAiLanding(a,findWebView(a.getWindow().getDecorView())))return true;
+        if(AiOfflineArchive.goBackFromSettings(a))return true;
+        WebView aiWeb=findWebView(a.getWindow().getDecorView());
+        if(handleOnlineAiBack(a,aiWeb))return true;
+        if(exitAiLanding(a,aiWeb))return true;
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflineTab(stored.activeTab))&&stored.open("inbox.html");
         WebView web=findWebView(a.getWindow().getDecorView());
