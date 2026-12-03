@@ -548,6 +548,20 @@ public final class VoicePlayerStyler {
     // lookalike icons. Store font bytes as inline @font-face declarations in
     // the page before saving its archive. Private account archive keeps them
     // after WebView HTTP cache eviction and device restarts.
+    // Restore public original icon fonts from website-local persisted bytes
+    // before slow CDN requests complete. No guessed/substitute icon font.
+    private static void restoreRememberedIconFonts(WebView w){
+        if(w==null||!isTrustedPage(w))return;
+        try{
+            w.evaluateJavascript("(function(){try{"+
+                "if(!document.head||document.getElementById('__v72OriginalIconFonts'))return;"+
+                "var css=localStorage.getItem('__v72OriginalIconCSSv1');"+
+                "if(!css||css.length<100||css.length>2500000)return;"+
+                "var el=document.createElement('style');el.id='__v72OriginalIconFonts';"+
+                "el.textContent=css;document.head.appendChild(el);"+
+                "}catch(e){}})()",null);
+        }catch(Exception ignored){}
+    }
     private static long lastOriginalIconCapture;
     private static void preserveOriginalIconFonts(Activity a,WebView w){
         if(w==null||!hasConnection(a)||!hasSavedLogin(a)||!isTrustedPage(w))return;
@@ -594,7 +608,8 @@ public final class VoicePlayerStyler {
           "if(total+rule.length>2500000)return;total+=rule.length;css+=rule;"+
           "});"+
           "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
-          "try{localStorage.setItem('__v72OriginalIconFontCount',String(fonts.filter(Boolean).length))}catch(e){}"+
+          "try{localStorage.setItem('__v72OriginalIconFontCount',String(fonts.filter(Boolean).length));"+
+          "localStorage.setItem('__v72OriginalIconCSSv1',css)}catch(e){}"+
           "}"+
           "}).catch(function(){}).then(function(){window.__v72FontsBusy=false});"+
           "})()";
@@ -1357,6 +1372,9 @@ public final class VoicePlayerStyler {
                             w.addJavascriptInterface(PAYMENT,"VirginPayment");
                             w.addJavascriptInterface(IMAGE,"VirginImageShare");
                             w.addJavascriptInterface(GOOGLE,"VirginGoogleSignIn");
+                            // Cold startup must rehydrate original icon
+                            // glyphs even when Font Awesome CDN is slow.
+                            restoreRememberedIconFonts(w);
                             ensureGoogleBridgeReady(w);
                             w.evaluateJavascript(injection,null);
                             android.webkit.CookieManager.getInstance().flush();
