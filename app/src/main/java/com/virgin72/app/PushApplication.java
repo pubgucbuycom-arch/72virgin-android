@@ -44,20 +44,11 @@ public final class PushApplication extends Application implements Application.Ac
     }
     @Override public void onActivityCreated(Activity a,Bundle b){
         if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
-        // Restore the known-working 1.5s native splash timeout. The old
-        // splash should never depend on a JavaScript readiness probe.
+        // Build #37 did not forcibly dismiss MainActivity's native splash
+        // after 1.5 seconds. Let its own page-ready lifecycle handle the
+        // transition so "72Virgin" cannot appear in a half-laid-out WebView.
+        // Keep the Build #219 offline landing and Cloudflare recovery intact.
         VoicePlayerStyler.showOfflineAtLaunch(a);
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            if (a.isFinishing() || a.isDestroyed()) return;
-            try {
-                java.lang.reflect.Method hide = a.getClass().getDeclaredMethod("hideSplash");
-                hide.setAccessible(true);
-                hide.invoke(a);
-            } catch (Exception e) {
-                android.util.Log.w("72VirginStartup", "Splash timeout fallback failed", e);
-            }
-            VoicePlayerStyler.showOfflineAtLaunch(a);
-        }, 1500);
         // Give a connected first install time to finish initial WebView loading.
         // On unreachable servers, show a native fallback
         // rather than exposing a blank WebView or the Chromium error page.
