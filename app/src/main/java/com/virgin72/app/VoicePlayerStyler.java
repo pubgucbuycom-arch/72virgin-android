@@ -494,19 +494,8 @@ public final class VoicePlayerStyler {
               "VirginOfflineArchive.openFriend(found);return;}}"+
               "},true);"+
 
-              // Replace failed icon-font glyphs in the archived bottom bar
-              // with simple inline vector icons. Do not alter the online UI.
-              "var paths={Chats:'<path d=\\\"M21 11.5a8.38 8.38 0 0 1-.9 3.8A8.5 8.5 0 0 1 12 20a8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.2A8.38 8.38 0 0 1 4 12a8.5 8.5 0 0 1 8-8h.5a8.48 8.48 0 0 1 8.5 7.5z\\\"/>',Status:'<circle cx=\\\"12\\\" cy=\\\"12\\\" r=\\\"9\\\"/><path d=\\\"M12 7v5l3 2\\\"/>',Calls:'<path d=\\\"M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.4 2.8a2 2 0 0 1-.6 1.8l-1.3 1.3a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 1.8-.6l2.8.4a2 2 0 0 1 1.6 1.8z\\\"/>',Notifications:'<path d=\\\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4\\\"/>',Feed:'<rect x=\\\"4\\\" y=\\\"4\\\" width=\\\"16\\\" height=\\\"16\\\" rx=\\\"2\\\"/><path d=\\\"M8 9h8M8 13h8M8 17h5\\\"/>',Me:'<circle cx=\\\"12\\\" cy=\\\"8\\\" r=\\\"4\\\"/><path d=\\\"M4 21a8 8 0 0 1 16 0\\\"/>'};"+
-              "Object.keys(paths).forEach(function(label){"+
-              "var leaf=Array.from(document.querySelectorAll('body *')).find(function(x){return x.children.length===0&&(x.textContent||'').trim()===label});"+
-              "if(!leaf||!leaf.parentElement)return;"+
-              "var wrapper=leaf.parentElement;"+
-              "var candidate=Array.from(wrapper.children).find(function(c){return c!==leaf&&(c.tagName==='I'||/^[\\uE000-\\uF8FF\\s]+$/.test((c.textContent||'').trim()))});"+
-              "if(!candidate)candidate=wrapper.querySelector('i');"+
-              "if(!candidate)return;"+
-              "candidate.textContent='';candidate.style.fontFamily='inherit';candidate.style.display='inline-flex';candidate.style.alignItems='center';"+
-              "candidate.innerHTML='<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" width=\\\"22\\\" height=\\\"22\\\" viewBox=\\\"0 0 24 24\\\" fill=\\\"none\\\" stroke=\\\"currentColor\\\" stroke-width=\\\"1.7\\\" stroke-linecap=\\\"round\\\" stroke-linejoin=\\\"round\\\">'+paths[label]+'</svg>';"+
-              "});"+
+              // Preserve 72Virgin's original icon elements and classes.
+              // Never substitute guessed shapes for the site's icon font.
               "var isThread="+(w.getUrl()!=null&&w.getUrl().contains("offline_thread_")?"true":"false")+";"+
               "if(!isThread)return;"+
               "var back=document.createElement('button');back.textContent='‹ Chats';"+
