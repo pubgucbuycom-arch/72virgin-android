@@ -201,6 +201,7 @@ public final class VoicePlayerStyler {
     // Prevent the offline polling loop from re-adding an overlay after the
     // original cached Chat WebView has already rendered successfully.
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_PAGE_READY=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_LANDING_PENDING=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_CHAT_NAVIGATED=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
@@ -501,9 +502,25 @@ public final class VoicePlayerStyler {
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a)||
             Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
-        // Show a usable native landing immediately. Only dismiss it if the
-        // original cached WebView actually renders usable content.
-        showOfflineFallback(a,null);
+        if(!hasSavedLogin(a)){
+            // Logged-out devices should get the bundled login immediately.
+            showOfflineFallback(a,null);
+            return;
+        }
+        if(OFFLINE_VIEWS.containsKey(a)||Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
+        // A saved session may have its original chat served from WebView's disk
+        // cache. Avoid briefly showing the reconnect page over that chat.
+        OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
+        MAIN.postDelayed(()->{
+            OFFLINE_LANDING_PENDING.remove(a);
+            if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
+               Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
+            WebView w=findWebView(a.getWindow().getDecorView());
+            if(w!=null){
+                checkStartupPage(a);
+                // The async readiness callback will show fallback if needed.
+            }else showOfflineFallback(a,null);
+        },2800);
     }
     private static void hideOfflineFallback(Activity a){
         android.view.View v=OFFLINE_VIEWS.remove(a);
