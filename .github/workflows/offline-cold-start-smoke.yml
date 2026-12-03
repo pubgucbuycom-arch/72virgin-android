@@ -582,8 +582,8 @@ jobs:
                   for n in ET.fromstring(xml).iter('node'):
                       if n.get('class')!='android.widget.Button':continue
                       text=(n.get('text') or n.get('content-desc') or '').replace('›','').strip()
-                      if not re.match(r'^'+re.escape(label)+r'(?:$|\\s)',text):continue
-                      rect=[int(v) for v in re.findall(r'\\d+',n.get('bounds',''))]
+                      if text not in (label,label+label) and not text.startswith(label+' '):continue
+                      rect=list(map(int,n.get('bounds','').translate(str.maketrans('[],','   ')).split()))
                       if len(rect)!=4 or rect[2]<=rect[0] or rect[3]<=rect[1]:continue
                       if click:adb('shell','input','tap',str((rect[0]+rect[2])//2),str((rect[1]+rect[3])//2))
                       return
