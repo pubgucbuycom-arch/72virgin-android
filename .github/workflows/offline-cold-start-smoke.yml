@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 337
+      - name: Install the exact signed APK from build 339
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47175702657 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47177130904 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -401,10 +401,10 @@ jobs:
                           main+='<section id="cgFull"><div class="p72AppTop"><button aria-label="Back" type="button" onclick="location.replace(&quot;'+back+'&quot;)">←</button><span>'+heading+'</span></div><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
                       else:main+='<section id="cgFull" hidden></section>'
                       main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
-                      if path=='/image':main+='<img width="45" height="45" alt="Saved generated test image" src="'+pic+'">'
+                      if path=='/image':main+='<img width="45" height="45" alt="Generated Image" src="'+pic+'">'
                       main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button">Send fixture message</button></footer></div>'
-                      vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
-                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
+                      vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];const salaamHistoryScope72="4242";let cgGroupReady=true;const cgGroupAnimations=new Map();let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
+                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#p72Editor{position:fixed;inset:0;background:#000;color:#fff;z-index:2147483646;display:flex;flex-direction:column}#p72Editor .p72-stage{flex:1;display:grid;place-items:center}#p72Editor .p72-view-top{display:flex;gap:10px;padding:10px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
                       html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -590,7 +590,7 @@ jobs:
               i=offset+4*(int(h*.72)*w+w//2)
               return img[i:i+3]
           before=background_pixel()
-          tap('Toggle dark mode')
+          tap('themeBtn')
           time.sleep(1)
           dark=background_pixel()
           assert sum(before)>600 and sum(dark)<165,(before,dark)
@@ -603,7 +603,7 @@ jobs:
           expect('Settings')
           back_key()
           expect('AI home fixture online')
-          tap('Toggle dark mode')
+          tap('themeBtn')
           time.sleep(1)
           assert sum(background_pixel())>600,'Light theme did not turn back on offline'
           print('PASS offline dark and light theme and process restart persistence',flush=True)
@@ -649,15 +649,36 @@ jobs:
               expect(label)
               expect('Offline')
               expect('SalaamGPT fixture header')
-              if 'Image' in link:expect('Saved generated test image')
+              if 'Image' in link:expect('Generated Image')
               got=[expect(text).get('bounds') for text in ('SalaamGPT fixture header',label,'Send fixture message')]
               prev=ai_geometry[label]
               bounds=lambda s: [int(x) for x in re.findall(r'\d+',s)]
               assert all(abs(x-y)<=3 for a,b in zip(got,prev) for x,y in zip(bounds(a),bounds(b))), (label,prev,got)
               marker={'Open saved AI chat':'chat','Open saved Image':'image','Open saved Group':'group'}[link]
               pathlib.Path('/tmp/ai-offline-'+marker+'.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
+              if marker=='image':
+                  tap('Generated Image')
+                  expect('Saved image')
+                  expect('Share')
+                  def photos():
+                      return adb('shell','content','query','--uri','content://media/external/images/media','--projection','_display_name').count('72Virgin-')
+                  count=photos()
+                  tap('Download')
+                  end=time.monotonic()+15
+                  while time.monotonic()<end and photos()<=count:time.sleep(.5)
+                  assert photos()>count,'Saved offline image not written to Android MediaStore'
+                  back_key()
+                  expect('Image saved prompt and answer')
+                  print('PASS saved offline image opens, downloads natively, and closes with Android Back',flush=True)
           print('PASS online/offline native screenshot coordinates for header, formatted reply and fixed composer',flush=True)
           print('PASS original AI, Group and Image prompts/replies remain visible and navigable without a network',flush=True)
+          tap('Open Temporary')
+          expect('Exit temporary chat')
+          xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+          assert 'TEMP PRIVATE MESSAGE MUST NOT PERSIST' not in xml
+          back_key()
+          expect('Group saved prompt and answer')
+          print('PASS offline Temporary Chat preserves no messages and Back restores previous AI page',flush=True)
           back_key()
           expect('Offline Alice fixture',seconds=35)
           print('PASS final offline Android Back reaches the original 72Virgin inbox',flush=True)
