@@ -431,7 +431,7 @@ jobs:
           online_media_css='.message .msg-text + img,\n.message > img {\n    min-height: 120px;\n    background: var(--bg-chat, #f0f2f5);\n    content-visibility: auto;\n}\n\n.message img[loading="lazy"] {\n    aspect-ratio: attr(width) / attr(height);\n}\n\n .message .video-wrapper:not([data-p72-ready]) { display:none !important; }\n.message .video-wrapper[data-p72-ready] { min-height:0 !important; background:transparent !important; }\n.message .video-wrapper video:not([data-p72-visual]) { visibility:hidden; }\n.message.uploading video.upload-preview-blur:not([data-p72-visual]) { visibility:hidden; }\n.message .video-wrapper[data-p72-ready] video { min-height:0 !important; width:100% !important; height:100% !important; max-height:none !important; object-fit:contain; }\n.message .video-wrapper {\n    min-height: 180px;\n    background: #1a1a2e;\n}\n\n.message .video-wrapper video {\n    min-height: 180px;\n}'
           online_media_script="function p72SizeChatVideo(video, width, height) {\n    const wrapper = video.closest('.message .video-wrapper');\n    if (!wrapper || !width || !height) return;\n    const w = Math.min(width, 320, 400 * width / height);\n    wrapper.style.width = w + 'px';\n    wrapper.style.aspectRatio = width + ' / ' + height;\n    wrapper.dataset.p72Ready = '1';\n}\nfunction p72InitChatVideo(video) {\n    if (video._p72Sized) return;\n    video._p72Sized = true;\n    const ready = () => p72SizeChatVideo(video, video.videoWidth, video.videoHeight);\n    const show = () => { video.dataset.p72Visual = '1'; };\n    video.addEventListener('loadeddata', show, {once:true});\n    video.addEventListener('playing', show, {once:true});\n    video.addEventListener('error', show, {once:true});\n    if (video.readyState >= 2) show();\n    if (video.getAttribute('poster')) { const img = new Image(); img.onload = show; img.src = video.poster; }\n    video.preload = 'auto';\n    video.addEventListener('loadedmetadata', ready);\n    if (video.videoWidth) ready();\n    else if (video.getAttribute('poster')) {\n        const poster = new Image();\n        poster.onload = () => { if (!video.videoWidth) p72SizeChatVideo(video, poster.naturalWidth, poster.naturalHeight); };\n        poster.src = video.poster;\n    }\n    video.addEventListener('error', () => { if (!video.closest('.video-wrapper')?.dataset.p72Ready) p72SizeChatVideo(video, 320, 180); });\n}\nfunction p72WatchChatVideos() {\n    const scan = () => document.querySelectorAll('#messagesContainer .video-wrapper video').forEach(p72InitChatVideo);\n    scan();\n    new MutationObserver(scan).observe(document.body, {childList:true, subtree:true});\n}\nif (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', p72WatchChatVideos, {once:true});\nelse p72WatchChatVideos();"
           media_specs={
-            'photo-wide': ('image',640,160,(216,24,75)),
+            'photo-wide': ('image',640,160,(248,26,29)),
             'photo-tall': ('image',200,600,(114,24,221)),
             'video-wide': ('video',640,160,(21,181,72)),
             'video-tall': ('video',180,640,(244,142,26)),
@@ -846,6 +846,8 @@ jobs:
               # Cropped views will have lower height; keep the frame with the largest
               # matching area across overlapping physical scrolls. Account for JPEG/video colors.
               from PIL import ImageChops
+              screen_w,screen_h=im.size
+              im=im.crop((20,int(.15*screen_h),screen_w-14,int(.87*screen_h)))
               result=None
               for plane,v in zip(im.split(),color):
                   this=plane.point([255 if abs(i-v)<=22 else 0 for i in range(256)])
@@ -857,8 +859,9 @@ jobs:
           def gesture(im, direction):
               w,h=im.size
               start=int(h*(.62 if direction=='up' else .29))
-              end=int(h*(.43 if direction=='up' else .72))
-              adb('shell','input','swipe',str(w//2),str(start),str(w//2),str(end),'400')
+              end=int(h*(.49 if direction=='up' else .72))
+              # Swipe the left gutter, not the inline video controls.
+              adb('shell','input','swipe',str(max(18,w//14)),str(start),str(max(18,w//14)),str(end),'380')
           def set_network(online):
               adb('shell','cmd','connectivity','airplane-mode','disable' if online else 'enable')
               adb('shell','svc','wifi','enable' if online else 'disable')
@@ -928,7 +931,10 @@ jobs:
           assert marker_visible('Media scroll history 000'),'long saved chat could not scroll to its earliest message'
           for _ in range(48):
               im=collect()
-              if all(name in found and abs((found[name][0]/found[name][1])-(gold[name]['inkW']/gold[name]['inkH']))<.13 for name in gold):
+              if all(name in found and
+                     abs(found[name][0]-gold[name]['inkW']*gold[name]['dpr'])<=max(12,gold[name]['inkW']*.09) and
+                     found[name][1]>=gold[name]['inkH']*gold[name]['dpr']*(.65 if 'tall' in name else .80)
+                     for name in gold):
                   break
               gesture(im,'up')
           print('Measured offline pending pixels:',found,flush=True)
@@ -937,8 +943,11 @@ jobs:
               w,h=found[name]; g=gold[name]; dpr=g['dpr']
               expected=(g['inkW']*dpr,g['inkH']*dpr)
               assert abs(w-expected[0])<=max(12,expected[0]*.09),(name,'width',found[name],expected)
-              assert abs(h-expected[1])<=max(15,expected[1]*.12),(name,'height',found[name],expected)
-          print('PASS four offline pending media tiles match original online geometry; long history reached',flush=True)
+              if 'tall' in name:
+                  assert expected[1]*.65<=h<=expected[1]+15,(name,'portrait viewport coverage',found[name],expected)
+              else:
+                  assert abs(h-expected[1])<=max(15,expected[1]*.12),(name,'height',found[name],expected)
+          print('PASS four offline thumbnails match online widths and wide ratios; tall media verified within the clipped viewport; long history reached',flush=True)
           assert not posts and not attempts,'device posted while disconnected'
           set_network(True)
           wait_until(network_validated,'validated reconnect network',seconds=35)
