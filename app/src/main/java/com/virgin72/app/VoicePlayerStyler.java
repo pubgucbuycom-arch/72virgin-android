@@ -668,6 +668,11 @@ public final class VoicePlayerStyler {
         // Only refresh the original-chat archive occasionally. Earlier code
         // replaced visible icons every 12 seconds, causing an inbox flash.
         // A fresh first-run archive should still be captured immediately.
+        // Freeze Build #223's original icon-rich Chat appearance once an
+        // offline archive with captured icons exists. Never downgrade it
+        // by periodically saving a plain font-dependent WebArchive.
+        if(hasOfflineArchive(a)&&cachePrefs(a).getBoolean(owner+"_archive_icons_ready",false))
+            return;
         if(!offscreen&&destination.isFile()&&destination.length()>1024&&
            System.currentTimeMillis()-destination.lastModified()<300000)return;
         long now=android.os.SystemClock.elapsedRealtime();
@@ -728,9 +733,9 @@ public final class VoicePlayerStyler {
                                 tmp.delete();return;
                             }
                             if(offscreen&&iconsCaptured[0]<1&&destination.isFile()){
-                                // Do not replace an existing archive with a
-                                // weaker copy missing the original glyphs.
-                                archiveStatus(a,"Icon-rich capture unavailable; keeping previous archive");
+                                // A plain first-run archive is still better
+                                // than losing the previously visible chats.
+                                archiveStatus(a,"Icon upgrade unavailable; original backup preserved");
                                 tmp.delete();return;
                             }
                             if(!tmp.renameTo(destination)){
