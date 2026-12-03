@@ -95,7 +95,8 @@ final class PlayedVideoArchive {
             default:return false;
         }
     }
-    static void remember(Context c,String owner,String chat,String id,String url){request(c,owner,chat,id,"video",url,false);}
+    static void remember(Context c,String owner,String chat,String id,String url){remember(c,owner,chat,id,"video",url);}
+    static void remember(Context c,String owner,String chat,String id,String kind,String url){request(c,owner,chat,id,kind,url,false);}
     static void tapped(Context c,String owner,String chat,String id,String kind,String url){request(c,owner,chat,id,kind,url,true);}
     private static void request(Context c,String owner,String chat,String id,String kind,String raw,boolean gallery){
         URL dest=destination(raw);

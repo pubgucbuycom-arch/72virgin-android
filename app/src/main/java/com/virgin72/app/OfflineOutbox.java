@@ -254,15 +254,21 @@ final class OfflineOutbox {
         JSONArray out=new JSONArray();
         if(!foreground(owner)||!chatOk(chat))return "[]";
         try{
-            for(JSONObject j:entries(folder(ctx,owner))){
+            File directory=folder(ctx,owner);
+            for(JSONObject j:entries(directory)){
                 if(!chat.equals(j.optString("chat")))continue;
+                String kind=j.optString("kind"),id=j.optString("id");
+                boolean mediaAvailable=false;
+                if(("image".equals(kind)||"video".equals(kind))&&"accepted".equals(j.optString("state"))&&KEY.matcher(id).matches()){
+                    File local=blob(directory,id);mediaAvailable=local.isFile()&&local.length()>0;
+                }
                 JSONObject p=new JSONObject().put("id",j.optString("id")).put("state",j.optString("state"))
                   .put("kind",j.optString("kind")).put("name",j.optString("name")).put("text",j.optString("text"))
                   .put("detail",j.optString("detail")).put("duration",j.optInt("duration"))
                   .put("size",j.optLong("size")).put("created",j.optLong("created"))
                   .put("serverId",j.optString("serverId")).put("serverMedia",j.optString("serverMedia"))
                   .put("serverPoster",j.optString("serverPoster")).put("mediaWidth",j.optInt("mediaWidth"))
-                  .put("mediaHeight",j.optInt("mediaHeight")).put("mediaPoster",j.optBoolean("mediaPoster"));
+                  .put("mediaHeight",j.optInt("mediaHeight")).put("mediaPoster",j.optBoolean("mediaPoster")).put("mediaAvailable",mediaAvailable);
                 out.put(p);
             }
         }catch(Exception ignored){}

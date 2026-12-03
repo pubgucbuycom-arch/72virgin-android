@@ -1,4 +1,4 @@
-name: Build and test 72Virgin first-chat offline and media
+name: Build and test 72Virgin sender media and profile
 # Rebuild requested for v29 WebView login persistence fix.
 on:
   push:
@@ -8,7 +8,95 @@ permissions:
   contents: read
   actions: read
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Restore Android resources and compile Firebase support
+        run: |
+          set -eu
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          curl --fail --location --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o /tmp/apktool.jar
+          java -jar /tmp/apktool.jar d --no-src -o /tmp/base-decoded base/Virgin_native_voice_v28.apk
+          python3 tools/resources.py /tmp/base-decoded
+          python3 -m pip install --user pillow==11.3.0
+          python3 tools/notification_icons.py
+          gradle :app:assembleRelease --stacktrace
+          python3 tools/assemble.py
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f 4 72Virgin_v29_unsigned.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump resources 72Virgin_v29_aligned_unsigned.apk > /tmp/resources.txt
+          python3 tools/checkids.py /tmp/resources.txt
+      - name: Check built APK exists
+        run: test -s 72Virgin_v29_aligned_unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v29-for-signing
+          path: 72Virgin_v29_aligned_unsigned.apk
+      - name: Build Android App Bundle with original native DEX
+        run: |
+          set -eu
+          gradle :app:bundleRelease --stacktrace
+          python3 - <<'PY'
+          import zipfile, re
+          from pathlib import Path
+          source = Path('app/build/outputs/bundle/release/app-release.aab')
+          with zipfile.ZipFile(source) as src, zipfile.ZipFile('72Virgin-release-unsigned.aab','w',zipfile.ZIP_DEFLATED) as dst:
+              for item in src.infolist():
+                  dst.writestr(item, src.read(item))
+              dex = [n for n in src.namelist() if re.fullmatch(r'base/dex/classes(\d*)\.dex',n)]
+              assert dex
+              for i,name in enumerate(['main.dex','bridge.dex'],len(dex)+1):
+                  dst.write(Path('base')/name,f'base/dex/classes{i}.dex')
+          PY
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o /tmp/bundletool.jar
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-release-unsigned.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-AAB-for-upload-signing
+          path: 72Virgin-release-unsigned.aab
+          if-no-files-found: error
+
+      - name: Sign APK and AAB with permanent release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure all four Android signing secrets before release signing."
+            exit 1
+          fi
+          umask 077
+          KS="$(mktemp)"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out 72Virgin-v30-release.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin-v30-release.apk
+          jarsigner -keystore "$KS" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar 72Virgin-v30-release.aab 72Virgin-release-unsigned.aab "$KEY_ALIAS"
+          jarsigner -verify 72Virgin-v30-release.aab
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-v30-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v30-permanent-signed
+          path: |
+            72Virgin-v30-release.apk
+            72Virgin-v30-release.aab
+          if-no-files-found: error
   smoke:
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 29
     env:
@@ -92,8 +180,6 @@ jobs:
         with:
           name: 72Virgin-v30-permanent-signed
           path: /tmp/signed
-          github-token: ${{ github.token }}
-          run-id: 47223182585
       - name: Install the signed Android APK
         run: |
           set -e
@@ -415,7 +501,7 @@ jobs:
           qa_played_assets={'qa-photo.png':('image/png',gallery_photo),
                             'qa-watched.mp4':('video/mp4',played_bytes),
                             'qa-untouched.mp4':('video/mp4',played_bytes),
-                            'qa-video-gallery.mp4':('video/mp4',played_bytes)}
+                            'qa-video-gallery.mp4':('video/mp4',played_bytes+(900008).to_bytes(4,'big')+b'free'+bytes(900000))}
 
           def played_fixture():
               base=data['prefetched-88.html'][1:]
@@ -432,6 +518,56 @@ jobs:
                 '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+base+'</div></div>'
                 '<button style="position:fixed;right:6px;top:62px;z-index:10000" id="qaPlay" onclick="document.getElementById(\'qa-video-8802\').play()">Play online sample</button>'
                 '<script>document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
+          own_image_out=io.BytesIO()
+          Image.new('RGB',(180,300),(220,37,147)).save(own_image_out,format='PNG')
+          owned_png=own_image_out.getvalue()
+          own_poster_out=io.BytesIO()
+          Image.new('RGB',(192,108),(49,100,218)).save(own_poster_out,format='JPEG')
+          owned_poster=own_poster_out.getvalue()
+          qa_played_assets.update({'qa-owned.png':('image/png',owned_png),'qa-owned.mp4':('video/mp4',played_bytes),'qa-owned-poster.png':('image/jpeg',owned_poster)})
+          owned_appended=threading.Event()
+          def owned_fixture():
+              seed=data['prefetched-88.html'][1:]
+              code="""
+              const currentUserId='4242', selectedChatId='91';
+              window._phpRenderedChatId=selectedChatId;
+              const box=document.getElementById('messagesContainer');
+              box.dataset.p72Chat=selectedChatId; box.textContent='';
+              document.getElementById('chatHeaderName').textContent='Own online media fixture';
+              function appendSentMessage(){}
+              function replaceUploadBubbleWithMessage(tempId,html,extra){
+                const {kind,url,poster,msgId:id}=extra;
+                const node=document.createElement('div');node.className='message sent';node.dataset.msgId=id;
+                node.dataset.senderId=currentUserId;node.dataset.receiverId=selectedChatId;
+                const label=document.createElement('div');label.className='msg-text';
+                label.textContent='Confirmed own '+kind;node.append(label);
+                if(kind==='image'){
+                   const a=document.createElement('img');a.alt='Own portrait preview';a.src=url;
+                   a.style.cssText='max-width:100%;max-height:210px;width:auto;height:auto;object-fit:contain';node.append(a);
+                }else{
+                   const w=document.createElement('div');w.className='video-wrapper';w.style.aspectRatio='192 / 108';
+                   const v=document.createElement('video');v.controls=true;v.playsInline=true;v.preload='metadata';
+                   v.poster=QA_POSTER;const source=document.createElement('source');source.src=url;source.type='video/mp4';v.append(source);
+                   w.append(v);node.append(w);
+                }
+                box.append(node);
+              }
+              async function sendOwned(){
+                for(const kind of ['image','video']){
+                  const form=new FormData();form.append('receiver_id','91');form.append('ajax_send','1');form.append('message','');form.append('qa_owned_kind',kind);
+                  const data=await fetch('/api?ajax_send=1',{method:'POST',body:form}).then(r=>r.json());
+                  if(data.success)replaceUploadBubbleWithMessage('temporary-'+kind,'',{kind,url:data.media_url,poster:data.poster_url,msgId:data.msg_id});
+                }
+                const img=box.querySelector('img');
+                if(img&&img.decode)try{await img.decode();}catch(_){}
+                fetch('/qa-owned-appended',{keepalive:true});
+              }
+              setInterval(()=>{const b=document.getElementById('qaOwned');if(window.__p72RecentConfirmed?.wrapped){b.disabled=false;b.textContent='Send own photo and video fixture';}},100);
+              """.replace('QA_POSTER',json.dumps('data:image/jpeg;base64,'+base64.b64encode(owned_poster).decode()))
+              return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
+                '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+seed+'</div></div>'
+                '<button id="qaOwned" disabled style="position:fixed;right:4px;top:80px;z-index:10000" onclick="sendOwned()">Prepare sender fixture</button>'
+                '<script>'+code+'</script>')
           first_cases={'89':('New AI friend fixture','801','Confirmed first AI friend message'),
                        '90':('New real friend fixture','802','Confirmed first real friend message')}
           first_appended={key:threading.Event() for key in first_cases}
@@ -603,6 +739,8 @@ jobs:
                   self.send_header('Cache-Control','no-store')
                   self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
               def do_GET(self):
+                  if self.path=='/qa-owned-appended':
+                      owned_appended.set();return self.reply('text/plain','ok')
                   if self.path.startswith('/qa-first-appended?'):
                       key=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('id',[''])[0]
                       if key not in first_appended:return self.send_error(404)
@@ -698,6 +836,7 @@ jobs:
                           return self.reply('application/json','{"offline_outbox_v1":true,"documents":true}')
                       return self.reply('application/json','{"success":false}')
                   key=q.get('chat',[''])[0]
+                  if key=='91':return self.reply('text/html',owned_fixture())
                   if key=='88':return self.reply('text/html',played_fixture())
                   if key in first_cases:return self.reply('text/html',first_fixture(key))
                   path=urllib.parse.urlparse(self.path).path
@@ -732,6 +871,7 @@ jobs:
                         <button onclick="location.href='https://chat.72virgin.com/c/qa-conversation'">Open AI chat fixture</button>
                         <button onclick="location.href='/?chat=89'">Open new AI fixture</button>
                         <button onclick="location.href='/?chat=90'">Open new real fixture</button>
+                        <button onclick="location.href='/?chat=91'">Open sender fixture</button>
                         <div id="feedContainer" hidden><button>Feed screen marker</button></div>
                         <div id="notificationsTabPage" hidden><button>Notifications screen marker</button></div>
                         </div><script>
@@ -761,6 +901,10 @@ jobs:
                   msg=email.message_from_bytes(('Content-Type: '+self.headers['Content-Type']+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+body)
                   fields={p.get_param('name',header='Content-Disposition'):p.get_payload(decode=True).decode() for p in msg.get_payload()}
                   recipient=fields.get('receiver_id')
+                  if recipient=='91':
+                      kind=fields.get('qa_owned_kind')
+                      assert kind in ('image','video')
+                      return self.reply('application/json',json.dumps({'success':True,'msg_id':'9101' if kind=='image' else '9102','media_url':'/uploads/qa-owned.'+('png' if kind=='image' else 'mp4'),'poster_url':'/uploads/qa-owned-poster.png' if kind=='video' else ''}))
                   if recipient in first_cases:
                       fixture_name,fixture_id,fixture_text=first_cases[recipient]
                       assert fields.get('message')==fixture_text and fields.get('ajax_send')=='1'
@@ -994,6 +1138,44 @@ jobs:
           assert Counter(attempts)==Counter({entry:1 for entry in expected_ids}),attempts
           print('PASS reconnect kept the same chat and sent four unique byte-identical media uploads once',flush=True)
           screenshot('preview-reconnect-acknowledged')
+          # A freshly acknowledged online upload must not become a timestamp-only
+          # bubble when the same thread switches to airplane mode.
+          stop()
+          set_network(True)
+          wait_until(network_validated,'validated before owned attachments',seconds=35)
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          tap('Open sender fixture',button=True,seconds=20)
+          tap('Send own photo and video fixture',button=True,seconds=25)
+          assert owned_appended.wait(16),'owned upload confirmation did not render'
+          set_network(False)
+          wait_until(airplane_enabled,'airplane cutover after own attachments',seconds=15)
+          expect('Offline',seconds=20)
+          expect('Confirmed own image',seconds=20)
+          expect('Confirmed own video',seconds=20)
+          def seek_media_pixel(color):
+              for _ in range(7):
+                  im=screen_image()
+                  box=dimensions(im,color)
+                  if box and min(box)>38:return True
+                  gesture(im,'up')
+              for _ in range(7):
+                  im=screen_image()
+                  box=dimensions(im,color)
+                  if box and min(box)>38:return True
+                  gesture(im,'down')
+              return False
+          assert seek_media_pixel((220,37,147)),'sender image preview vanished on airplane cutoff'
+          assert seek_media_pixel((49,100,218)),'sender video thumbnail vanished on airplane cutoff'
+          screenshot('preview-sender-media-offline')
+          print('PASS freshly sent own image and video physically render in airplane mode',flush=True)
+          stop()
+          set_network(True)
+          wait_until(network_validated,'validated before received attachment tests',seconds=35)
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          tap('Open main chat fixture',button=True,seconds=25)
+          expect('Live same thread fixture',seconds=40,button=True)
           gallery_root='content://media/external_primary/images/media'
           def gallery_ids(root=gallery_root):
               dump=adb('shell','content','query','--uri',root,'--projection','_id:_size:mime_type')
@@ -1015,30 +1197,32 @@ jobs:
           assert gallery_ids()==before_gallery,'Opening photo chat unexpectedly saved a photo'
           # The live WebView may request thumbnail metadata; only the native offline downloader counts here.
           assert not any(req[0]=='qa-untouched.mp4' and 'mozilla' not in req[2].lower() for req in played_requests),played_requests
-          tap('Fixture gallery photo')
+          tap('Download image to Files')
           wait_until(visible_download_percent,'a measured download percentage in chat',seconds=16)
           expect('Saved to Gallery',seconds=25)
           wait_until(lambda:len(gallery_ids()-before_gallery)==1,'one published Gallery image',seconds=25)
           image_uri=gallery_root+'/'+next(iter(gallery_ids()-before_gallery))
           assert subprocess.check_output(('adb','exec-out','content','read','--uri',image_uri),timeout=20)==gallery_photo
           one_gallery=gallery_ids()
-          tap('Fixture gallery photo')
+          tap('Download image to Files')
           expect('Saved to Gallery',seconds=20)
           assert gallery_ids()==one_gallery,'Repeat save added duplicate Gallery row'
           print('PASS received image trusted tap, measured progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
           # A trusted tap on received VIDEO, separate from the automatically archived watched sample.
           video_album='content://media/external_primary/video/media'
           before_video=gallery_ids(video_album)
-          tap('Fixture video 8804',seconds=20)
+          tap('Download video to Files',seconds=20)
           wait_until(visible_download_percent,'measured received video download percentage',seconds=18)
           wait_until(lambda:len(gallery_ids(video_album)-before_video)==1,'one published Gallery video',seconds=30)
           saved_videos=gallery_ids(video_album)
           video_uri=video_album+'/'+next(iter(saved_videos-before_video))
-          assert subprocess.check_output(('adb','exec-out','content','read','--uri',video_uri),timeout=20)==played_bytes
-          tap('Fixture video 8804',seconds=20)
+          assert subprocess.check_output(('adb','exec-out','content','read','--uri',video_uri),timeout=20)==qa_played_assets['qa-video-gallery.mp4'][1]
+          tap('Download video to Files',seconds=20)
           time.sleep(2)
           assert gallery_ids(video_album)==saved_videos,'Repeat video tap added duplicate Gallery row'
-          print('PASS received video trusted tap, measured progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
+          current=adb('shell','dumpsys','activity','activities')
+          assert any('com.virgin72.app/' in line for line in current.splitlines() if 'ResumedActivity' in line or 'topResumedActivity' in line), 'download left the app'
+          print('PASS received video trusted in-app button, real progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
           tap('Play online sample',button=True)
           expect('Sample is playing',seconds=22,button=True)
           expected_sha=hashlib.sha256(played_bytes).hexdigest()
