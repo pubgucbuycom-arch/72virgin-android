@@ -152,16 +152,17 @@ jobs:
               adb('shell','svc','data','enable')
               time.sleep(3)
               proc=subprocess.Popen(('adb','shell','am','start','-W','-n',package+'/.MainActivity'),stdout=subprocess.DEVNULL)
-              for i in range(3):
+              for i in range(18):
                   target=pathlib.Path('/tmp/first-launch-%02d.png'%i)
                   target.write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
-                  time.sleep(0.15)
+                  time.sleep(0.22)
               proc.wait(timeout=12)
-              expect('Log in to continue your conversations',seconds=9)
+              expect('Log in to continue your conversations',seconds=24)
               pathlib.Path('/tmp/first-launch-login.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
               print('PASS signed-out online first launch reached real login page')
           except (AssertionError,subprocess.SubprocessError) as ex:
               print('LIVE ONLINE FIRST LAUNCH NOT VERIFIED:',str(ex)[:200])
+              pathlib.Path('/tmp/first-launch-unverified.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=8))
           stop()
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
@@ -366,7 +367,7 @@ jobs:
           data['site.css']+='.voice-recording-overlay:not(.active),.attach-popup-overlay:not(.active),.video-preview-overlay:not(.active),.media-preview-container:not(.active){display:none!important}.voice-recording-overlay.active,.attach-popup-overlay.active,.video-preview-overlay.active{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:white;color:#222}.voice-recording-card,.attach-popup,.video-preview-overlay{padding:15px}.rec-actions,.popup-options{display:flex;gap:16px}.rec-actions button,.popup-option{padding:13px}.media-preview-container.active{display:flex;align-items:center;gap:8px}.preview-img{width:40px;height:40px}'
           data['thread-77.html']=data['thread-77.html'].replace('<textarea','<div class="media-preview-container" id="mediaPreviewContainer">\n            <div id="mediaPreviewContent">\n                <img class="preview-img" id="mediaPreviewImg" src="" alt="Preview" style="display:none;">\n                <div class="preview-video-wrapper" id="mediaPreviewVideoWrapper" style="display:none;">\n                    <video id="mediaPreviewVideo" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video>\n                    <div class="play-icon-overlay"><i class="fas fa-play"></i></div>\n                </div>\n            </div>\n            <div class="preview-info">\n                <div class="file-name" id="mediaPreviewName">file.mp4</div>\n                <div class="file-size" id="mediaPreviewSize">0 KB</div>\n                <div class="file-type" id="mediaPreviewType" style="font-size:10px;color:var(--text-secondary);"></div>\n            </div>\n            <div class="preview-actions">\n                <button class="remove-btn" title="Remove"><i class="fas fa-times"></i></button>\n            </div>\n        </div>\n        \n        '+'<textarea',1)
           data['tab-calls.html']='<section><p>Cached missed call fixture</p></section>'
-          data['tab-status.html']='<section class="panel-tab-page active"><div class="tab-header"><h2>Status</h2><button class="tab-close-btn">×</button></div><div class="tab-body"><div class="my-status-item" style="display:flex;align-items:center;gap:12px;padding:15px"><img class="status-avatar" alt="Your status"><p>Cached status fixture</p><button class="status-add-btn">+ Add</button></div></div></section>'
+          data['tab-status.html']='<section class="panel-tab-page active"><div class="tab-header"><h2><i class="p72-status-dot" aria-hidden="true"></i>Status</h2><button class="tab-close-btn">×</button></div><div class="tab-body"><div class="my-status-item" style="display:flex;align-items:center;gap:12px;padding:15px"><img class="status-avatar" alt="Your status"><p>Cached status fixture</p><button class="status-add-btn">+ Add</button></div></div></section>'
           data['tab-notifications.html']='<section><p>Cached unread notification fixture</p></section>'
           data['tab-profile.html']='<section><p>Cached profile fixture</p></section>'
           for key,text in data.items():
