@@ -857,9 +857,15 @@ jobs:
           adb('shell','cmd','connectivity','airplane-mode','disable')
           adb('shell','svc','wifi','enable')
           adb('shell','svc','data','enable')
+          def airplane_enabled():
+              return adb('shell','settings','get','global','airplane_mode_on').strip()=='1'
           def network_validated():
-              return any('INTERNET' in line and 'VALIDATED' in line
-                         for line in adb('shell','dumpsys','connectivity').splitlines()
+              if airplane_enabled():return False
+              dump=adb('shell','dumpsys','connectivity')
+              active=re.search(r'(?im)^\s*Active default network:\s*(\S+)',dump)
+              if active and active.group(1).lower() in ('none','null','0'):return False
+              current=dump.split('Network Requests:',1)[0]
+              return any('INTERNET' in line and 'VALIDATED' in line for line in current.splitlines()
                          if 'NetworkAgentInfo' in line or 'Capabilities:' in line)
           deadline=time.monotonic()+30
           while not network_validated() and time.monotonic()<deadline:time.sleep(.35)
@@ -1029,7 +1035,7 @@ jobs:
               return 'data-p72-watched="8802"' in adb('shell','if [ -f '+thread_path+' ]; then cat '+thread_path+'; fi')
           wait_until(cached_watched_markup,'watched row captured into offline snapshot',seconds=25)
           set_network(False)
-          wait_until(lambda:not network_validated(),'emulator offline before playback',seconds=25)
+          wait_until(airplane_enabled,'emulator offline before playback',seconds=25)
           connected_count=len(played_requests)
           try:expect('Play saved video',seconds=12)
           except AssertionError:
@@ -1051,8 +1057,9 @@ jobs:
               tap('Send first message fixture',button=True,seconds=25)
               assert first_appended[key].wait(12),'server confirmed bubble never appeared'
               set_network(False)
-              wait_until(lambda:not network_validated(),'airplane cutover '+key,seconds=25)
+              wait_until(airplane_enabled,'airplane cutover '+key,seconds=25)
               name,mid,body=first_cases[key]
+              expect('Record voice message',seconds=20)
               expect(body,seconds=20)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect(name,seconds=25)
