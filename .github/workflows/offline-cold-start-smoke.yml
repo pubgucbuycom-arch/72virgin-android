@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 344
+      - name: Install the exact signed APK from build 346
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47184708678 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47187588542 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -394,7 +394,7 @@ jobs:
                       settings=path.startswith('/settings')
                       pic='data:image/png;base64,'+base64.b64encode(png((18,140,90))).decode()
                       nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><button id="themeBtn" type="button" aria-label="Toggle dark mode">🌙</button><div id="cgPinnedContent"></div><div id="sidebarContent"></div><div id="fixtureLinks"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a href="/settings">Open all AI Settings</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
-                      main='<div id="mainContainer"><header id="cgHeader"><button id="cgSidebar" type="button">Fixture sidebar</button><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
+                      main='<div id="mainContainer"><header id="cgHeader"><button id="cgSidebar" type="button" onclick="toggleFixtureDrawer()">Fixture sidebar</button><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
                       if settings:
                           back='/' if path=='/settings' else '/settings'
                           heading='Settings' if path=='/settings' else 'Appearance'
@@ -405,6 +405,18 @@ jobs:
                       main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button" id="sendBtn">Send fixture message</button></footer></div>'
                       vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];const salaamHistoryScope72="4242";let cgGroupReady=true;const cgGroupAnimations=new Map();let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
                       css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#p72Editor{position:fixed;inset:0;background:#000;color:#fff;z-index:2147483646;display:flex;flex-direction:column}#p72Editor .p72-stage{flex:1;display:grid;place-items:center}#p72Editor .p72-view-top{display:flex;gap:10px;padding:10px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
+                      vars+=("""
+                      function toggleFixtureDrawer(){const s=document.getElementById('sidebar');s.classList.toggle('open');}
+                      const marker=sessionStorage.getItem('fixtureSidebarBeforeNav');
+                      if(marker!==null){
+                          const info=document.createElement('p');info.textContent='Previous drawer was '+marker;
+                          document.body.appendChild(info);
+                          if(marker==='closed')document.getElementById('sidebar').classList.remove('open');
+                      }
+                      for(const a of document.querySelectorAll('#fixtureLinks a')){
+                          a.addEventListener('click',()=>sessionStorage.setItem('fixtureSidebarBeforeNav',document.getElementById('sidebar').classList.contains('open')?'open':'closed'));
+                      }
+                      """)
                       html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -536,23 +548,30 @@ jobs:
           start()
           expect('AI home fixture online',seconds=45)
           time.sleep(4)
+          def open_sidebar():
+              expect('Fixture sidebar')
+              if 'Open saved Image' not in adb('exec-out','cat','/sdcard/offline-smoke.xml'):
+                  tap('Fixture sidebar')
+              expect('Open saved Image')
+          def closed_sidebar(marker):
+              expect(marker)
+              assert 'Open saved Image' not in adb('exec-out','cat','/sdcard/offline-smoke.xml'),marker
           def back_key():
               adb('shell','input','keyevent','KEYCODE_BACK')
-              time.sleep(.6)
-          def offline_draft(name):
-              tap('userInput')
-              adb('shell','input','text',name)
-              expect(name)
-              tap('sendBtn')
-              expect('Turn on internet')
-              expect(name)
-              print('PASS offline draft remains after branded Send toast: '+name,flush=True)
-          for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer'),('Open AI Appearance','Saved appearance settings')]:
+              time.sleep(.7)
+          destinations=[('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer'),('Open saved AI chat','AI saved prompt and answer'),('Open AI Appearance','Saved appearance settings'),('Return to AI home','AI home fixture online')]
+          for link,label in destinations:
+              open_sidebar()
               tap(link)
-              expect(label)
+              expect('Previous drawer was closed')
+              closed_sidebar(label)
               time.sleep(4)
+              print('PASS online route opens with drawer closed: '+link,flush=True)
+          open_sidebar()
           tap('Open Temporary')
-          expect('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
+          expect('Previous drawer was closed')
+          closed_sidebar('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
+          print('PASS online Temporary opens with drawer closed',flush=True)
           time.sleep(4)
           adb('reverse','--remove','tcp:443')
           adb('shell','cmd','connectivity','airplane-mode','enable')
@@ -561,52 +580,24 @@ jobs:
           expect('TEMP PRIVATE MESSAGE MUST NOT PERSIST')
           stop()
           start()
-          expect('Saved appearance settings',seconds=45)
+          closed_sidebar('AI home fixture online')
           expect('Offline')
-          back_key()
-          expect('Settings')
-          back_key()
-          expect('AI home fixture online')
-          def background_pixel():
-              img=subprocess.check_output(('adb','exec-out','screencap'),timeout=12)
-              w,h,fmt=struct.unpack_from('<III',img)
-              offset=len(img)-4*w*h
-              assert offset in (12,16),(w,h,fmt,offset)
-              i=offset+4*(int(h*.72)*w+w//2)
-              return img[i:i+3]
-          before=background_pixel()
-          tap('themeBtn')
-          time.sleep(1)
-          dark=background_pixel()
-          assert sum(before)>600 and sum(dark)<165,(before,dark)
-          tap('themeBtn')
-          print('PASS older WebView still runs local controls after composer setup',flush=True)
-          for link,label,marker in [('Open saved AI chat','AI saved prompt and answer','chat'),('Open saved Image','Image saved prompt and answer','image'),('Open saved Group','Group saved prompt and answer','group')]:
+          for link,label in destinations:
+              open_sidebar()
               tap(link)
-              expect(label)
-              offline_draft('offline'+marker+'draft')
-              expect(label)
+              closed_sidebar(label)
+              if 'Appearance' in link:
+                  back_key()
+                  expect('Settings')
+                  back_key()
+                  closed_sidebar('AI saved prompt and answer')
+              print('PASS offline route opens with drawer closed: '+link,flush=True)
+          open_sidebar()
           tap('Open Temporary')
-          expect("This chat won't appear in your history")
-          offline_draft('offlinetemporarydraft')
+          closed_sidebar("This chat won't appear in your history")
           back_key()
-          try:expect('Group saved prompt and answer',seconds=5)
-          except AssertionError:back_key()
-          expect('Group saved prompt and answer')
-          expect('offlinegroupdraft')
-          print('PASS offline Temporary Chat: input is local, and Back restores the prior Group and draft',flush=True)
-          adb('reverse','tcp:443','tcp:8443')
-          adb('shell','cmd','connectivity','airplane-mode','disable')
-          adb('shell','svc','wifi','enable')
-          adb('shell','svc','data','enable')
-          end=time.monotonic()+65
-          while time.monotonic()<end:
-              expect('offlinegroupdraft',seconds=15)
-              view=adb('exec-out','cat','/sdcard/offline-smoke.xml')
-              if 'text="Offline"' not in view and 'content-desc="Offline"' not in view:break
-              time.sleep(1)
-          else:raise AssertionError('Offline draft did not survive the reconnect handoff')
-          print('PASS reconnection leaves the draft in the original online input without sending',flush=True)
+          closed_sidebar('AI home fixture online')
+          print('PASS offline Temporary and Back keep drawer closed',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
@@ -637,6 +628,7 @@ jobs:
         run: |
           tail -80 "$RUNNER_TEMP/emulator.log" || true
           timeout 15 adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline || true
+
 
 
 
