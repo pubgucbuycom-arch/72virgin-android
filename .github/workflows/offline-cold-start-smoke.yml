@@ -606,9 +606,22 @@ jobs:
           adb('shell','ip6tables -I OUTPUT -p tcp --dport 443 ! -d ::1 -m owner --uid-owner '+str(uid)+' -j REJECT')
           # Restart zygote to pick up the bind-mounted trust and host files; keep the outbox unchanged.
           adb('shell','stop zygote; start zygote')
-          time.sleep(7)
-          adb('shell','input','keyevent','82')
-          start()
+          ready_until=time.monotonic()+50
+          readiness=''
+          while time.monotonic()<ready_until:
+              try:
+                  if 'found' not in adb('shell','service','check','activity') or 'found' not in adb('shell','service','check','input'):
+                      time.sleep(1)
+                      continue
+                  adb('shell','input','keyevent','82')
+                  readiness=start()
+                  if 'Error:' not in readiness and 'Exception' not in readiness:
+                      break
+              except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+                  readiness=str(getattr(err,'output',None))
+              time.sleep(2)
+          else:
+              raise AssertionError('Emulator UI services did not restart: '+readiness)
           tap('Offline Alice fixture')
           expect('Offline queue test')
           adb('shell','cmd','connectivity','airplane-mode','disable')
