@@ -524,8 +524,12 @@ jobs:
             const probe=setInterval(()=>{
               const nodes=Array.from(document.querySelectorAll('[data-qa-media]'));
               if(nodes.length!==4)return;
-              if(!nodes.every(n=>n.matches('img')?n.naturalWidth:n.dataset.p72Ready)){
-                if(Date.now()-started>12000)clearInterval(probe);
+              if(!nodes.every(n=>{
+                if(n.matches('img'))return n.naturalWidth>0;
+                const v=n.querySelector('video'),r=n.getBoundingClientRect(),w=v&&v.videoWidth,h=v&&v.videoHeight;
+                return n.dataset.p72Ready&&w>0&&h>0&&r.height>0&&Math.abs(r.width/r.height-w/h)<.04;
+              })){
+                if(Date.now()-started>22000)clearInterval(probe);
                 return;
               }
               const result=nodes.map(n=>{
