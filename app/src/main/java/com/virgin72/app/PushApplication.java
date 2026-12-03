@@ -81,10 +81,26 @@ public final class PushApplication extends Application implements Application.Ac
             },delayMs);
         }
     }
+    private boolean hasUsableNetwork(){
+        try{
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)
+                getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n=cm==null?null:cm.getActiveNetwork();
+            android.net.NetworkCapabilities c=n==null?null:cm.getNetworkCapabilities(n);
+            return c!=null&&c.hasCapability(
+                android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        }catch(Exception e){return true;}
+    }
     private void configureOffline(android.view.View v) {
         if (v instanceof android.webkit.WebView) {
             android.webkit.WebView w = (android.webkit.WebView)v;
-            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            // Online must fetch the live origin. LOAD_CACHE_ELSE_NETWORK
+            // can keep replaying a cached Cloudflare 522 timeout HTML.
+            // Offline original chat is restored separately from local MHTML.
+            w.getSettings().setCacheMode(
+                hasUsableNetwork() ?
+                android.webkit.WebSettings.LOAD_DEFAULT :
+                android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
             w.getSettings().setDomStorageEnabled(true);
         }
         if (v instanceof android.view.ViewGroup) {
