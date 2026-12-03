@@ -419,7 +419,8 @@ public final class VoicePlayerStyler {
         final java.io.File dest=conversationArchive(a,name);
         if(dest==null||owner==null)return;
         // Refresh saved conversations as the user reads new messages online.
-        if(dest.exists()&&System.currentTimeMillis()-dest.lastModified()<45000)return;
+        if(PushApplication.isAppVisible()&&dest.exists()&&
+           System.currentTimeMillis()-dest.lastModified()<45000)return;
         // Save only after an actual composer/conversation is visible, not
         // while the friend list is still on screen.
         try{
@@ -451,7 +452,10 @@ public final class VoicePlayerStyler {
                             }
                             if(saved){
                                 indexSavedFriend(a,name);
-                                try{w.evaluateJavascript("try{sessionStorage.removeItem('__v72Friend');sessionStorage.removeItem('__v72FriendAt')}catch(e){}",null);}catch(Exception ignored){}
+                                // Do not erase the selected friend yet: when
+                                // the app stops, the offscreen pass can upgrade
+                                // this exact conversation with original icons.
+                                // A different friend tap replaces this key.
                             }
                         });
                         if(offscreen)prepareExactOfflineIcons(w,save);
