@@ -618,7 +618,8 @@ public final class VoicePlayerStyler {
           "var c=getComputedStyle(el),p=getComputedStyle(el,'::before'),q=getComputedStyle(el,'::after');"+
           "var f=null,glyph='';"+
           "function clean(x){if(!x||x==='normal'||x==='none')return '';"+
-          "if(x.length>1&&(x.charCodeAt(0)===34||x.charCodeAt(0)===39))x=x.slice(1,-1);return x}"+
+          "if(x.length>1&&(x.charCodeAt(0)===34||x.charCodeAt(0)===39))x=x.slice(1,-1);"+
+          "return x.replace(/\\\\([0-9a-fA-F]{1,6})\\s?/g,function(_,h){return String.fromCodePoint(parseInt(h,16))})}"+
           "var pc=clean(p.content),qc=clean(q.content);"+
           "if(pc&&pc.length<=4){glyph=pc;f=p}else if(qc&&qc.length<=4){glyph=qc;f=q}"+
           "else if(el.children.length===0){var raw=(el.textContent||'').trim();"+
