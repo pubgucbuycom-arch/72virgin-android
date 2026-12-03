@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 292
+      - name: Install the exact signed APK from build 294
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47053336556 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47053707197 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
