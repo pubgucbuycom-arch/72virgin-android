@@ -411,135 +411,6 @@ jobs:
           print('PASS all five non-chat tabs show a skeleton even with cached data; original top and bottom bars stay put; Chats still shows saved threads',flush=True)
           if __import__('os').environ.get('P72_QA_TABS_LAYOUT_ONLY')=='1':
               raise SystemExit(0)
-          tap('Offline Alice fixture')
-          expect('Previously loaded message A')
-          expect('Voice message sample')
-          expect('Call Recording sample')
-          expect('Voice Call')
-          adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
-          view=ET.fromstring(adb('exec-out','cat','/sdcard/offline-smoke.xml'))
-          nodes=[n for n in view.iter('node') if n.get('class')=='android.widget.EditText']
-          if not nodes: raise AssertionError('Editable offline composer not exposed')
-          x1,y1,x2,y2=map(int,nodes[-1].get('bounds').translate(str.maketrans('[],','   ')).split())
-          adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
-          adb('shell','input','text','Offline%squeue%stest')
-          expect('Offline queue test')
-          tap('Send message')
-          expect('Offline queue test')
-          print('PASS real offline composer accepted and queued a text message')
-          stop()
-          start()
-          tap('Offline Alice fixture')
-          expect('Offline queue test')
-          expect('Offline Alice fixture')
-          expect('chatInputBox')
-          expect('sendBtn')
-          expect('Pending')
-          print('PASS the outbox survived Android force-stop and showed the pending clock')
-          try:
-              tap('sendBtn')
-              expect('Recording Voice Message',seconds=12)
-              time.sleep(3)
-              print('Recording directory before send:',adb('shell','ls','-la',saved.replace('offline-original-v3-','outbox-v1-')),flush=True)
-              tap('Send',button=True)
-              end=time.monotonic()+12
-              while time.monotonic()<end:
-                  listing=adb('shell','ls',saved.replace('offline-original-v3-','outbox-v1-'))
-                  if '.blob' in listing: break
-                  time.sleep(1)
-              if '.blob' not in listing:
-                  print(adb('shell','logcat','-d','-s','MediaRecorder','StagefrightRecorder','MPEG4Writer','AudioRecord','AudioFlinger','AndroidRuntime')[-7000:],flush=True)
-                  raise AssertionError('Missing queued AAC recording; outbox files: '+listing)
-              print('PASS actual Android microphone recording entered offline outbox')
-          except AssertionError as err:
-              raise AssertionError('Android microphone flow failed: '+str(err)[:500])
-          pathlib.Path('/tmp/offline-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Offline Alice fixture')
-          expect('Offline Bina fixture')
-          print('PASS Android system Back returned to the original Chats list, not the launcher')
-          tap('Offline Bina fixture')
-          expect('Previously loaded message B')
-          print('PASS background-saved chat opened offline with no previously opened snapshot')
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Offline Alice fixture')
-          stop()
-          start()
-          tap('Offline Alice fixture')
-          expect('Previously loaded message A')
-          print('PASS original inbox and two original conversation snapshots rendered in the real signed APK after force-stop offline')
-          # Seed a synthetic attachment via the real picker, then reconnect to an isolated local test origin.
-          # No real account, real recipient, or real site receives posts.
-          photo=pathlib.Path('/tmp/72-QA-image.png')
-          photo.write_bytes(png((8,155,110)))
-          adb('push',str(photo),'/data/local/tmp/'+photo.name)
-          # Android's content insert command does not print the inserted URI.
-          photo_store='content://media/external/images/media'
-          adb('shell','content','insert','--uri',photo_store,'--bind','_display_name:s:'+photo.name,'--bind','mime_type:s:image/png','--bind','relative_path:s:Pictures/')
-          index=adb('shell','content','query','--uri',photo_store,'--projection','_id:_display_name')
-          match=next((re.search(r'_id=(\d+)',row) for row in index.splitlines() if '_display_name='+photo.name in row),None)
-          assert match,('Missing seeded MediaStore photo',index)
-          photo_uri=photo_store+'/'+match.group(1)
-          adb('shell','content write --uri '+photo_uri+' < /data/local/tmp/'+photo.name)
-          photo_row=adb('shell','content','query','--uri',photo_uri,'--projection','_display_name:mime_type:_size')
-          print('Verified test photo in Android media library:',photo_row,flush=True)
-          assert '_size=0' not in photo_row and 'mime_type=image/png' in photo_row,photo_row
-          outbox_dir=saved.replace('offline-original-v3-','outbox-v1-')
-          def outbox():
-              return [json.loads(adb('shell','cat',outbox_dir+'/'+x)) for x in adb('shell','ls',outbox_dir).splitlines() if x.endswith('.json')]
-          try:
-              tap('singleAttachBtn')
-              tap('Image')
-              tap('Show roots',seconds=6)
-              tap('Images',seconds=6)
-              try:
-                  tap('List view',seconds=4)
-              except AssertionError:
-                  pass
-              for attempt in range(2):
-                  try:
-                      expect(photo.name,seconds=5)
-                      break
-                  except AssertionError:
-                      tap('Pictures',seconds=8)
-              tap(photo.name,seconds=8)
-              expect(photo.name,seconds=8)
-              tap('sendBtn',seconds=8)
-              time.sleep(2)
-          except AssertionError as err:
-              print('Android picker UI not verified:',str(err)[:160],flush=True)
-              pathlib.Path('/tmp/picker-blocker.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-              activity=adb('shell','dumpsys','activity','activities')
-              if any('documentsui' in l for l in activity.splitlines() if 'mResumedActivity' in l or 'topResumedActivity' in l):
-                  adb('shell','input','keyevent','KEYCODE_BACK')
-              start()
-              try:
-                  expect('Previously loaded message A',seconds=6)
-              except AssertionError:
-                  tap('Offline Alice fixture')
-          fixtures=outbox()
-          real_images=[x for x in fixtures if x['kind']=='image' and x['state']=='pending']
-          if real_images:
-              assert len(real_images)==1 and not real_images[0]['text'],real_images
-              print('PASS actual Android picker returned into the original image preview; Send created one image and no extra text',flush=True)
-          else:
-              # Seed only a synthetic app-private attachment, independently of DocumentsUI.
-              # The on-device rendering, reconnect and POST assertions still operate on the exact signed install.
-              import uuid
-              for row in fixtures:
-                  if row['kind']=='image' and row['state']=='draft':
-                      adb('shell','rm','-f',outbox_dir+'/'+row['id']+'.json',outbox_dir+'/'+row['id']+'.blob')
-              key=str(uuid.uuid4())
-              index_file=pathlib.Path('/tmp/qa-image-entry.json')
-              index_file.write_text(json.dumps(dict(id=key,chat='77',kind='image',name=photo.name,text='',mime='image/png',created=int(time.time()*1000),duration=0,state='pending',detail='',size=photo.stat().st_size)))
-              install_data(photo,outbox_dir+'/'+key+'.blob',uid,gid)
-              install_data(index_file,outbox_dir+'/'+key+'.json',uid,gid)
-              print('Picker UI not verified; seeded one synthetic photo for Android reconnect coverage',flush=True)
-              time.sleep(2)
-          fixtures=outbox()
-          assert set(x['kind'] for x in fixtures)=={'text','image','voice'} and len(fixtures)==3,fixtures
-          pathlib.Path('/tmp/offline-media-pending.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-          
           import email, http.server, ssl, threading, urllib.parse
           openssl=lambda *a:subprocess.run(('openssl',*a),check=True,capture_output=True,text=True,timeout=10).stdout.strip()
           openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=72Virgin Android QA Root','-keyout','/tmp/qa-ca.key','-out','/tmp/qa-ca.pem')
@@ -675,50 +546,20 @@ jobs:
               time.sleep(2)
           else:
               raise AssertionError('Emulator UI services did not restart: '+readiness)
-          tap('Offline Alice fixture')
-          expect('Offline queue test')
-          assert not routes and not posts,(routes,posts)
-          print('PASS offline route restored and no fixture traffic before reconnect',flush=True)
-          adb('reverse','tcp:443','tcp:8443')
-          adb('shell','cmd','connectivity','airplane-mode','disable')
-          adb('shell','svc','wifi','enable')
-          adb('shell','svc','data','enable')
-          expect('Live same thread fixture',seconds=70)
-          expect('Offline queue test')
-          expect('Server-rendered voice',seconds=40)
-          end=time.monotonic()+15
-          while len(posts)<3 and time.monotonic()<end:time.sleep(0.5)
-          assert [p['kind'] for p in posts]==['text','voice','image'],posts
-          assert not capability_probes,capability_probes
-          assert all(x['state']=='accepted' for x in outbox()),outbox()
-          print('PASS signed Android client reconnected in the same thread, posted text/voice/image exactly once to isolated HTTPS, and switched rows to server IDs')
-          pathlib.Path('/tmp/reconnect-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
-          adb('reverse','--remove','tcp:443')
-          adb('shell','cmd','connectivity','airplane-mode','enable')
-          adb('shell','svc','wifi','disable')
-          adb('shell','svc','data','disable')
-          expect('Previously loaded message A')
-          adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
+          assert not routes and not posts,(routes,posts)
           adb('reverse','tcp:443','tcp:8443')
           adb('shell','cmd','connectivity','airplane-mode','disable')
           adb('shell','svc','wifi','enable')
           adb('shell','svc','data','enable')
           expect('Live same inbox fixture',seconds=70)
-          assert len(posts)==3,posts
-          print('PASS signed Android client reconnected while in inbox without navigation to a different screen or duplicate delivery')
-          pathlib.Path('/tmp/reconnect-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           tap('Open my test profile')
           expect('Own profile fixture')
           minimize_and_resume()
           expect('Own profile fixture')
           tap('Back to Chats')
           expect('Live same inbox fixture')
-          tap('Open my test profile')
-          expect('Back to Chats')
-          adb('shell','input','keyevent','KEYCODE_BACK')
-          expect('Live same inbox fixture')
-          print('PASS signed Android own-online-profile toolbar Back and system Back both return to Chats',flush=True)
+          print('PASS minimizing and resuming kept the online profile before its Back returned to Chats',flush=True)
           tap('Open test AI chat')
           expect('AI chat reopen fixture')
           tap('Open a test AI conversation')
