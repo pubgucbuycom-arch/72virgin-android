@@ -207,6 +207,8 @@ public final class VoicePlayerStyler {
     // treat Chromium's HTTP cache as persistent state after process death.
     private static final java.util.WeakHashMap<Activity,Boolean> OFFLINE_SNAPSHOT_SHOWN=new java.util.WeakHashMap<>();
     private static long lastHtmlSnapshot;
+    private static long lastWebArchiveSave;
+    private static final java.util.WeakHashMap<Activity,Boolean> ARCHIVE_SAVE_IN_PROGRESS=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> CHECKING_READY=new java.util.WeakHashMap<>();
     private static final java.util.HashMap<String,Long> LAST_CACHE_CAPTURE=new java.util.HashMap<>();
     private static boolean hasConnection(Activity a) {
@@ -278,6 +280,71 @@ public final class VoicePlayerStyler {
     private static boolean hasOfflineSnapshot(Activity a){
         java.io.File f=snapshotFile(a);
         return f!=null&&f.isFile()&&f.length()>256&&f.length()<4000000;
+    }
+    // WebArchive preserves the rendered original page with its CSS/images
+    // without replacing the real website with a synthetic Chat list.
+    private static java.io.File archiveFile(Activity a){
+        String owner=cacheOwner(a);
+        return owner==null?null:new java.io.File(a.getNoBackupFilesDir(),"offline_original_"+owner+".mht");
+    }
+    private static boolean hasOfflineArchive(Activity a){
+        java.io.File f=archiveFile(a);
+        return f!=null&&f.isFile()&&f.length()>1024&&f.length()<25000000;
+    }
+    private static void captureWebArchive(Activity a,WebView w){
+        if(w==null||!hasConnection(a)||!hasSavedLogin(a))return;
+        String url=w.getUrl();
+        if(url==null||!(url.startsWith("https://72virgin.com/")||
+                url.equals("https://72virgin.com")||
+                url.startsWith("https://www.72virgin.com/")))return;
+        String owner=cacheOwner(a);
+        java.io.File destination=archiveFile(a);
+        if(owner==null||destination==null)return;
+        if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(now-lastWebArchiveSave<12000)return;
+        lastWebArchiveSave=now;
+        ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
+        try{
+            // Check the live page before capturing. Never archive the sign-in
+            // form, a Chromium error page or an otherwise empty document.
+            w.evaluateJavascript("(function(){"+
+                "if(document.readyState==='loading'||!document.body)return false;"+
+                "var t=(document.body.innerText||'').trim();"+
+                "if(t.length<35||/Web page not available|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED/i.test(t))return false;"+
+                "if(Array.from(document.querySelectorAll('.google-signin-wrap,input[type=password]')).some(function(n){return !!n.getClientRects().length}))return false;"+
+                "return true;})()",result->{
+                    if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
+                        !owner.equals(cacheOwner(a))){
+                        ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                        return;
+                    }
+                    try{
+                        java.io.File tmp=new java.io.File(destination.getParentFile(),destination.getName()+".tmp.mht");
+                        // Chromium writes an MHTML archive of the actual
+                        // rendered page, including styles and inline resources.
+                        w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
+                            ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                            if(path==null||!owner.equals(cacheOwner(a))){
+                                tmp.delete();return;
+                            }
+                            if(tmp.length()<1024||tmp.length()>25000000){
+                                tmp.delete();return;
+                            }
+                            if(!tmp.renameTo(destination)){
+                                android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
+                                tmp.delete();
+                            }else android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
+                        });
+                    }catch(Exception ex){
+                        ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+                        android.util.Log.w("72VirginOffline","Original page archive failed",ex);
+                    }
+                });
+        }catch(Exception ex){
+            ARCHIVE_SAVE_IN_PROGRESS.remove(a);
+            android.util.Log.w("72VirginOffline","Original page archive unavailable",ex);
+        }
     }
     private static void capturePageSnapshot(Activity a,WebView w){
         if(!hasConnection(a)||!hasSavedLogin(a)||w==null)return;
@@ -355,6 +422,24 @@ public final class VoicePlayerStyler {
     private static boolean restoreOfflineSnapshot(Activity a,WebView w){
         if(w==null||hasConnection(a)||!hasSavedLogin(a))return false;
         if(Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a)))return true;
+        // A web archive is a closer representation of the original UI than
+        // the stripped HTML text snapshot. Prefer it after process death.
+        java.io.File archive=archiveFile(a);
+        if(hasOfflineArchive(a)){
+            try{
+                OFFLINE_SNAPSHOT_SHOWN.put(a,Boolean.TRUE);
+                w.getSettings().setJavaScriptEnabled(false);
+                w.getSettings().setAllowFileAccess(true);
+                w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ONLY);
+                w.loadUrl(android.net.Uri.fromFile(archive).toString());
+                STARTUP_FAILED.remove(a);
+                hideOfflineFallback(a);
+                return true;
+            }catch(Exception ex){
+                OFFLINE_SNAPSHOT_SHOWN.remove(a);
+                android.util.Log.w("72VirginOffline","Saved original archive failed",ex);
+            }
+        }
         java.io.File f=snapshotFile(a);
         if(f==null||!hasOfflineSnapshot(a)){
             android.util.Log.i("72VirginOffline","No saved offline page yet; open Home online after installing update");
@@ -544,43 +629,11 @@ public final class VoicePlayerStyler {
         loginBg.setStroke(dp(a,1),android.graphics.Color.rgb(210,216,226));
         loginBg.setCornerRadius(dp(a,24));
         login.setBackground(loginBg);
-        login.setEnabled(savedLogin && !readCachedItems(a,"chats").isEmpty());
-        if(login.isEnabled())login.setTextColor(android.graphics.Color.rgb(27,85,207));
+        // Plain text saved-message cards are NOT the real 72Virgin chat.
+        // Do not offer a button that diverts users into the synthetic screen.
+        login.setEnabled(false);
         android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-1,dp(a,52));
         lp.topMargin=dp(a,28);panel.addView(login,lp);
-        if(savedLogin){
-            java.util.ArrayList<String> saved=readCachedItems(a,"chats");
-            if(!saved.isEmpty()){
-                login.setText("View saved Chats offline");
-                login.setOnClickListener(v->{
-                    // Saved messages are read-only; online sync is never simulated.
-                    android.widget.LinearLayout savedPanel=new android.widget.LinearLayout(a);
-                    savedPanel.setOrientation(android.widget.LinearLayout.VERTICAL);
-                    savedPanel.setBackgroundColor(android.graphics.Color.rgb(250,251,253));
-                    savedPanel.setPadding(dp(a,20),dp(a,30),dp(a,20),dp(a,16));
-                    android.widget.TextView heading=new android.widget.TextView(a);
-                    heading.setText("Saved Chats (offline, read-only)");
-                    heading.setTextSize(20);
-                    heading.setTextColor(android.graphics.Color.rgb(23,32,48));
-                    savedPanel.addView(heading);
-                    android.widget.ScrollView scroll=new android.widget.ScrollView(a);
-                    android.widget.LinearLayout list=new android.widget.LinearLayout(a);
-                    list.setOrientation(android.widget.LinearLayout.VERTICAL);
-                    renderCachedItems(a,list,"chats");
-                    scroll.addView(list);
-                    android.widget.LinearLayout.LayoutParams scrollParams=new android.widget.LinearLayout.LayoutParams(-1,0,1f);
-                    scrollParams.topMargin=dp(a,22);
-                    savedPanel.addView(scroll,scrollParams);
-                    android.widget.Button back=new android.widget.Button(a);
-                    back.setText("Back to connection");
-                    back.setAllCaps(false);
-                    back.setOnClickListener(b->root.removeView(savedPanel));
-                    savedPanel.addView(back,new android.widget.LinearLayout.LayoutParams(-1,dp(a,50)));
-                    root.addView(savedPanel,new android.widget.FrameLayout.LayoutParams(-1,-1));
-                    savedPanel.bringToFront();
-                });
-            }
-        }
         android.widget.Button retry=new android.widget.Button(a);
         retry.setText("Retry connection");
         retry.setAllCaps(false);
@@ -717,6 +770,7 @@ public final class VoicePlayerStyler {
         OFFLINE_PAGE_READY.remove(a);
         if(Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.remove(a)) && w!=null){
             w.getSettings().setJavaScriptEnabled(true);
+            w.getSettings().setAllowFileAccess(false);
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             w.loadUrl("https://72virgin.com/");
             return;
@@ -761,6 +815,7 @@ public final class VoicePlayerStyler {
                         }
                         captureVisibleContent(a,w);
                         capturePageSnapshot(a,w);
+                        captureWebArchive(a,w);
                     }
                 }
             } catch(Exception ex){
