@@ -519,7 +519,7 @@ public final class VoicePlayerStyler {
         lastOriginalIconCapture=now;
         String script="(function(){"+
           "if(window.__v72FontsBusy||document.getElementById('__v72OriginalIconFonts')||document.readyState==='loading')return;"+
-          "window.__v72FontsBusy=true;"+
+          "window.__v72FontsBusy=true;window.__v72OriginalFontScanStarted=Date.now();"+
           "var faces=[],seen={};"+
           "function add(family,src,weight,style,base){"+
           "if(!family||!src||faces.length>100)return;"+
@@ -559,7 +559,7 @@ public final class VoicePlayerStyler {
           "if(css){var el=document.getElementById('__v72OriginalIconFonts');if(!el){el=document.createElement('style');el.id='__v72OriginalIconFonts';document.head.appendChild(el)}el.textContent=css;"+
           "try{localStorage.setItem('__v72OriginalIconFontCount',String(fonts.filter(Boolean).length))}catch(e){}"+
           "}"+
-          "}).catch(function(){}).then(function(){window.__v72FontsBusy=false});"+
+          "}).catch(function(){}).then(function(){window.__v72FontsBusy=false;window.__v72OriginalFontScanFinished=true});"+
           "})()";
         try{w.evaluateJavascript(script,null);}
         catch(Exception ex){android.util.Log.w("72VirginOffline","Original icon-font capture skipped",ex);}
@@ -660,6 +660,9 @@ public final class VoicePlayerStyler {
         java.io.File destination=archiveFile(a);
         if(owner==null||destination==null){archiveStatus(a,"No account cache key");return;}
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
+        // Never replace a usable original-font archive on Activity stop
+        // with a weaker capture taken after WebView resources were suspended.
+        if(offscreen&&hasOfflineArchive(a))return;
         // Only refresh the original-chat archive occasionally. Earlier code
         // replaced visible icons every 12 seconds, causing an inbox flash.
         // A fresh first-run archive should still be captured immediately.
@@ -690,6 +693,10 @@ public final class VoicePlayerStyler {
                 "var chatList=/search for friends/i.test(t)||!!document.querySelector('[placeholder*=friends], [placeholder*=Friends], .friends-list, .chat-list, .conversations-list');"+
                 "if(!chatList&&login)return 'visible sign in';"+
                 "if(!chatList)return 'not on Chats list';"+
+                // Fonts are fetched asynchronously; MHTML made before the
+                // inline @font-face CSS is ready loses the original glyphs.
+                "if(window.__v72FontsBusy)return 'loading original icons';"+
+                "if(!window.__v72OriginalFontScanFinished&&!document.getElementById('__v72OriginalIconFonts'))return 'preparing icon fonts';"+
                 "return 'ready';})()",result->{
                     // An Activity may be finishing while Android writes the
                     // offline archive. Do not discard valid captured content.
@@ -735,8 +742,11 @@ public final class VoicePlayerStyler {
                                 android.util.Log.w("72VirginOffline","Web archive save exception",ex);
                             }
                         };
-                        if(offscreen)prepareExactOfflineIcons(w,save);
-                        else save.run();
+                        // Never rasterize live icon elements: the previous
+                        // DOM mutation changed Group badge geometry and could
+                        // capture missing-glyph boxes. Archive the original
+                        // HTML after actual icon-font CSS is available.
+                        save.run();
                     }catch(Exception ex){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         archiveStatus(a,"Archive preparation failed: "+ex.getClass().getSimpleName());
