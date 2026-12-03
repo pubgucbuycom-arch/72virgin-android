@@ -609,8 +609,8 @@ public final class VoicePlayerStyler {
           "el.style.setProperty('background-position','center','important');"+
           "el.style.setProperty('background-size','contain','important');"+
           "el.style.setProperty('color','transparent','important');"+
-          "el.style.setProperty('min-width',width+'px');"+
-          "el.style.setProperty('min-height',height+'px');"+
+          // Never enlarge icon boxes: this used to wrap the Group badge.
+          "el.style.setProperty('background-origin','content-box','important');"+
           "});"+
           "if(saved.length){document.head.appendChild(style);window.__v72OriginalIconBackup={saved:saved,style:style}}"+
           "return saved.length;})()";
@@ -636,8 +636,12 @@ public final class VoicePlayerStyler {
         java.io.File destination=archiveFile(a);
         if(owner==null||destination==null)return;
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
+        // Avoid repeated captures and any icon-changing DOM work while
+        // Inbox is open. The background pass refreshes saved icons.
+        if(destination.isFile()&&destination.length()>1024&&
+           System.currentTimeMillis()-destination.lastModified()<300000)return;
         long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastWebArchiveSave<12000)return;
+        if(now-lastWebArchiveSave<4500)return;
         lastWebArchiveSave=now;
         ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
         try{
@@ -1213,10 +1217,11 @@ public final class VoicePlayerStyler {
                         captureVisibleContent(a,w);
                         preserveOriginalIconFonts(a,w);
                         capturePageSnapshot(a,w);
-                        captureWebArchive(a,w);
+                        // Build #223 anti-flash: do not rasterize icons or
+                        // rewrite the live Chat DOM during foreground refresh.
                         if(hasConnection(a)){
                             installFriendCapture(w);
-                            captureOpenedConversation(a,w);
+                            // Conversation snapshots run after stop.
                         }
                     }
                 }
@@ -1248,6 +1253,17 @@ public final class VoicePlayerStyler {
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
+    }
+    // Build #223 anti-flash: only touch original icon nodes once the
+    // Activity is no longer visible. Keep Build #219's offline code intact.
+    public static void captureOfflineAfterStop(Activity a){
+        if(a==null||a.isFinishing()||a.isDestroyed()||
+           !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
+           !hasConnection(a)||!hasSavedLogin(a))return;
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(w==null)return;
+        captureWebArchive(a,w);
+        captureOpenedConversation(a,w);
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
