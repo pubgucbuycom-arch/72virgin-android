@@ -579,12 +579,27 @@ jobs:
           adb('shell','cp -a /system/etc/security/cacerts/. /data/local/tmp/qa-cacerts/')
           adb('push','/tmp/qa-ca.pem','/data/local/tmp/qa-cacerts/'+rootname)
           adb('shell','chmod','644','/data/local/tmp/qa-cacerts/'+rootname)
-          # Mount in PID 1 namespace so new WebView and app processes inherit the fixture origin.
-          adb('shell','nsenter','-t','1','-m','mount','--bind','/data/local/tmp/qa-cacerts','/system/etc/security/cacerts')
+          # Bind only on the disposable CI emulator; old toybox uses -o bind.
+          def bind_fixture(src,dst):
+              local=adb('shell','readlink','/proc/self/ns/mnt')
+              root=adb('shell','readlink','/proc/1/ns/mnt')
+              variants=[('mount','-o','bind',src,dst)] if local==root else []
+              variants.extend([('nsenter','-t','1','-m','/system/bin/mount','-o','bind',src,dst),
+                  ('nsenter','--mount=/proc/1/ns/mnt','/system/bin/mount','-o','bind',src,dst)])
+              errors=[]
+              for args in variants:
+                  try:
+                      adb('shell',*args)
+                      print('Isolated emulator fixture mount:',dst,flush=True)
+                      return
+                  except subprocess.CalledProcessError as err:
+                      errors.append(str(err.output))
+              raise AssertionError('Could not mount emulator fixture '+dst+': '+repr(errors))
+          bind_fixture('/data/local/tmp/qa-cacerts','/system/etc/security/cacerts')
           pathlib.Path('/tmp/qa-hosts').write_text('127.0.0.1 localhost 72virgin.com www.72virgin.com\n::1 ip6-localhost\n')
           adb('push','/tmp/qa-hosts','/data/local/tmp/qa-hosts')
           adb('shell','chmod','644','/data/local/tmp/qa-hosts')
-          adb('shell','nsenter','-t','1','-m','mount','--bind','/data/local/tmp/qa-hosts','/system/etc/hosts')
+          bind_fixture('/data/local/tmp/qa-hosts','/system/etc/hosts')
           adb('reverse','tcp:443','tcp:8443')
           # Prevent real requests from the signed client even if DNS fixture setup fails.
           adb('shell','iptables -I OUTPUT -p tcp --dport 443 ! -d 127.0.0.1 -m owner --uid-owner '+str(uid)+' -j REJECT')
