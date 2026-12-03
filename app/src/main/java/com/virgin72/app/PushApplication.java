@@ -64,6 +64,15 @@ public final class PushApplication extends Application implements Application.Ac
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if(!a.isFinishing() && !a.isDestroyed()) VoicePlayerStyler.checkStartupPage(a);
         }, 16000);
+        // Only a fresh install receives transient Cloudflare recovery probes.
+        // The first successful site rendering permanently disables these.
+        // Retry at most once: never reload a healthy login or Chats page.
+        for(int delayMs:new int[]{7000,16000,28000,45000,65000,90000}){
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if(!a.isFinishing()&&!a.isDestroyed())
+                    VoicePlayerStyler.checkFirstInstallConnection(a);
+            },delayMs);
+        }
     }
     private void configureOffline(android.view.View v) {
         if (v instanceof android.webkit.WebView) {
