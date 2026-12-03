@@ -20,7 +20,7 @@ jobs:
       - name: Install host libraries required by the emulator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libx11-6 libxkbcommon0 libxcb-cursor0 libnss3
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libpulse0 libgl1 libx11-6 libxkbcommon0 libxcb-cursor0 libnss3
       - name: Install emulator system image
         run: |
           set -e
@@ -60,7 +60,13 @@ jobs:
           ! grep -q "not found" /tmp/emulator-libraries
           "$ANDROID_HOME/emulator/emulator" -version
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          nohup "$ANDROID_HOME/emulator/emulator" @offline-smoke -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none >"$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          # Use only a synthetic runner-local microphone; there is no physical microphone input.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=qa_voice rate=48000 channels=1
+          pactl set-default-source qa_voice.monitor
+          nohup python3 -u -c 'import array, itertools, math, sys; chunk=array.array("h",(int(2500*math.sin(2*math.pi*440*i/48000)) for i in range(4800))).tobytes(); sys.stdout.buffer.write(chunk*6000)' | pacat --playback --raw --format=s16le --rate=48000 --channels=1 --device=qa_voice >"$RUNNER_TEMP/qa-audio.log" 2>&1 &
+          export PULSE_SOURCE=qa_voice.monitor QEMU_AUDIO_DRV=pa
+          nohup "$ANDROID_HOME/emulator/emulator" @offline-smoke -no-window -allow-host-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none >"$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
           emu_pid=$!
           export ANDROID_SERIAL=emulator-5554
           for i in $(seq 1 48); do
@@ -90,6 +96,7 @@ jobs:
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
           adb shell dumpsys webviewupdate | head -15
+          adb shell pm grant com.virgin72.app android.permission.RECORD_AUDIO
           adb shell pm grant com.virgin72.app android.permission.POST_NOTIFICATIONS || true
       - name: Exercise real APK login and conversations with synthetic local test data
         run: |
@@ -390,14 +397,17 @@ jobs:
           try:
               tap('sendBtn')
               expect('Recording Voice Message',seconds=12)
-              time.sleep(2)
+              time.sleep(3)
+              print('Recording directory before send:',adb('shell','ls','-la',saved.replace('offline-original-v3-','outbox-v1-')),flush=True)
               tap('Send',button=True)
               end=time.monotonic()+12
               while time.monotonic()<end:
                   listing=adb('shell','ls',saved.replace('offline-original-v3-','outbox-v1-'))
                   if '.blob' in listing: break
                   time.sleep(1)
-              if '.blob' not in listing: raise AssertionError('Missing queued AAC recording')
+              if '.blob' not in listing:
+                  print(adb('shell','logcat','-d','-s','MediaRecorder','StagefrightRecorder','MPEG4Writer','AudioRecord','AudioFlinger','AndroidRuntime')[-7000:],flush=True)
+                  raise AssertionError('Missing queued AAC recording; outbox files: '+listing)
               print('PASS actual Android microphone recording entered offline outbox')
           except AssertionError as err:
               raise AssertionError('Android microphone flow failed: '+str(err)[:500])
