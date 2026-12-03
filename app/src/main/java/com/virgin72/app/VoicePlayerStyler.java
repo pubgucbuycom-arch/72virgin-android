@@ -1166,6 +1166,27 @@ public final class VoicePlayerStyler {
         showOfflineFallback(a,null);
     }
     // Native offline home/login must appear without waiting for remote HTML or JS.
+    // Durable cold-start recovery: Android destroys the process when the app
+    // is swiped away from Recents. No Java WebView state survives that event.
+    // Wait until WebView and persisted login cookies are available; then
+    // restore the user's on-disk original Inbox archive exactly once.
+    public static void restoreColdStartOffline(Activity a){
+        if(a==null||a.isFinishing()||a.isDestroyed()||
+           !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
+           hasConnection(a)||Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a))||
+           !hasSavedLogin(a))return;
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(w==null)return;
+        String current=w.getUrl();
+        if(current!=null&&current.startsWith("file:")&&
+           (current.contains("offline_original_")||current.contains("offline_thread_"))){
+            OFFLINE_SNAPSHOT_SHOWN.put(a,Boolean.TRUE);
+            w.addJavascriptInterface(OFFLINE_BRIDGE,"VirginOfflineArchive");
+            MAIN.postDelayed(()->installOfflineClickHandling(a,w),450);
+            return;
+        }
+        if(hasOfflineArchive(a))restoreOfflineSnapshot(a,w);
+    }
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
