@@ -382,6 +382,14 @@ public final class VoicePlayerStyler {
             w.addJavascriptInterface(OFFLINE_BRIDGE,"VirginOfflineArchive");
             w.evaluateJavascript("(function(){"+
               "if(window.__v72FriendTapInstalled)return;window.__v72FriendTapInstalled=true;"+
+              // Track the actual Chat/Inbox tab selection. A Home screenshot
+              // must never masquerade as the offline Inbox after a restart.
+              "document.addEventListener('click',function(ev){"+
+              "var tab=ev.target.closest('a,button,[role=tab],[role=button]');"+
+              "if(!tab)return;var label=(tab.innerText||tab.getAttribute('aria-label')||'').trim();"+
+              "if(/^(chats?|inbox|messages)$/i.test(label)){"+
+              "try{sessionStorage.setItem('__v72InboxTapped','1')}catch(e){}"+
+              "}},true);"+
               "document.addEventListener('click',function(ev){"+
               "var n=ev.target.closest('[data-user-id],[data-friend-id],.friend-item,.chat-item,.chat-list-item,.contact-item,.conversation-item,.user-row,.user-card,[role=listitem]');"+
               "if(!n){n=ev.target;for(var i=0;i<4&&n&&n.parentElement;i++,n=n.parentElement){"+
