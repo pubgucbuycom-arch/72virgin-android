@@ -94,13 +94,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 330
+      - name: Install the exact signed APK from build 332
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47162557359 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47168636317 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -446,15 +446,15 @@ jobs:
                       home=(path=='/')
                       settings=path.startswith('/settings/')
                       pic='data:image/png;base64,'+base64.b64encode(png((18,140,90))).decode()
-                      nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><div id="sidebarContent"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
+                      nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><div id="cgPinnedContent"></div><div id="sidebarContent"></div><div id="fixtureLinks"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a href="/settings">Open all AI Settings</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
                       main='<div id="mainContainer"><header id="cgHeader"><button id="cgSidebar" type="button">Fixture sidebar</button><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
-                      if settings:main+='<section id="cgFull"><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
+                      if settings:main+='<section id="cgFull"><div class="p72AppTop"><button aria-label="Back" type="button">←</button><span>Appearance</span></div><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
                       else:main+='<section id="cgFull" hidden></section>'
                       main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
                       if path=='/image':main+='<img width="45" height="45" alt="Saved generated test image" src="'+pic+'">'
                       main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button">Send fixture message</button></footer></div>'
-                      vars='let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
-                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#sidebarContent{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
+                      vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
+                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
                       html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -605,17 +605,37 @@ jobs:
           start()
           expect('Saved appearance settings',seconds=45)
           expect('Offline')
-          expect('SalaamGPT fixture header')
-          expect('Fixture avatar')
           xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
           assert 'TEMP PRIVATE MESSAGE MUST NOT PERSIST' not in xml
-          print('PASS forced offline reopen retained the saved Settings screen, header and avatar; temporary content did not survive close',flush=True)
+          print('PASS forced offline reopen retained the saved Settings screen; temporary content did not survive close',flush=True)
+          tap('Back')
+          expect('Settings')
+          tap('Back')
+          expect('AI home fixture online')
+          expect('Fixture avatar')
           tap('Close fixture sidebar')
           expect('Fixture sidebar')
           assert 'Open saved AI chat' not in adb('exec-out','cat','/sdcard/offline-smoke.xml')
           tap('Fixture sidebar')
           expect('Open AI Appearance')
           print('PASS sidebar closes and reopens offline, including Settings link',flush=True)
+          expect('Pinned archive fixture')
+          expect('Recent archive fixture')
+          print('PASS pinned and recent history restored from lazy sidebar without opening it online',flush=True)
+          tap('Pinned archive fixture')
+          expect('AI saved prompt and answer')
+          tap('Open all AI Settings')
+          expect('Settings')
+          # Stock Settings and each sibling section are read-only and do not
+          # require an online visit. Re-enter through its original back control.
+          for label,heading in [('Account','Account'),('Subscription','Billing'),('Personalization','Personalization'),('General','General'),('Appearance','Appearance'),('Usage','Usage'),('Voice','Voice'),('Keyboard','Keyboard'),('Security and login','Security and login'),('Data controls','Data controls'),('Profile','Profile')]:
+              tap(label)
+              expect(heading)
+              tap('Back')
+              expect('Settings')
+          tap('Back')
+          expect('AI saved prompt and answer')
+          print('PASS every original Settings section opens offline and Back returns correctly',flush=True)
           for link,label in [('Open saved AI chat','AI saved prompt and answer'),('Open saved Image','Image saved prompt and answer'),('Open saved Group','Group saved prompt and answer')]:
               tap(link)
               expect(label)
