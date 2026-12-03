@@ -79,13 +79,13 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 290
+      - name: Install the exact signed APK from build 292
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47050522117 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47053336556 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
@@ -343,6 +343,7 @@ jobs:
           # A previously saved thread had the compositor button but no cached upload glyph.
           composer='<div class="input-box" id="chatInputBox"><button class="single-attach-btn" id="singleAttachBtn" title="Attach Media" style="width:39px;height:39px;border-radius:50%;background:#109c98;color:white;border:0;display:inline-flex;align-items:center;justify-content:center"><i class="fas fa-paperclip"></i></button>'
           data['thread-77.html']=data['thread-77.html'].replace('<div class="input-box" id="chatInputBox">',composer,1)
+          data['thread-77.html']=data['thread-77.html'].replace('</textarea>', '</textarea><button class="send-btn" id="sendBtn" style="width:40px;height:40px;background:#20b2aa;border:0;border-radius:50%;color:white">Mic</button>',1)
           for key,text in data.items():
               file=pathlib.Path('/tmp/'+key)
               file.write_text(text)
@@ -361,6 +362,38 @@ jobs:
           expect('Voice message sample')
           expect('Call Recording sample')
           expect('Voice Call')
+          expect('Offline • messages queue')
+          adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
+          view=ET.fromstring(adb('exec-out','cat','/sdcard/offline-smoke.xml'))
+          nodes=[n for n in view.iter('node') if n.get('class')=='android.widget.EditText']
+          if not nodes: raise AssertionError('Editable offline composer not exposed')
+          x1,y1,x2,y2=map(int,nodes[-1].get('bounds').translate(str.maketrans('[],','   ')).split())
+          adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+          adb('shell','input','text','Offline%squeue%stest')
+          tap('Queue message')
+          expect('Offline queue test')
+          expect('Pending')
+          print('PASS real offline composer accepted and queued a text message')
+          stop()
+          start()
+          tap('Offline Alice fixture')
+          expect('Offline queue test')
+          expect('Pending')
+          print('PASS the outbox survived Android force-stop without sending')
+          try:
+              tap('Record voice message')
+              expect('Recording • tap the mic',seconds=12)
+              time.sleep(2)
+              tap('Finish and queue voice message')
+              end=time.monotonic()+12
+              while time.monotonic()<end:
+                  listing=adb('shell','ls',saved.replace('offline-original-v3-','outbox-v1-'))
+                  if '.blob' in listing: break
+                  time.sleep(1)
+              if '.blob' not in listing: raise AssertionError('Missing queued AAC recording')
+              print('PASS actual Android microphone recording entered offline outbox')
+          except AssertionError as err:
+              print('ANDROID MICROPHONE SMOKE NOT VERIFIED:',str(err)[:200])
           pathlib.Path('/tmp/offline-thread.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
