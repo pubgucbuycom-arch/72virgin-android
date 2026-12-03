@@ -567,17 +567,19 @@ public final class VoicePlayerStyler {
             // The original offline chat has already been validated: never
             // cover it again just because the periodic refresh runs.
             if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))showOfflineAtLaunch(a);
-            // Cold-start WebView is a fresh instance and does not remember the
-            // previous Chat DOM. Restore the actual chat origin from disk cache
-            // once per activity (not once per poll). A service worker can then
-            // restore its HTML/IndexedDB data without a live connection.
-            if(w!=null && hasSavedLogin(a) && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
+            // The website for BOTH saved and signed-out sessions is
+            // https://72virgin.com/. Never navigate to chat.72virgin.com:
+            // that cross-origin redirect loses the main-site offline shell.
+            // On a cold start, try the main site's local WebView cache once.
+            if(w!=null && !Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.get(a))){
                 OFFLINE_CHAT_NAVIGATED.put(a,Boolean.TRUE);
                 String current=w.getUrl();
-                if(current==null || !current.startsWith("https://chat.72virgin.com/")){
+                if(current==null || (!current.startsWith("https://72virgin.com/") &&
+                                     !current.equals("https://72virgin.com") &&
+                                     !current.startsWith("https://www.72virgin.com/"))){
                     w.getSettings().setDomStorageEnabled(true);
                     w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK);
-                    w.loadUrl("https://chat.72virgin.com/");
+                    w.loadUrl("https://72virgin.com/");
                 }
             }
             // Wait for a cached document, never expose a permanent white screen.
@@ -588,9 +590,8 @@ public final class VoicePlayerStyler {
         OFFLINE_PAGE_READY.remove(a);
         if(Boolean.TRUE.equals(OFFLINE_CHAT_NAVIGATED.remove(a)) && w!=null){
             w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            // Restore the main 72Virgin entry point for every session.
-            // The website decides whether to show Chat or Login using cookies.
-            // Preserve the separate cached chat origin for offline use only.
+            // Reconnect on the same main-site origin. The website controls
+            // whether the saved account gets Home or signed-out gets Login.
             w.loadUrl("https://72virgin.com/");
         }
         if(OFFLINE_VIEWS.containsKey(a) || Boolean.TRUE.equals(STARTUP_FAILED.get(a))){
