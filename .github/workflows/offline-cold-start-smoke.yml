@@ -79,16 +79,17 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Install the exact signed APK from build 298
+      - name: Install the exact signed APK from build 301
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           for i in $(seq 1 30); do
-            if gh run download 47057039830 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
+            if gh run download 47057916048 --repo Gurumazaa/72virgin-android --name 72Virgin-v30-permanent-signed --dir /tmp/signed; then break; fi
             sleep 10
           done
           adb install -g /tmp/signed/72Virgin-v30-release.apk
+          adb shell dumpsys webviewupdate | head -15
           adb shell pm grant com.virgin72.app android.permission.POST_NOTIFICATIONS || true
       - name: Exercise real APK login and conversations with synthetic local test data
         run: |
@@ -379,6 +380,9 @@ jobs:
           start()
           tap('Offline Alice fixture')
           expect('Offline queue test')
+          expect('Offline Alice fixture')
+          expect('chatInputBox')
+          expect('sendBtn')
           print('PASS the outbox survived Android force-stop without sending')
           try:
               tap('sendBtn')
