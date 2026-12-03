@@ -53,6 +53,8 @@ final class AiOfflineArchive {
         final ViewGroup decor;
         final WebView original;
         final int oldA11y;
+        android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
+        String beforeSettings="/";
         String route;
         long retryAt;
         boolean checking;
@@ -161,7 +163,7 @@ final class AiOfflineArchive {
     }
     private static boolean valid(JSONObject data){
         String html=data.optString("html"),css=data.optString("css");
-        return html.length()>15&&html.length()<=MAX_HTML&&css.length()<=MAX_CSS&&!data.optBoolean("temporary");
+        return data.optInt("format")==2&&html.length()>15&&html.length()<=MAX_HTML&&css.length()<=MAX_CSS&&!data.optBoolean("temporary");
     }
     private static void atomic(File path,byte[] bytes)throws IOException{
         AtomicFile atomic=new AtomicFile(path); FileOutputStream output=null;
@@ -292,15 +294,19 @@ final class AiOfflineArchive {
         String root=classes(j.optString("rootClass")),body=classes(j.optString("bodyClass")),css=j.optString("css");
         int scroll=Math.max(0,Math.min(1000000,j.optInt("scrollTop")));
         if(css.toLowerCase(Locale.ROOT).contains("</style"))css="";
-        return "<!doctype html><html class=\""+root+"\"><head><meta charset=\"utf-8\">"+
+        return "<!doctype html><html class=\""+root+"\" style=\""+styleAttr(j.optString("rootStyle"))+"\"><head><meta charset=\"utf-8\">"+
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"+
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'\">"+
             "<style>"+css+"\n.p72-offline-label{position:fixed;bottom:env(safe-area-inset-bottom,0px);right:6px;z-index:2147483600;background:#222;color:#fff;border-radius:6px;padding:2px 6px;font:11px system-ui;pointer-events:none;opacity:.75}"+
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
-            "</style></head><body class=\""+body+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
+            "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
             "<script nonce=\""+nonce+"\">"+OFFLINE_ACTIONS+"\n"+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
+    }
+    private static String styleAttr(String css){
+        if(css.length()>12000||css.indexOf('<')>=0)return "";
+        return css.replace("&","&amp;").replace("\"","&quot;");
     }
     private static final String OFFLINE_ACTIONS=
         "(function(){function menu(on){var s=document.getElementById('sidebar'),o=document.getElementById('backdrop'),m=document.getElementById('mainContainer'),t=document.getElementById('cgSidebar'),h=document.getElementById('headerToggle');"+
@@ -314,10 +320,17 @@ final class AiOfflineArchive {
         "document.addEventListener('click',function(e){var n=e.target.closest('[data-p72-route],[data-p72-action],a,button,input[type=submit]');if(!n)return;"+
         "e.preventDefault();e.stopImmediatePropagation();var r=n.getAttribute('data-p72-route'),x=n.getAttribute('data-p72-action');"+
         "if(r&&r.charAt(0)==='/')location.href='/open?path='+encodeURIComponent(r);"+
-        "else if(x==='sidebar-open')menu(true);else if(x==='sidebar-close')menu(false);},true);"+
+        "else if(x==='settings-back')location.href='/open?back=settings';"+
+        "else if(x==='sidebar-search'){var input=document.getElementById('cgHistorySearch');if(input)input.hidden=!input.hidden;}"+
+        "else if(x==='sidebar-toggle'){var s=document.getElementById('sidebar');if(!document.body.hasAttribute('data-p72-temp'))menu(!!s&&!s.classList.contains('open'));}else if(x==='sidebar-close')menu(false);},true);"+
+        "document.addEventListener('input',function(e){var n=e.target,q=(n.value||'').toLowerCase().trim(),sel='';"+
+        "if(n.id==='cgHistorySearch')sel='#sidebarContent .history-item,#cgPinnedContent .history-item';else if(n.classList.contains('p72AppSearch'))sel='#cgFull .p72AppRow';"+
+        "if(sel)for(var row of document.querySelectorAll(sel))row.hidden=!row.textContent.toLowerCase().includes(q);});"+
         "document.addEventListener('submit',function(e){e.preventDefault();},true);})();";
 
     private static void showPage(Panel panel,String route,JSONObject j){
+        if("/settings".equals(route)&&panel.route!=null&&!panel.route.startsWith("/settings")&&!panel.route.startsWith("/profile"))
+            panel.beforeSettings=panel.route;
         panel.route=route;panel.retryAt=0;panel.checking=false;
         String nonce=UUID.randomUUID().toString().replace("-","");
         panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,"/temporary".equals(route)),"text/html","UTF-8",null);
@@ -345,13 +358,22 @@ final class AiOfflineArchive {
         panelView.getSettings().setAllowContentAccess(false);
         panelView.getSettings().setJavaScriptEnabled(true);
         panelView.getSettings().setDomStorageEnabled(false);
+        if(live!=null){
+            android.webkit.WebSettings original=live.getSettings(), replay=panelView.getSettings();
+            replay.setUseWideViewPort(original.getUseWideViewPort());
+            replay.setLoadWithOverviewMode(original.getLoadWithOverviewMode());
+            replay.setTextZoom(original.getTextZoom());
+            replay.setDefaultFontSize(original.getDefaultFontSize());
+            replay.setMinimumFontSize(original.getMinimumFontSize());
+            replay.setStandardFontFamily(original.getStandardFontFamily());
+        }
         panelView.setBackgroundColor(data.optBoolean("dark")?0xff212121:0xffffffff);
         final Panel panel=new Panel(panelView,mode,owner,(ViewGroup)decor,live);
         panelView.setWebViewClient(new WebViewClient(){
             private boolean go(Uri u){
                 if(!"https".equals(u.getScheme())||!"ai-offline.72virgin.invalid".equals(u.getHost())||
                         !"/open".equals(u.getPath())||!panel.owner.equals(owner(panel.mode)))return true;
-                String route=cleanRoute(u.getQueryParameter("path"));
+                String route="settings".equals(u.getQueryParameter("back"))?panel.beforeSettings:cleanRoute(u.getQueryParameter("path"));
                 if(route.isEmpty())return true;
                 if("/temporary".equals(route)){
                     JSONObject shell=panel.owner.equals(s.liveOwner)?s.temporaryShell:null;
@@ -375,10 +397,28 @@ final class AiOfflineArchive {
             }
         });
         if(live!=null)live.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        panel.decor.addView(panelView,new FrameLayout.LayoutParams(-1,-1));
+        // Match the original WebView window rectangle, not edge-to-edge decor.
+        panel.decor.addView(panelView,new FrameLayout.LayoutParams(live==null?-1:0,live==null?-1:0));
+        if(live!=null){
+            panel.layout=()->fit(panel);
+            panel.decor.getViewTreeObserver().addOnGlobalLayoutListener(panel.layout);
+            fit(panel);
+        }
         s.panel=panel;
         showPage(panel,route,data);
         return true;
+    }
+
+    private static void fit(Panel p){
+        View live=p.original;
+        if(live==null||live.getWidth()<1||live.getHeight()<1)return;
+        int[] host=new int[2], source=new int[2];
+        p.decor.getLocationInWindow(host);live.getLocationInWindow(source);
+        FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)p.offline.getLayoutParams();
+        int x=source[0]-host[0],y=source[1]-host[1],w=live.getWidth(),h=live.getHeight();
+        if(old.width==w&&old.height==h&&old.leftMargin==x&&old.topMargin==y)return;
+        FrameLayout.LayoutParams next=new FrameLayout.LayoutParams(w,h,android.view.Gravity.TOP|android.view.Gravity.LEFT);
+        next.leftMargin=x;next.topMargin=y;p.offline.setLayoutParams(next);
     }
 
     private static final String LIVE_READY="(function(){if(document.readyState!=='complete'||!document.body)return '';"+
@@ -422,6 +462,7 @@ final class AiOfflineArchive {
         State s=STATES.get(a);if(s==null||s.panel==null)return;
         Panel p=s.panel;s.panel=null;
         if(p.original!=null)p.original.setImportantForAccessibility(p.oldA11y);
+        if(p.layout!=null&&p.decor.getViewTreeObserver().isAlive())p.decor.getViewTreeObserver().removeOnGlobalLayoutListener(p.layout);
         p.decor.removeView(p.offline);
         p.offline.stopLoading();p.offline.destroy();
     }
