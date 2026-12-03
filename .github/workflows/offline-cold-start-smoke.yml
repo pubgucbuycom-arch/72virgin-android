@@ -118,6 +118,9 @@ jobs:
               return subprocess.check_output(('adb',*args),text=True,stderr=subprocess.STDOUT,timeout=15).strip()
           start=lambda: adb('shell','am','start','-W','-n',package+'/.MainActivity')
           stop=lambda: adb('shell','am','force-stop',package)
+          def minimize_and_resume():
+              adb('shell','input','keyevent','KEYCODE_HOME')
+              adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n',package+'/.MainActivity')
           def expect(text,seconds=32,button=False):
               end=time.monotonic()+seconds
               xml=''
@@ -707,6 +710,8 @@ jobs:
           pathlib.Path('/tmp/reconnect-inbox.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p')))
           tap('Open my test profile')
           expect('Own profile fixture')
+          minimize_and_resume()
+          expect('Own profile fixture')
           tap('Back to Chats')
           expect('Live same inbox fixture')
           tap('Open my test profile')
@@ -718,6 +723,9 @@ jobs:
           expect('AI chat reopen fixture')
           tap('Open a test AI conversation')
           expect('AI conversation deep-link fixture')
+          minimize_and_resume()
+          expect('AI conversation deep-link fixture')
+          print('PASS minimizing preserves the current online Me and AI conversation pages without reopening their home screens',flush=True)
           time.sleep(2)
           stop()
           start()
@@ -742,7 +750,11 @@ jobs:
           expect('Waiting for internet to open AI chat.',seconds=30)
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
-          print('PASS offline AI reopens to its honest offline screen, and Android Back still opens cached Chats',flush=True)
+          tap('Offline Alice fixture')
+          expect('Previously loaded message A')
+          minimize_and_resume()
+          expect('Previously loaded message A')
+          print('PASS offline AI reopens to its honest offline screen, Back opens cached Chats, and minimizing preserves the offline conversation',flush=True)
           adb('shell','cmd','connectivity','airplane-mode','enable')
           adb('shell','svc','wifi','disable')
           adb('shell','svc','data','disable')
