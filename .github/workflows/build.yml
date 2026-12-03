@@ -456,6 +456,13 @@ jobs:
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Classic look',button=True)
           print('PASS offline preview, persisted Classic switch, existing messages and Back',flush=True)
+          for label in ['Status','Calls','Notifications','Feed','Me']:
+              tap(label,button=True)
+              expect('Waiting for internet')
+              screenshot('preview-offline-'+label.lower())
+              tap('Chats',button=True)
+              expect('Classic look',button=True)
+          print('PASS every existing offline tab opens and returns to refreshed Inbox',flush=True)
           stop()
           import email, http.server, ssl, threading, urllib.parse
           openssl=lambda *a:subprocess.run(('openssl',*a),check=True,capture_output=True,text=True,timeout=10).stdout.strip()

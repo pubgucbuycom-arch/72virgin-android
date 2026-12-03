@@ -861,7 +861,7 @@ public final class VoicePlayerStyler {
             +"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: https://offline.72virgin.invalid; media-src https://offline.72virgin.invalid; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'nonce-"+nonce+"'\">"
             +"<style>"+css+(compose?OFFLINE_VOICE_CSS:"")+OFFLINE_TABS_CSS+"\n[data-static-icon]::before{content:none!important}.verified-badge-small i.fa-check:not([data-static-icon])::before,.verified-badge-large i.fa-check:not([data-static-icon])::before{content:'✓'!important;font-family:Arial,sans-serif!important;font-weight:900;color:#fff}.verified-badge-small [data-static-icon],.verified-badge-large [data-static-icon]{color:#fff!important}img[data-offline-avatar]:not([src]),img.v29-voice-avatar:not([src]){background:#edf1f4;color:transparent;font-size:0}</style></head><body"+(dark?" class=\"dark-mode\"":"")+(isOfflineTab(tab)?" data-p72-offline-tab=\""+tab+"\"":"")+(compose?" data-p72-outbox-chat=\""+outboxChat+"\"":"")+"><div class=\"container\"><div class=\"app-body\">"
             +restoreOriginalAttachIcon(markup)+"</div></div>"+(isOfflineTab(tab)?offlineTabPane(tab,tabHeading):"")
-            +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+"</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+"</script>":"")+(("chats".equals(tab))?"<script nonce=\""+nonce+"\">"+inboxRefreshScript(a)+"</script>":"")+"</body></html>";
+            +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+"</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+"</script>":"")+"<script nonce=\""+nonce+"\">"+inboxRefreshScript(a)+"</script>"+"</body></html>";
     }
     private static final String INBOX_LOOK_BRIDGE="VirginInboxLook";
     private static String inboxRefreshAsset;
@@ -891,7 +891,7 @@ public final class VoicePlayerStyler {
         boolean target=uri!=null&&"https".equals(uri.getScheme())&&
             ("72virgin.com".equals(uri.getHost())||"www.72virgin.com".equals(uri.getHost()))&&
             (uri.getPort()==-1||uri.getPort()==443)&&
-            (uri.getPath()==null||uri.getPath().isEmpty()||"/".equals(uri.getPath()));
+            (uri.getPath()==null||uri.getPath().isEmpty()||uri.getPath().matches("/(?:feed/?|calls/?|status/?|notifications/?|profile/[A-Za-z0-9_-]+/?)?"));
         if(!target){
             if(INBOX_LOOK_WEBVIEWS.remove(w)!=null)w.removeJavascriptInterface(INBOX_LOOK_BRIDGE);
             return;
