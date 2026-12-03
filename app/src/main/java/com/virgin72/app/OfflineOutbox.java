@@ -24,6 +24,7 @@ final class OfflineOutbox {
     private static final long MEDIA_LIMIT=5L*1024*1024, DOCUMENT_LIMIT=10L*1024*1024, ACCOUNT_LIMIT=64L*1024*1024;
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final ExecutorService WORKER=Executors.newSingleThreadExecutor();
+    private static final ExecutorService THUMBNAILS=Executors.newSingleThreadExecutor();
     private static volatile String foregroundOwner="";
     private static boolean running=false;
     private static long nextTry=0;
@@ -50,6 +51,91 @@ final class OfflineOutbox {
     static File newVoiceTemp(Context ctx,String owner)throws IOException{return File.createTempFile("recording-",".m4a",folder(ctx,owner));}
     private static File entry(File d,String id){return new File(d,id+".json");}
     private static File blob(File d,String id){return new File(d,id+".blob");}
+    private static File poster(File d,String id){return new File(d,id+".poster");}
+    private static void deleteFiles(File d,String id){
+        new AtomicFile(entry(d,id)).delete();
+        new AtomicFile(blob(d,id)).delete();
+        new AtomicFile(poster(d,id)).delete();
+    }
+    // Work outside the queue lock. One small frame per new video; no thumbnails are
+    // recomputed while polling, scrolling, reconnecting, or uploading.
+    private static void prepareMedia(Context context,String owner,File dir,String id,String kind,String mime){
+        if(!"image".equals(kind)&&!"video".equals(kind))return;
+        Context ctx=context.getApplicationContext();
+        THUMBNAILS.execute(()->{
+            int width=0,height=0;
+            byte[] jpeg=null;
+            File file=blob(dir,id);
+            if(!file.isFile()||!accountMatches(ctx,owner))return;
+            if("image".equals(kind)){
+                try{
+                    android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+                    opt.inJustDecodeBounds=true;
+                    android.graphics.BitmapFactory.decodeFile(file.getPath(),opt);
+                    width=opt.outWidth;height=opt.outHeight;
+                    if("image/jpeg".equals(mime)){
+                        android.media.ExifInterface exif=new android.media.ExifInterface(file.getPath());
+                        int rot=exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION,1);
+                        if(rot>=5&&rot<=8){int x=width;width=height;height=x;}
+                    }
+                }catch(Exception ignored){}
+            }else{
+                android.media.MediaMetadataRetriever r=null;
+                android.graphics.Bitmap frame=null;
+                try{
+                    r=new android.media.MediaMetadataRetriever();
+                    r.setDataSource(file.getPath());
+                    width=Integer.parseInt(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+                    height=Integer.parseInt(r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+                    String rotate=r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+                    boolean rotated="90".equals(rotate)||"270".equals(rotate);
+                    if(rotated){int x=width;width=height;height=x;}
+                    if(android.os.Build.VERSION.SDK_INT>=27&&width>0&&height>0){
+                        double scale=Math.min(1d,256d/Math.max(width,height));
+                        int w=Math.max(1,(int)Math.round(width*scale)),h=Math.max(1,(int)Math.round(height*scale));
+                        frame=r.getScaledFrameAtTime(0,android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,w,h);
+                        if(frame!=null){
+                            if(rotated&&((width>height)!=(frame.getWidth()>frame.getHeight()))&&width!=height&&frame.getWidth()!=frame.getHeight()){
+                                android.graphics.Matrix m=new android.graphics.Matrix();
+                                m.postRotate("90".equals(rotate)?90f:270f);
+                                android.graphics.Bitmap oriented=android.graphics.Bitmap.createBitmap(frame,0,0,frame.getWidth(),frame.getHeight(),m,true);
+                                if(oriented!=frame){frame.recycle();frame=oriented;}
+                            }
+                            ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+                            if(frame.compress(android.graphics.Bitmap.CompressFormat.JPEG,75,buffer)&&buffer.size()<=48*1024)
+                                jpeg=buffer.toByteArray();
+                        }
+                    }
+                }catch(Exception ignored){}finally{
+                    if(frame!=null)frame.recycle();
+                    if(r!=null)try{r.release();}catch(Exception ignored){}
+                }
+            }
+            if(width<1||height<1||width>32768||height>32768)return;
+            synchronized(OfflineOutbox.class){
+                try{
+                    File f=entry(dir,id);
+                    if(!f.isFile()||!file.isFile()||!accountMatches(ctx,owner))return;
+                    JSONObject row=read(f);
+                    if(jpeg!=null){
+                        AtomicFile out=new AtomicFile(poster(dir,id));
+                        FileOutputStream bytes=null;
+                        try{bytes=out.startWrite();bytes.write(jpeg);out.finishWrite(bytes);row.put("mediaPoster",true);}
+                        catch(IOException ex){if(bytes!=null)out.failWrite(bytes);}
+                    }
+                    row.put("mediaWidth",width).put("mediaHeight",height);save(f,row);
+                }catch(Exception ignored){}
+            }
+        });
+    }
+    static synchronized android.webkit.WebResourceResponse localPoster(Context ctx,String owner,String chat,String id){
+        if(!foreground(owner)||!accountMatches(ctx,owner)||!chatOk(chat)||id==null||!KEY.matcher(id).matches())return null;
+        try{
+            File d=folder(ctx,owner),f=poster(d,id);JSONObject j=read(entry(d,id));
+            if(!chat.equals(j.optString("chat"))||!"video".equals(j.optString("kind"))||!f.isFile())return null;
+            return new android.webkit.WebResourceResponse("image/jpeg",null,200,"OK",Collections.singletonMap("Cache-Control","no-store"),new FileInputStream(f));
+        }catch(Exception ex){return null;}
+    }
     private static JSONObject read(File f)throws Exception{
         return new JSONObject(new String(new AtomicFile(f).readFully(),StandardCharsets.UTF_8));
     }
@@ -65,7 +151,7 @@ final class OfflineOutbox {
             try{JSONObject j=read(f);
                 if(f.getName().equals(j.optString("id")+".json")&&(("accepted".equals(j.optString("state"))&&System.currentTimeMillis()-j.optLong("acked")>48L*3600*1000)||
                    ("draft".equals(j.optString("state"))&&System.currentTimeMillis()-j.optLong("created")>48L*3600*1000))){
-                    new AtomicFile(f).delete();new AtomicFile(blob(d,j.optString("id"))).delete();continue;
+                    deleteFiles(d,j.optString("id"));continue;
                 }
                 if(f.getName().equals(j.optString("id")+".json"))all.add(j);}catch(Exception ignored){}
         }
@@ -152,10 +238,11 @@ final class OfflineOutbox {
             if(draft){
                 j.put("state","draft");
                 for(JSONObject previous:old)if(chat.equals(previous.optString("chat"))&&"draft".equals(previous.optString("state"))){
-                    new AtomicFile(entry(d,previous.optString("id"))).delete();new AtomicFile(blob(d,previous.optString("id"))).delete();
+                    deleteFiles(d,previous.optString("id"));
                 }
             }
             save(entry(d,id),j);
+            prepareMedia(ctx,owner,d,id,kind,mime);
         }catch(Exception e){if(o!=null)bytes.failWrite(o);bytes.delete();throw e;}
     }
     static synchronized boolean hasDraft(Context ctx,String owner,String chat){
@@ -173,7 +260,9 @@ final class OfflineOutbox {
                   .put("kind",j.optString("kind")).put("name",j.optString("name")).put("text",j.optString("text"))
                   .put("detail",j.optString("detail")).put("duration",j.optInt("duration"))
                   .put("size",j.optLong("size")).put("created",j.optLong("created"))
-                  .put("serverId",j.optString("serverId")).put("serverMedia",j.optString("serverMedia"));
+                  .put("serverId",j.optString("serverId")).put("serverMedia",j.optString("serverMedia"))
+                  .put("serverPoster",j.optString("serverPoster")).put("mediaWidth",j.optInt("mediaWidth"))
+                  .put("mediaHeight",j.optInt("mediaHeight")).put("mediaPoster",j.optBoolean("mediaPoster"));
                 out.put(p);
             }
         }catch(Exception ignored){}
@@ -227,7 +316,7 @@ final class OfflineOutbox {
         try{
             File d=folder(ctx,owner);File f=entry(d,id);JSONObject j=read(f);
             if(!chat.equals(j.optString("chat"))||Arrays.asList("sending","accepted").contains(j.optString("state")))return false;
-            new AtomicFile(f).delete();new AtomicFile(blob(d,id)).delete();return true;
+            deleteFiles(d,id);return true;
         }catch(Exception e){return false;}
     }
     static synchronized boolean retry(Context ctx,String owner,String chat,String id){
@@ -366,6 +455,7 @@ final class OfflineOutbox {
             try{
                 JSONObject response=send(d,j,cookie,owner,ctx,upgraded,attempting);
                 synchronized(OfflineOutbox.class){
+                    j=read(f); // Merge dimensions/poster computed during the upload.
                     String serverId=response.optString("msg_id","");
                     if(response.optBoolean("success")&&chatOk(serverId)){
                         String type=j.optString("kind");
@@ -376,6 +466,11 @@ final class OfflineOutbox {
                             j.put("state","check").put("detail","The server did not confirm the attachment. Check the chat before trying again.");
                             save(f,j);return false;
                         }
+                        if("video".equals(type)){
+                            String thumb=response.optString("video_thumbnail",response.optString("video_thumbnail_url",""));
+                            if(thumb.startsWith("uploads/"))thumb="/"+thumb;
+                            if(thumb.matches("/uploads/[A-Za-z0-9_./-]{1,350}")&&!thumb.contains(".."))j.put("serverPoster",thumb);
+                        }
                         j.put("state","accepted").put("serverId",serverId).put("serverMedia",url)
                           .put("acked",System.currentTimeMillis()).put("detail","");
                         save(f,j);return true;
@@ -384,6 +479,7 @@ final class OfflineOutbox {
                 }
             }catch(Exception e){
                 synchronized(OfflineOutbox.class){
+                    j=read(f);
                     boolean uncertain=attempting[0]&&!upgraded&&!(e instanceof Retryable);
                     j.put("state",uncertain?"check":"pending").put("detail",uncertain?"Check the chat before retrying. It may already have sent.":"Waiting to reconnect");
                     save(f,j);

@@ -1,0 +1,926 @@
+name: Build and test 72Virgin offline media parity
+# Rebuild requested for v29 WebView login persistence fix.
+on:
+  push:
+    branches: [fix/72virgin-offline-media]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Restore Android resources and compile Firebase support
+        run: |
+          set -eu
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          curl --fail --location --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o /tmp/apktool.jar
+          java -jar /tmp/apktool.jar d --no-src -o /tmp/base-decoded base/Virgin_native_voice_v28.apk
+          python3 tools/resources.py /tmp/base-decoded
+          python3 -m pip install --user pillow==11.3.0
+          python3 tools/notification_icons.py
+          gradle :app:assembleRelease --stacktrace
+          python3 tools/assemble.py
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -f 4 72Virgin_v29_unsigned.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump resources 72Virgin_v29_aligned_unsigned.apk > /tmp/resources.txt
+          python3 tools/checkids.py /tmp/resources.txt
+      - name: Check built APK exists
+        run: test -s 72Virgin_v29_aligned_unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v29-for-signing
+          path: 72Virgin_v29_aligned_unsigned.apk
+      - name: Build Android App Bundle with original native DEX
+        run: |
+          set -eu
+          gradle :app:bundleRelease --stacktrace
+          python3 - <<'PY'
+          import zipfile, re
+          from pathlib import Path
+          source = Path('app/build/outputs/bundle/release/app-release.aab')
+          with zipfile.ZipFile(source) as src, zipfile.ZipFile('72Virgin-release-unsigned.aab','w',zipfile.ZIP_DEFLATED) as dst:
+              for item in src.infolist():
+                  dst.writestr(item, src.read(item))
+              dex = [n for n in src.namelist() if re.fullmatch(r'base/dex/classes(\d*)\.dex',n)]
+              assert dex
+              for i,name in enumerate(['main.dex','bridge.dex'],len(dex)+1):
+                  dst.write(Path('base')/name,f'base/dex/classes{i}.dex')
+          PY
+          curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o /tmp/bundletool.jar
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-release-unsigned.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-AAB-for-upload-signing
+          path: 72Virgin-release-unsigned.aab
+          if-no-files-found: error
+
+      - name: Sign APK and AAB with permanent release key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure all four Android signing secrets before release signing."
+            exit 1
+          fi
+          umask 077
+          KS="$(mktemp)"
+          trap 'rm -f "$KS"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out 72Virgin-v30-release.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin-v30-release.apk
+          jarsigner -keystore "$KS" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar 72Virgin-v30-release.aab 72Virgin-release-unsigned.aab "$KEY_ALIAS"
+          jarsigner -verify 72Virgin-v30-release.aab
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-v30-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 72Virgin-v30-permanent-signed
+          path: |
+            72Virgin-v30-release.apk
+            72Virgin-v30-release.aab
+          if-no-files-found: error
+  smoke:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      ANDROID_AVD_HOME: /tmp/72virgin-avds
+      ANDROID_USER_HOME: /tmp/72virgin-android-user
+      P72_QA_TABS_LAYOUT_ONLY: '0'
+    steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Install host libraries required by the emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils libpulse0 libgl1 libx11-6 libxkbcommon0 libxcb-cursor0 libnss3 ffmpeg python3-pil
+      - name: Install emulator system image
+        run: |
+          set -e
+          sudo chmod 666 /dev/kvm
+          image='system-images;android-30;google_apis;x86_64'
+          timeout 360 sdkmanager --verbose "emulator" "platform-tools" "$image"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME/offline-smoke.avd"
+          echo no | avdmanager create avd -n offline-smoke -k "$image" --force -p "$ANDROID_AVD_HOME/offline-smoke.avd"
+          if [ ! -f "$ANDROID_AVD_HOME/offline-smoke.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/offline-smoke.avd" >"$ANDROID_AVD_HOME/offline-smoke.ini"
+          fi
+          if [ ! -f "$ANDROID_AVD_HOME/offline-smoke.avd/config.ini" ]; then
+            cat >"$ANDROID_AVD_HOME/offline-smoke.avd/config.ini" <<'AVD'
+          AvdId=offline-smoke
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.lcd.density=420
+          hw.lcd.height=1920
+          hw.lcd.width=1080
+          hw.ramSize=2048
+          image.sysdir.1=system-images/android-30/google_apis/x86_64/
+          disk.dataPartition.size=4G
+          PlayStore.enabled=false
+          tag.id=google_apis
+          target=android-30
+          AVD
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx offline-smoke
+      - name: Boot emulator and disable connectivity
+        run: |
+          set -e
+          adb start-server
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/emulator-libraries
+          ! grep -q "not found" /tmp/emulator-libraries
+          "$ANDROID_HOME/emulator/emulator" -version
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          # Use only a synthetic runner-local microphone; there is no physical microphone input.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=qa_voice rate=48000 channels=1
+          pactl set-default-source qa_voice.monitor
+          nohup python3 -u -c 'import array, itertools, math, sys; chunk=array.array("h",(int(2500*math.sin(2*math.pi*440*i/48000)) for i in range(4800))).tobytes(); sys.stdout.buffer.write(chunk*6000)' | pacat --playback --raw --format=s16le --rate=48000 --channels=1 --device=qa_voice >"$RUNNER_TEMP/qa-audio.log" 2>&1 &
+          export PULSE_SOURCE=qa_voice.monitor QEMU_AUDIO_DRV=pa
+          nohup "$ANDROID_HOME/emulator/emulator" @offline-smoke -no-window -allow-host-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none >"$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          emu_pid=$!
+          export ANDROID_SERIAL=emulator-5554
+          for i in $(seq 1 48); do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if [ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            sleep 4
+          done
+          if [ "$(timeout 3 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != 1 ]; then
+            adb devices -l || true; tail -90 "$RUNNER_TEMP/emulator.log"; exit 1
+          fi
+          timeout 15 adb root
+          timeout 35 adb wait-for-device
+          adb shell input keyevent 82
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: 72Virgin-v30-permanent-signed
+          path: /tmp/signed
+      - name: Install the signed Android APK
+        run: |
+          set -e
+          adb install -g /tmp/signed/72Virgin-v30-release.apk
+          adb shell dumpsys webviewupdate | head -15
+          adb shell pm grant com.virgin72.app android.permission.RECORD_AUDIO
+          adb shell pm grant com.virgin72.app android.permission.POST_NOTIFICATIONS || true
+      - name: Exercise real APK login and conversations with synthetic local test data
+        run: |
+          set -e
+          cat > /tmp/offline_smoke.py <<'PY'
+          import base64,gzip,hashlib,io,itertools,json,pathlib,re,sqlite3,struct,subprocess,time,xml.etree.ElementTree as ET,zlib
+          from collections import Counter
+          from PIL import Image
+          package='com.virgin72.app'
+          datadir='/data/user/0/'+package
+          def adb(*args):
+              return subprocess.check_output(('adb',*args),text=True,stderr=subprocess.STDOUT,timeout=15).strip()
+          start=lambda: adb('shell','am','start','-W','-n',package+'/.MainActivity')
+          stop=lambda: adb('shell','am','force-stop',package)
+          def minimize_and_resume(delay=0):
+              adb('shell','input','keyevent','KEYCODE_HOME')
+              if delay: time.sleep(delay)
+              adb('shell','am','start','-W','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER','-f','0x10200000','-n',package+'/.MainActivity')
+          def expect(text,seconds=32,button=False):
+              end=time.monotonic()+seconds
+              xml=''
+              while time.monotonic()<end:
+                  try:
+                      adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
+                      xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+                      for node in ET.fromstring(xml).iter('node'):
+                          if button:
+                              if node.get('class')=='android.widget.Button' and node.get('text','').strip()==text and node.get('bounds')!='[0,0][0,0]': return node
+                          elif text in node.get('text','') or text == node.get('content-desc','') or text == node.get('resource-id',''):
+                              return node
+                  except (subprocess.CalledProcessError,subprocess.TimeoutExpired,ET.ParseError): pass
+                  time.sleep(1)
+              raise AssertionError('Missing '+text+': '+xml[:3200])
+          def tap(text,button=False,seconds=32):
+              node=expect(text,button=button,seconds=seconds)
+              p=node.get('bounds').translate(str.maketrans('[],', '   ')).split()
+              x1,y1,x2,y2=map(int,p)
+              adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+          def install_data(src,dst,uid,gid):
+              adb('push',str(src),'/data/local/tmp/offline-fixture')
+              adb('shell','cp','/data/local/tmp/offline-fixture',dst)
+              adb('shell','chown',str(uid)+':'+str(gid),dst)
+              adb('shell','chmod','600',dst)
+              adb('shell','restorecon',dst)
+          # Warm up only the local WebView; the same build already passed first launch.
+          start()
+          expect('Connect to the internet to sign in',seconds=30)
+          stop()
+          cookies=adb('shell','find',datadir+'/app_webview','-type','f','-name','Cookies').splitlines()[0]
+          uid,gid=adb('shell','stat','-c','%u:%g',datadir).split(':')
+          adb('pull',cookies,'/tmp/fixture-cookies.db')
+          def set_cookies(account,logout=False):
+              stop()
+              now=int((time.time()+11644473600)*1000000)
+              pairs={'72virgin_user_id':account,'72virgin_remember':'offline-fixture'}
+              if logout:pairs['72virgin_signed_out']='1'
+              with sqlite3.connect('/tmp/fixture-cookies.db') as db:
+                  db.execute("delete from cookies where host_key in ('72virgin.com','.72virgin.com')")
+                  cols=[r[1] for r in db.execute('pragma table_info(cookies)')]
+                  for name,value in pairs.items():
+                      fields=dict.fromkeys(cols,0)
+                      fields.update(host_key='72virgin.com',top_frame_site_key='',has_cross_site_ancestor=0,
+                                    name=name,value=value,encrypted_value=b'',path='/',is_secure=1,
+                                    is_httponly=0,expires_utc=now+86400000000,has_expires=1,
+                                    is_persistent=1,creation_utc=now,last_access_utc=now,last_update_utc=now,
+                                    source_scheme=2,source_port=443,source_type=1,samesite=-1,priority=1)
+                      db.execute('insert into cookies('+','.join(cols)+') values ('+','.join('?' for _ in cols)+')',[fields[x] for x in cols])
+                  db.commit()
+                  db.execute('pragma wal_checkpoint(truncate)')
+              adb('shell','rm','-f',cookies+'-wal',cookies+'-shm')
+              install_data('/tmp/fixture-cookies.db',cookies,uid,gid)
+          account='4242'
+          saved=datadir+'/no_backup/offline-original-v3-'+hashlib.sha256(account.encode()).hexdigest()
+          adb('shell','mkdir','-p',saved)
+          adb('shell','chown',str(uid)+':'+str(gid),datadir+'/no_backup')
+          adb('shell','chown',str(uid)+':'+str(gid),saved)
+          adb('shell','restorecon',saved)
+          set_cookies(account)
+          start()
+          expect('Welcome back to 72Virgin')
+          print('PASS no separate inbox when the original screen has not been saved')
+          stop()
+          data=json.loads(gzip.decompress(base64.b64decode(
+              'H4sIABMEEWsC/+1de3PbOJL/KrhMpRzfmgwJvu3NVc1oZy+758zObHZyr7k/aIqSeJEllSjbcVzz3a9/DZACX7Lk5HZmsopj'
+              'CQRAoLuBbnQ3GvDDs7LY5HZWls/OxbPz9XK5EQ8/LQT9s6yrqXW1HN+fi3mxyNO1NV2n4yJfbF64XjDOp2fiK+lcyTQVznNK'
+              'O06Wj13hOs7z0wujiWy52KTUwPpcfDXhf43SWbpBQTCJJ6lZMMvTMd4Z7DuTbhxcqb7TsesHUbfvYrG62RASH3a0Qx0nE41D'
+              'nuRZPum2c52XZTrNrZuS0Ri7E5lf9VVIix4sl2vCRBXlLn7qok3+YWOt1sV1uiYyEwnxr1la5kTAsSoP+V+74TJfpet0s2TI'
+              '8lzmnRpMhvMKvbp0ssxuSl3nvBrMurScpePlnTUvpjN6dz29Sl84Z/xjuw3izIqSOgd8ipRm2bgo06t5PlZDTD9G5wsD9ZM/'
+              'LTb5+uRMnHy33CzF23RRij/kt+kinabrgvKtdLWa51Z5X27y6zPxDQ3n+zdp9paf/0ht0atv8+kyFz/+iaqretZNQUlqi2i0'
+              'LraIq7lFXwq30Fl9qMvG6WJKZdlyrgiaeYG/hbq8yTIa6rpYBn/wjBGZEP+YDQdGw5M8HxNJQAlnIg1KlMU4v6KpeVeMN7Nz'
+              'IRvgLNJbK802xW2+7bM5TqhRLFp1Yv5HdX7m/2BjmybRe+t6Oc6FnW42aTazVsvVzUrY/GUtV5tiuTifLW/zdSUDrtLs/XS9'
+              'vFlgAOUYP6rNf36gcZsWi3PnYpWOx8ViSiniM0LmIx70xKOcC939Aw/4JL0u5vfnt+n6RXMKnF4YfaliLX5OL66LRUVS4szb'
+              'mdElgJ3Ml3fns2I8zhcXCn/1vslcpxfWXX71vthopio+Eq+O//em5CafX/TnEuh2Lb4e1PhwQQOa7cOYnvrQqNs4vSCGWM3T'
+              '+/PJPP9wgQ9ikXWeMekJ+JvrRQcnguIrLV/KUdWS+OdaTleIpStixemMGbaaCJs1zX4SDyTxxD8V16vlepMuNhetN5c3NBmy'
+              'dD5fQkwslotcjbIN6UzzcgFBoAWyEhq3RVkQX1cw0HuQr+rdbkc8MVicDNaoqfYo5Ho+HYq+iREtedd7vc9Sz5Nnwo1ifDhn'
+              'gqRfcPpkWqLnc8WrfTy2X39H/vt7859Nqw8T46Hz/rnbeUEDRJMge8EgCksoWBoLz+npxWpJ6he6XufzFJPiop4pc1pVrVW6'
+              'yOcacS/GuoCx0M8Sz4+gq+fBWlFo9UGUy3kx1tC09Ye9qLOl9nNVo5ytaS3umQt7IUerD74YZuLShwMhaPepR6S366+uiSjf'
+              'o7fRZ+2sr2lbVal7YDnQRF/NhYeal+x4TVLJtSV99Q6reqEe06vlZrO83mNQm6NkMDMrGh9JeRgDD+fRAVMACGaGTbGZ50qm'
+              'gG3PXdsF3Jxxp5qPSJVV8uBuRnKvOblSkrMLFofleZZD+buYpqvzePXhsU5F8WBQhyWmDIKz6pflZS2hQrCI5gFS/G/K8wDz'
+              'tgZbUX2gS82tKU+IsjlbAKxje3i5B5V92hNXNzSAi4q7AakeF68faq2o81R6hAKnDcKb6CaAOLtZl1S6WhYMLa+SauRp3aIV'
+              'R5aPDhaEdDG5r/j2CYgrTfORsZSn2yZLst+ymcEwwSMMg7fa0787xw0GaHUlbPWNZfThMYLsKYjVcHrgvC0iHiMCNDCtXKce'
+              '/iHuZoPutHfgduCgdbe7YjMrFg+6KXPFNg3C0wtDa3MEfjwCptJQoKBAP+HJtqNP4taOTlCbtI+8CSQfBma9qdlV2ifXafA2'
+              'ZsiFoTc8pgMNqy+PAnp+TtMjy2fLOaT6EecBnCEXHlp6k3V/nt5slm2GcGqdsa5YZuvlfI46rGdzCyrPuspn6W1BAGime2w1'
+              'Oz+vWlcNkAWuRbHfXoN6qlqb2c311UOX6Turb5Pxmbcb1oC2AhriRWX1CBlVsKVTWAsOVdIS7CrTkBJbeNmuKEWelrmupla0'
+              'eNvYoXqG7g0jP6aRp1x0qS0gho4nSLGY5euiYzf1mF9N640bZ+tKrSPnpDha93XTPOjnRELiDFFu7ufoVRUaKk8ka99KN6ff'
+              'flJldwXNMRq0xTRXk3VrvE2IBZRBXMyLzX2lHRrEnyzX1wobmon5f71wTjvWqJ3eppt0LYrraWUY6tnotyE2ciq0y826yDom'
+              'bneFbS2Njdq2Mkt3VNdEmecT0lFa06G5dPxylnZrwoveGX+2HZYmH3xeO705/qIkWPMXpILFevh/Ua+OOeseurKyqTUNztX9'
+              'p2pXn9Wuo6v/JYvLmhSkQ2K6dhxC5/CX0k8LPbjirfE6nZoShjPLfE4tmtn9JDEqaIFp5bdE0tIs+QQGHxAb/SPQC8euN4S9'
+              'XEADsMbLzXb80itiyhvS+bXUdi6U6e9UGoHcmhmc7jEzDMpr97bWR2R7CWhouI9CaS8nE6S7EmZQW1BNqeRisqwUh60TxBms'
+              'K+xFeq0t1LvK3nV6bKFB9aexJLftHWI/mhRX+eYup6mwywTshUvYm6IFnd+CLgx6wduDTMKep2R9XZfTB7PB6NEG2Vy0GDXi'
+              'gbt1uur4PPiVOjMnZWxVFuWF8kYSg0GHcBsmtQIO472yrtLxNO/K074lxFQZ9I6aKeuoTNVokGyrvFQ6EuZsPCCE3O1Gi4af'
+              'l7Zwu/1i+iwnzMpD8HS4tDPgBgUqIV/t1vQ1t6v/4TfMRapL1XrH9nTrR6eB3rzY7g2dil1ItOB2UzeV+SFw973Rsz+1Pwi5'
+              'g59DQOh741cAQnv0du1/mMBdzZfZe+wsMmt1mMrczhz2CjHjtFmmh1nabAJY1EqDbUjRsmWEYcx0J6a5epxVM/q0yaiQJ6Zm'
+              'V4FI2pbPJqJoML2ptAinqYrU7GDs0J7Wy3+lLtb6jyqofEOICLgwVR0OEWjKDobVNA2MTS9HWLCfnB22U4uUNm/rGtozL32i'
+              'Ch3oI3HLgS20B7trTIqGNdle2ZqlsAqFYSIZw2hqSTqGoGPsaYS7e9QV6bezsDmU2pIVg6asqD1enakhlffA6EC7P0Sf/6Pf'
+              'bG3Mur7pMTheRT1iW9Rc5Sl+FIk9iDbYLwmLRU/Xjh0EBocYCocI6kk9zzfgCqz8moaeYWM+GSa7aUF1Wjq0nWLvlnpNL9d2'
+              'gn26MSn5ZJhJMptL/XYO1Sp65dJoMNi6GprnXSxqA+M/XmDv73RQtDaFfgMRJfv7ZklXdxKQWcGA8iRM7anWx4W7VbaYpVju'
+              'GDJliFzNuJMnU103U3yuhg6eCkbERGWt7LHLOOhzMZd+cyuya7C3FXXDh2w2YqxK7aIW+Lu3MBtBIZ09mc+9hbnP1qH2XQ7u'
+              'dgZQWEwFqLN74mk/UD+SYOjsvXW1aZHEwFM9G857c39U9uy8meBUNPS1+vUYFNq7t4TM3twD/cFXBr08LXB2v8/+Hu3pcbZu'
+              'BN/pdSN0/Do9Hp2h/jgPvpydBv/QS9ry7y54oeNcdI3GxJB85ngc7pdva1JqKhLlDHMVM3VrYPb663uscO0qa7F4pX5+sIzt'
+              'nrZEdgZDuTok0xlIstHSVD0d4Sr1VjT+dVYApw2taPrLGg4EUXsQuriLBvK1xlsohxLbPR0SVHr53hjfIjC0qOwna066fN7G'
+              '22G8u+Za09wYsNJ2A3AAExtv0pza3JSDzp2effTodP92tctO7+dVPsCh158eJDHgYt7Z/pcdNLEP6geHTexu1IY3nBe1Hr9v'
+              'FWhmUBnp4fCZPfvq4vCVO07jwN27pdtlkeVVeH8beBUf/bmBb3XZg4PjxFfx1VMbtLHVnC9IBWg0OpmEV+HVRbogc1Vte97M'
+              'y9y6LjKyKoOSxOGkWGDC7tvtPE9JaW0RTc0h6ZwF3lmYqBlU+zoZgH3JuZsFf3Em2qI/xEgGEbzTw5sVxcPeU0ztVFED23bG'
+              'lLU5YHiUsHpSB/sQIDg9pG0yU+/S9bgXei86k6575jryk8A3uhiAv9HRgQhkc5wR6iU+yVU38c6iFm9krhM9qYcdcrzq50Dg'
+              't1nZfFnmDwctd0/v50A+2sZzG0qW2961IZtCND9aWmUVMzRwfKAVudCpRcJ0mp/frOcvfno2JuPmnDNelrfT3324np8990aU'
+              'FJRclK9OZpvN6vzly7u7O/vOs5fr6UvpOA4qnyh38KsTGTon2tOsH26L/O6b5YdXJ9AfKQe/J8+9b6npqcBuwKsTSMQTUW7W'
+              'y/f5q5Pn0lPnv6osS2uF1ITtBHWu7pGEv24uK9Y0q0RGfXn0cnavvtevTuKTl6rKKt3MxPjVyRvA4YjLKKi+vEBcUiZ9/Ven'
+              'MunSQgbiB9cl3T8QrtSPHtfHo69LgwCKNz8mqpBf7bYYqP7daPvt4zvg7y4IUoMgFQhSgXCJb0COYhN0gxTSb9Ii7GlbUPc/'
+              'EDYh944HgiPmB0KDWsdXFyiqGFLnSf0V01fEX32QuNWoRAFD4jpdukTc/aVLTVTf9J/z4+q5+xqoEoI6kodAegoifOMtFMe9'
+              'VA1Ud5iW1XfS0zyNIxH9kshRf3uoHvB3H66xRpUmx8AMxLTBlLl0fTOBUeUi2TsTIwXCDy7h4zrUf6IzMAPwDmd4VQ2aiPwK'
+              'Z4S6hmqji6XU6EkvMBKenmZuL2sQ+mj3B4BOxAzU4yW+iakuPfXdfQ/ABUDVMRN4JW69Yk6gaiq7oZpBSZdAsYaA6VEn1NxR'
+              'iZ5pAKoEICIQJppJX2VcciJiCgQDmEiIEEwK41uqyYHvPjwSjQbNS0Yj6qLhQS5ogbBNsKjwnGbDDdwBwg88B5KAX+QMMIB0'
+              'dYbUNRjZuMqIVA3dRhfLCiAZmAlGtA3Qy6n+poWBUj8961l3WCvkE56Nc55GjXW+ytPNufoadkL1+5GbG8+DYbPbpXQoeLa1'
+              'adHaFm1HWxJSdchlO+pJ91A1ZbpGtifDz69yUuzgclA6/cnJRTekiYNLLnjv2bnoPQxmBi8ZS/yJscKvFlOqVOahf1a8++Yv'
+              'f71z/u1fp8uv6d93b3+cffvjFMlv8fHN6Ov/xPfkj9nbPyPxhx/n3/7w7q++vP4+fhn8bvZ6+vXr6fTPL7/PZn+K7viVP//1'
+              'x+Db9fs/T6fTV69OzDN1rXFtTwma5jQl+PNi6wxy4ou+yLRqV9rpPxq6z7EmwzNjUHLH4YiGJUaaSL6heYSR1N0Lm+lrqZPF'
+              '1zhd1XJM4rGyHJ2uz5ij0YytdEQOVogoX1/Ldmw4mNWsHXAx1yDeFuN8acGpuCIyteB7HJzHD7g1PBoc6rIDAMFPTyHTTro8'
+              'BsN1ObW2wWdmAMiu0LBml8bWHm9YNuO/ZGXzNvos8wW2irohbm0X/fCJFN2L3jaSepOk2UvXNfoobmZUi4a+QrfhbB7ozF6T'
+              'rdTjLa0vn+juAbfkqUZIbLfjCZL6SW8JO53d2ZZp1B9i095F/OzxIxwhYmwGGzEzPdEhfYfDm6E+gzUqKvVX+uQj6H0b7UYk'
+              'b18gcHNnozf6yAwO6tki2M6Rr+CC/xMem/H/ZqTRduhla+g1hXcfF+vdxg+2rZgBK9vA7QZh94rmOu2LHGnG1g5FwniNIynN'
+              'ECodl6bbM68nqdpb5wp6A1LDX9AcLebrKjbMtf3DwoXuiIjbcJkFzZp0PhBL0yhs7G+t1rll7HAxhdYsJflFXMhxTfhc5lM9'
+              '4UwY3+frRbf9SvXbUUVfHNCJj/PjRjxHX/Z2aYLC3AmTxaqW0pBmzSEYyK5HBiQ4F1ckRd9boKtJYs7tKezu+HWOB1GdRbG6'
+              'mada7WyfD2B69x0qaJUPsak6TVmfDjFPU4rhgObmlG6eqjQdl+7pGZUhFoB5vdeFOiy3/vMF4g1Pd0FvHt3rjXBpr5I72qpu'
+              '+ekelWkSxLgQ6LQV57dYQqGg6ZCPd/WEpdZaLub3n9DVOJ+kN/Pu0No3q/kyZdeyxcHau+JZedXbbuR3ZP9jTdslcea80pd5'
+              '46Ap9ruHacysbbRjj0Te87oubFY1rrrqCRHrCezsrB/Pd4ZsmovKll59JH1qiOphq0iLpcyTzN6j8cCfYZibgW59MYrxaYOR'
+              'pRHp18AkrNzjXUz806fB1ozX7Du7FuzV8jbn02b1FzojP+P82uY8dWId0sXnnx/abWDMlM8hyQ5j+SeBO3xR2iDQGlANNK7y'
+              '2wH0J3O3AbRyOxxKY7Xxr8DNHC+R+9OYdzGdiH+fQOQa3icQWUPKUCehHEu5N5GbUB9KZXUlwn9v7lf5q5+eTYp5/tOz/3k0'
+              '/Ltp6iszsVKQtR9QDB89qbVx5xGZ1ysih++aUp6obQzhz43AYH1Q3HQz/rxfwCz7UX6u4lGNU8PmeeGnBYD8/PgFPqafB5vH'
+              '3Vceu+Xl58r/Y3jtYvm8jt1ll4zhOjyPex14dTP2Os9youW4FfIz2dYo4Uo1S/Xlo11k6nn6YDgduOjZmXhWLKjEnm2u57jp'
+              '9fL34+JWZPO0LGmytibBT89EMdbZl5T7vc5kFz/lt5bKZ//SaKxxn1dVyO21L8lqv9kejXZ5fQUUCoo6e5KWYpJSj9dwO+Ok'
+              'cUnAwufPDroiswqChiriNWzrV1vzPz2D/RW4Er/0SrouUks5Cahss76hjgQbcbAjuKd5mRuE0MySX9d7EEOuQ5JiBEg6105T'
+              'y3Zl0A5WB3i88cTRAUSOmzVO/42gAwEhynojg1B4ru1mluu7ti8ci4SW7YrEoxZ1WjpxRgI5sUMppGt7gUh8O4lFENpJhJ1b'
+              'O6LXpR2QGLC9yAp8W0YiCegT6YjTEdWRNjbz6INScUTV7cjzLZdejJHKXFv6ifCEbzvSpc+IFrSIWtHpLAzRAO+u2q5FYEe0'
+              '4PmOHVoBgZVknrRDj9gFtcKEGhFuQvkkzSJCjdOZRlMwahbQ9HRaUi33rZegLkgiKtp8fOPKCM+RIlRkE+yO5UmiGZChBKqV'
+              '1ZNAhiwpwTmCc966PqGr2hBGex95CNpN01PVuKtQNZvnLOqAm1JdIEmdyMizY91J3e7HN17sfTL8vuPW8BvtfcQse4lpRl/E'
+              'DPRZ/Esk3xWQGL9/SezW5LmmCMXLqWAepLK/5pN1Xs5obs7W+QSVN5tVef7ypT7ob0fyltsl0XRLE3/8cl2/sV5yEyqm1WCp'
+              '/nN4YntLCK/Sovo4vejxANSLudh+cMBTbTxATLMXuLfB7lppWCYk0Fu2Qq+ZMGghKM+B9sh1fO7r5d1F0w9rY0lsntvDTQFm'
+              'xL2KyjdcYopmtaMPDegSjpKu1Qb1ZFx7I8x7b/qEbHm/yEiGbb5YAeuT3CSZRh/h3PJjknX48EZeyAKT+IhKXcgkYjOWOHLk'
+              'hpCJ9BxR1UQk0vZ8yN8gFm5M0i2zAtv36CG0Y2JGOyIx7Pl2TJxPwpCkpWPLOHNZPAdoicpCiyQDEY7KPBJ11O4IkpuEoweg'
+              '3DghEJKQQUjCzIsIYKJ15GHKuDE0QpvkQGTHlwDXxU01I5lgfXBpOYiF54QQPdIDKtSyT2l/5voExciPI8gOKosIjxAREran'
+              'Ug4tJe8CEtb+CM8EapIInyR9QvXJ/BMGAT8SNV10QsCGJMiokq9IYSn0GUULKAqFohezuCKpCHrS8iB8V+FI35mlsbQiz2Is'
+              'LcbSYiw5FMzzRxLd0BDRQoSIDnzGMTXkUtMh0q+p7zAcSd/2VBmRjAqSkJClhIdl5RbSP6FVlGo5RBnCl4YsJBOacEXaRc4c'
+              'U8NS88PFeAs/iIEvQUUQx3rVQiojmvu8Fka0XlmhgykiaQhoPaVVWI78MGKwPW4D8Ph4c0u/XsH9+5epKZBHpEAdII1vFqSI'
+              'F3Pw3lEi/1Yl8lHtPaq9R7X3SWpvS3q+zTcbYrnyKEH/0STo9MtVZxOoJZ4nM4c0rxBapUsSExqhZ8W2dFiTIlXGIr0mJOlC'
+              'wtId+T7rhlECNcanVBixMhKDW0sLApCkrmeHxIekyFheQFJsbrSQUUZCVUjhc4XqJrZ9t0pzlwQRlDiLJF0SWwlUSiv0oPly'
+              'GnI4Jp5muElXJOYj8Ol9P4RwdjwGOSJZTx3GrJ8nWuJ7viThyMzvIcifxGb4jpYEUrJJd7QD6VnIUoIl5jWBYArsWJKG7BDm'
+              'BFEEIQL912EJ5ZSssgaqCIKciEGqbOiO3ASqZmQ7DoQ3SSOPBX7Cq5CMb8lmiGOyEUBMhgmqoqtBdT3IedclVr6MfawLqBKO'
+              'yGwgXRMqayxoGKQUMTZXRBRipeA0icgE+DuKaqicBDqtKEhzlYZc8JALHnJFf6GGnMdLqBEPaRkkhdQD4UJK+OqLRpsHW/Bg'
+              'Cwy2UINtGW/DvnGAL4ZbzSrBw20Z3WUOWyaCh1sBKExg9WgLHm2LR1vwaFtqtHmwLTXYioK+C4Wd56iMYRkRCD4p6Zrk1CGP'
+              'teCx5kUiFjzWQo81xodYGSHhsALA2EqVoFTJw22pmcDDbanh9lxYT4Hj69nlJzEMLU6RinFrqc7JeCEeIZ2e7D6ajomH0Yql'
+              'CB3mGhr8aG7MX0I/wB+wsn10Z7PVo+lYT/iRH7AZ5hHqiq0VGSoWV2u055Gh5BN0Ls2M2AFvxgkSsfNW0iQgOkXKpKLvMsb5'
+              'GaqAcyJUwSPLxUUTQje1z7r5t+V0Os8F7k4TuDvtuH7+Y62f10serS9zAVVeHqxVEjorHA6eJSEr8YxURkzlwfciE3gQSOLG'
+              '8NokcPT4YUbyiZiZlFJibKoZ4aQN5LxHFgNklu37Ixy3iUPiYjAoRJUPDwCnoe5DlLkOWidWj+DAgb+EHReRtD3qIqCF17Vj'
+              'HIwKIebIhiAQsaq4yEmCkRfDv0BLuA2XFURY5Z/g1Mgl0c+eCtajeeVXqO8jAS6X0+XN0fPwj+YLBqY07l+0PzhhR94s9Efw'
+              '3EXMIaxohLCTOeXHb3UZGB1nSd3wdRKyCRtGtQnreWzCyncu66GqsMpXxuy2m0RpkFAAVS+hrzuBvYsDu5K6GEGziAXrTRHr'
+              'kzjqGN8S244IDC8SqgKAVoh8fAPNJWaNJ5hbkDQkOaAywEtC6qMdRDFgk6S7eZQhQ8u3g4TU8Zjki6e810AngH+A1BWdJn3H'
+              'oQZJD3RJYyX9kOCgJ0dZ8mHCZGBfh8YYaU/ehlBTt7TwlRmvCufUhkAbc90sHAOECWCEVwZ+2BimvwFCVoMZu+yl9aCyxySv'
+              'NSLzGudRAI6iAnzqtE+QCINEw9JPbZV1N8yMP5jR3r/e/vmMfn7SL32hnBRg6SRuoaGh2QHbRX1mkmYb7wL4vBVC6nHCy6dH'
+              '+jbP0GgErw6ZQzT/KV/COCUrC+uTBwc/rarSG8GMcGHGBfqTDQuXS31VE0s12Rv04WO9dbAlw27/CMPuRmRFZFDfyXBwYzjk'
+              'aEYSS0gv5DU5shimOYMtFPDUE4wL/vTZRFPpAJwkHJpjAdZdsu1gRnA6SGBsbKnx8U2UVP5LK3KwbRREsB5cNlhgoMYl0pwr'
+              'dC7MG9S16tyq/lvVXISlvmq5fx5zxIjQEUtYbWmsjLBw9onxX36ZLNdisi7yxbi0bRtLdp6OEYbNU5MXnWx5vcLNIpRDyz53'
+              't4tDEObRjjNRu8uNalhIK47gulF0gJqxmQHOl3inFUnCAUi9XMhHANSh5S/anU4qHxRRPoJQpdje5zR7ZdVvSb9WnWvRr/Y+'
+              'a8+IMjsxI70EXnSalyzCiekoEcm32HWEN0lqX6/MLNTkjTyselQTCdSE9soTXDep2qYVNrMCGNH0CjTwxCLTHT4bYurIIlaT'
+              '2B0NtUnMFi5vIOKANlYUrN8ZifYAQMf8Tcp6DHUeLh5aVyIy7LFRQAsmv+rESlsWuv+BdaB/buOq8PaMw2VvlPcXNVXF1/Mi'
+              'y2mIPmxu1rn4PV8zWlXF4cxtVeqOCvv6qi75p7rfr/PbYnlTzu8FwhHzsdDhYw0mVEr7bv6K48P5C+8c+evIX78i/vqmWKS/'
+              'BHs1njtNbi8arpY+lfMdMkzerC+RVqG2FaNs0itNg0M2qTjy85PMbBr7M1F9DJvZ+CtI6v+Qed1pqGles3Vam9eejXjyz2Rk'
+              'S7ac+084m0Z2Yoefw8Y+btUft+qPW/WfcauepTTim8paYqd9ErMpKtUFDb+AY/IoMT+PxPyy9US14xjy1qiLUEBTC1R77bVy'
+              'aOnssn6q1cWAt3fxqm5wBwu9ZY44hIdwae+RhX6zLLSaUb0vmIOwSebF0RzxKJIvnrTJmqE0Tlfy+kNre5QgklfSKuTY2E5H'
+              'eqSig4Guo6OhCXnfDlRgCr2OGGYyhTiSuH47mHMXqjuyiuDHJC0BqkHATj7bQfh1yHEkZOVwXEyAQ4gxNa0DwaUdxbwnSEue'
+              'HUZWzG78kFq/hKMx4G0/N/M85Icc/5E4hBIuMkT0d5BUn3Oq7sQcdJDFHDrhOmgcARuJ9s2jYe4jAvAc004guaOAkKbSIGIy'
+              'QH54kWRfuCbqrqUYUuEQMbJYEqPQkOtzJEdx8tsUJ1f5fH6INIGN/9uyXeQ70v3lyJOJIPMAe0mxzzZJyCmyXd5JbEGM+InU'
+              '40RAk6V6ZA8gAgl2i0eywL/0PT4LEUpsYfjYsAeDUZ0A5y28OOD4OkghGAmIu8Pds7GOaFKHH/Tva5wzwZkPPEfEyq6uSYaP'
+              'k+j3SRB5gacatmwZx1WHMckIXwFy6QYVfCMEIPka7rBCBgng944wHYUV6i7JMlcTBPuRoNE7hklv6fFpBk8ol5Azkr5bB8/p'
+              'cibua6gnb1CHZgWJ4IgFsIvQKTL2Ao5piPnYiWd7I7U948cuH9Ig4oQIu+KUH78mBEf0q3Ml11J1ZZjwgRW0IUm+ebpt6Tsq'
+              'vEtoCHZIuO9MgXWIpJvk+fgo4H6rAm6R39FQr/L1lxsTzEE+r10ZjxB46sEcR3RACC6lROjfel44QpaD40wxfSi5E3Nsw1sS'
+              'CqqEE867REknX7/P1zqzKOBYBI7E9AJ4eSDUArzF/2ckQDNV4NCjVZVaof8u9EegqYLJT3Tgg4KcxEckAcjMSkISEVBf6tAL'
+              'hkulnBEHSiQcUsW1WJJHLMdnSYhQAQ7cYonKMaJoRIkUbkfG0OI4GFP1qLqGw3vbNdzg3BFpdaprz/G5azjmq67RKAdexjF1'
+              'PVItI5N/E31OjV/lb25M1WI/u+r24xvfq1HnkAwgYLmhBQR8JFwEq6GAd7E5T3D2DoyxSCuMaQXSGOuOVI8Vxp6sMOZfBpJT'
+              'BDaDyYioWoyGV2OsWmba+hXGSOFV/ubGVC2OpvUqjFGdliL+xhFKXQkSHJVwbBFmsB4OZDPxuSqnnPhWDZfDGxLVkCQcAktf'
+              'M7ytGk1UwLuqxilXvhvcP+c14Y8k7g9ZHlbrpboc5LhC/DZXCOxgfrkqsOSw/yxyWH1DWAn0J7cOROFHSz9ZvIiQ8QlpT7yj'
+              'qia8t/hW5bOjSjUK6QkTmVj+tRtBN0PcjYtnmOB8QJfIRZkeXGKJ7fqIpiHjGUd2+cx0GKr0zIOWOFLKNq8UEGEJ9hY5hTaU'
+              'WOFWvYgVbhzlrSDYwdFvcpOfjc083KOi9rwt6mDHXSrqHpzt7l0d5vLvXNB78Unj7pzuO6/rK1G2Aqa6X4dqV6G431CW2CzF'
+              '33+TcM9Y3MelyyMxuE3pUv21zK1sUfzQFC7mX2LsCJgq/vawYNzElp8zGNdtBOPGh8bipus1LsPNJ5svVjL5fqT2oEY6xcez'
+              'fA+frFa46ng/IuW9uUv2HiLg6TPjncTtB8kMbFcJGN7BCIH0pEj4Pm4w4EsTeNlXgb0lLi3AdQUA2sKFBNJKEBc7pwLoXY7a'
+              'pzQ+dOsWtz6vatXlqneV5CrCKbtQXTISkJuvfehnCkkoPAp1Pq9UE2Q4SPUYk3OMyfn7xOQopagvJme7kKkl7DsVqdMMymn+'
+              '4dmhQLnhYJ1qo3cb1jMQgtO+z0hBp6S+gu/rvquO3uFvNQo4vemVGmj95yx/rQdfcGE0jhGRmu7I3+SJFzIJP+uJF9k48SIP'
+              'XWWPe2nHvbTPu5fWPEenpAxp739TsfjV9Gv9pdhfr7yRZ3Df48M5yptPlzfXRbZeHix04OX8zQgdKNpeIHHsxlFOBAtn1nAC'
+              'zkrCW1aeHYtLVYHFBfS/tOCs01lU/ZaqwmntOeqSNHCjFLr9j288n69nGOGuM3WkjnUlR7Jrmf8KnO2+U9E48E14VuiqaESJ'
+              'yBwPm1uIsosyC7tgseXbLqQCH2SinKBK44X4ErtoaBE7aKqTQMlUGBZ8hPAt7BUucdUNa+4tzuCSyBS47yvE7QhJdcOBC1Ri'
+              'knLv/NCH657sjhh30fGxupj9JG6MqDtQwLODiEhB8pH3vZTOF6udNrUizUDXmGQhBDZ8LBHOOcEbHFALkHW+B0c0vK24f4L9'
+              'JvDH+0o7DP2Z5Tu3OBAVRSOPI/l8F+LQC3EBh8/7nqxKvlN04CdFbd6Q4xFQY/LEQ3b135tpXjLb/nNoba20+gtO1dW7FWvh'
+              'DzqpIxBuRz3lv5mlFNPBWHDx9bB6WlUp9a23Q43/jfCq2yNev6fmlwuxmRWlGFO/WW43OxkiUH0XsKl/85/Q+EadPkSH6TpP'
+              'W+e9/na/ykVagbDvQa+qsSFnGc2jo7Ps6Cw7OsuOzrKjs+zoLDs6y/6fnGXmqbejr+zoKzv6yo6+sqOv7OgrO/rKjr6yo6/s'
+              '6Cv79fjKvjn6yhq+sp//Dz98xXqJwQAA'
+          )))
+          ids={'Alice':'aaaaaaaaaaaaaaaa','Bina':'bbbbbbbbbbbbbbbb','Voice':'cccccccccccccccc','Call':'dddddddddddddddd'}
+          colours={'Alice':(188,35,92),'Bina':(28,145,129),'Voice':(50,73,206),'Call':(224,132,29)}
+          def png(col):
+              def enc(k,v):
+                  return struct.pack('!I',len(v))+k+v+struct.pack('!I',zlib.crc32(k+v))
+              return b'\x89PNG\r\n\x1a\n'+enc(b'IHDR',struct.pack('!IIBBBBB',40,40,8,2,0,0,0))+enc(b'IDAT',zlib.compress((b'\0'+bytes(col)*40)*40))+enc(b'IEND',b'')
+          def new_avatar(name):
+              return '<div class="avatar"><img width="40" height="40" alt="Avatar '+name+'" style="width:40px;height:40px;border-radius:50%;display:block" data-offline-avatar="'+ids[name]+'"></div>'
+          for filename,names in [('inbox.html',['Alice','Bina']),('thread-77.html',['Alice']),('thread-88.html',['Bina'])]:
+              it=iter(names)
+              data[filename]=re.sub(r'<div class="avatar">.*?</div>',lambda m:new_avatar(next(it)),data[filename],count=len(names),flags=re.S)
+          cards=''
+          for n,label in [('Voice','Voice message sample'),('Call','Call Recording sample')]:
+              cards+=('<div class="message voice-message received" style="min-width:68%"><img class="v29-voice-avatar" width="34" height="34" alt="Voice sender profile" style="vertical-align:middle;display:inline-block;border-radius:50%" data-offline-avatar="'+ids[n]+'"> <span>'+label+'</span></div>')
+          data['thread-77.html']=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+cards,data['thread-77.html'],count=1)
+          badge='<span class="verified-badge-small" title="Verified Account" style="display:inline-flex;justify-content:center;align-items:center;background:#1DA1F2;color:white;width:16px;height:16px;border-radius:50%;font-size:10px"><i class="fas fa-check"></i></span>'
+          data['thread-77.html']=data['thread-77.html'].replace('Offline Alice fixture</span>','Offline Alice fixture</span>'+badge,1)
+          # Bina's chat is background-synced only: no per-chat original snapshot exists.
+          data['prefetched-88.html']=data.pop('thread-88.html')
+          # A previously saved thread had the compositor button but no cached upload glyph.
+          composer='<div class="input-box" id="chatInputBox"><button class="single-attach-btn" id="singleAttachBtn" title="Attach Media" style="width:39px;height:39px;border-radius:50%;background:#109c98;color:white;border:0;display:inline-flex;align-items:center;justify-content:center"><i class="fas fa-paperclip"></i></button>'
+          data['thread-77.html']=data['thread-77.html'].replace('<div class="input-box" id="chatInputBox">',composer,1)
+          data['thread-77.html']=data['thread-77.html'].replace('</textarea>', '</textarea><button class="send-btn" id="sendBtn" style="width:40px;height:40px;background:#20b2aa;border:0;border-radius:50%;color:white">Mic</button>',1)
+          data['site.css']+='.voice-recording-overlay:not(.active),.attach-popup-overlay:not(.active),.video-preview-overlay:not(.active),.media-preview-container:not(.active){display:none!important}.voice-recording-overlay.active,.attach-popup-overlay.active,.video-preview-overlay.active{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:white;color:#222}.voice-recording-card,.attach-popup,.video-preview-overlay{padding:15px}.rec-actions,.popup-options{display:flex;gap:16px}.rec-actions button,.popup-option{padding:13px}.media-preview-container.active{display:flex;align-items:center;gap:8px}.preview-img{width:40px;height:40px}'
+          data['thread-77.html']=data['thread-77.html'].replace('<textarea','<div class="media-preview-container" id="mediaPreviewContainer">\n            <div id="mediaPreviewContent">\n                <img class="preview-img" id="mediaPreviewImg" src="" alt="Preview" style="display:none;">\n                <div class="preview-video-wrapper" id="mediaPreviewVideoWrapper" style="display:none;">\n                    <video id="mediaPreviewVideo" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video>\n                    <div class="play-icon-overlay"><i class="fas fa-play"></i></div>\n                </div>\n            </div>\n            <div class="preview-info">\n                <div class="file-name" id="mediaPreviewName">file.mp4</div>\n                <div class="file-size" id="mediaPreviewSize">0 KB</div>\n                <div class="file-type" id="mediaPreviewType" style="font-size:10px;color:var(--text-secondary);"></div>\n            </div>\n            <div class="preview-actions">\n                <button class="remove-btn" title="Remove"><i class="fas fa-times"></i></button>\n            </div>\n        </div>\n        \n        '+'<textarea',1)
+          # Exact media geometry rules copied from the production PHP, not reimplemented.
+          online_media_css='.message .msg-text + img,\n.message > img {\n    min-height: 120px;\n    background: var(--bg-chat, #f0f2f5);\n    content-visibility: auto;\n}\n\n.message img[loading="lazy"] {\n    aspect-ratio: attr(width) / attr(height);\n}\n\n .message .video-wrapper:not([data-p72-ready]) { display:none !important; }\n.message .video-wrapper[data-p72-ready] { min-height:0 !important; background:transparent !important; }\n.message .video-wrapper video:not([data-p72-visual]) { visibility:hidden; }\n.message.uploading video.upload-preview-blur:not([data-p72-visual]) { visibility:hidden; }\n.message .video-wrapper[data-p72-ready] video { min-height:0 !important; width:100% !important; height:100% !important; max-height:none !important; object-fit:contain; }\n.message .video-wrapper {\n    min-height: 180px;\n    background: #1a1a2e;\n}\n\n.message .video-wrapper video {\n    min-height: 180px;\n}'
+          online_media_script="function p72SizeChatVideo(video, width, height) {\n    const wrapper = video.closest('.message .video-wrapper');\n    if (!wrapper || !width || !height) return;\n    const w = Math.min(width, 320, 400 * width / height);\n    wrapper.style.width = w + 'px';\n    wrapper.style.aspectRatio = width + ' / ' + height;\n    wrapper.dataset.p72Ready = '1';\n}\nfunction p72InitChatVideo(video) {\n    if (video._p72Sized) return;\n    video._p72Sized = true;\n    const ready = () => p72SizeChatVideo(video, video.videoWidth, video.videoHeight);\n    const show = () => { video.dataset.p72Visual = '1'; };\n    video.addEventListener('loadeddata', show, {once:true});\n    video.addEventListener('playing', show, {once:true});\n    video.addEventListener('error', show, {once:true});\n    if (video.readyState >= 2) show();\n    if (video.getAttribute('poster')) { const img = new Image(); img.onload = show; img.src = video.poster; }\n    video.preload = 'auto';\n    video.addEventListener('loadedmetadata', ready);\n    if (video.videoWidth) ready();\n    else if (video.getAttribute('poster')) {\n        const poster = new Image();\n        poster.onload = () => { if (!video.videoWidth) p72SizeChatVideo(video, poster.naturalWidth, poster.naturalHeight); };\n        poster.src = video.poster;\n    }\n    video.addEventListener('error', () => { if (!video.closest('.video-wrapper')?.dataset.p72Ready) p72SizeChatVideo(video, 320, 180); });\n}\nfunction p72WatchChatVideos() {\n    const scan = () => document.querySelectorAll('#messagesContainer .video-wrapper video').forEach(p72InitChatVideo);\n    scan();\n    new MutationObserver(scan).observe(document.body, {childList:true, subtree:true});\n}\nif (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', p72WatchChatVideos, {once:true});\nelse p72WatchChatVideos();"
+          media_specs={
+            'photo-wide': ('image',640,160,(216,24,75)),
+            'photo-tall': ('image',200,600,(114,24,221)),
+            'video-wide': ('video',640,160,(21,181,72)),
+            'video-tall': ('video',180,640,(244,142,26)),
+          }
+          qa_media={}
+          for idx,(name,(kind,w,h,rgb)) in enumerate(media_specs.items(),1):
+              uid_media='c50e86ab-dea1-4000-8000-'+str(idx).zfill(12)
+              image=Image.new('RGB',(w,h),rgb)
+              f=pathlib.Path('/tmp/qa-'+name+('.png' if kind=='image' else '.mp4'))
+              buf=io.BytesIO()
+              if kind=='image':
+                  image.save(f)
+                  jpeg=None
+              else:
+                  source=pathlib.Path('/tmp/qa-'+name+'.png')
+                  image.save(source)
+                  image.save(buf,format='JPEG',quality=94)
+                  jpeg=buf.getvalue()
+                  subprocess.run(('ffmpeg','-hide_banner','-loglevel','error','-y','-loop','1','-framerate','6','-i',str(source),
+                                  '-t','1','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(f)),check=True,timeout=30)
+              qa_media[name]={'kind':kind,'w':w,'h':h,'rgb':rgb,'id':uid_media,'bytes':f.read_bytes(),'poster':jpeg,
+                              'mime':'image/png' if kind=='image' else 'video/mp4'}
+          outbox=datadir+'/no_backup/outbox-v1-'+hashlib.sha256(account.encode()).hexdigest()
+          long_rows=''.join('<div class="message received"><span class="msg-text">Media scroll history '+('%03d'%i)+'</span></div>' for i in range(48))
+          short_thread=data['thread-77.html']
+          long_thread=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+long_rows,short_thread,count=1)
+          assert 'Media scroll history 047' in long_thread
+          def seed_queue():
+              adb('shell','mkdir','-p',outbox)
+              adb('shell','chown',str(uid)+':'+str(gid),outbox)
+              adb('shell','restorecon',outbox)
+              for idx,(name,m) in enumerate(qa_media.items()):
+                  mid=m['id']
+                  entry={'id':mid,'chat':'77','kind':m['kind'],'name':name+('.png' if m['kind']=='image' else '.mp4'),
+                         'text':'','mime':m['mime'],'created':int(time.time()*1000)+idx,'duration':0,'state':'pending','detail':'',
+                         'mediaWidth':m['w'],'mediaHeight':m['h'],'mediaPoster':bool(m['poster'])}
+                  for ext,payload in [('json',json.dumps(entry).encode()),('blob',m['bytes']),('poster',m['poster'])]:
+                      if payload:
+                          file=pathlib.Path('/tmp/qa-outbox-'+mid+'.'+ext);file.write_bytes(payload)
+                          install_data(file,outbox+'/'+mid+'.'+ext,uid,gid)
+
+          def reference_media():
+              markup=[]
+              # These are the original PHP server-rendered inline image/video styles.
+              photo_style='max-width:100%;max-height:400px;width:auto;height:auto;border-radius:12px;display:block;margin:4px 0;object-fit:contain;'
+              wrap_style='max-width:100%;border-radius:12px;margin:4px 0;overflow:hidden;position:relative;background:#1a1a2e;display:flex;align-items:center;justify-content:center;'
+              video_style='max-width:100%;max-height:400px;width:auto;height:auto;border-radius:12px;display:block;background:#1a1a2e;'
+              for name,m in qa_media.items():
+                  if m['kind']=='image':
+                      content='<img data-qa-media="'+name+'" src="/qa-media/'+name+'" alt="Fixture image" loading="lazy" style="'+photo_style+'">'
+                  else:
+                      content='<div class="video-wrapper" data-qa-media="'+name+'" style="'+wrap_style+'"><video controls preload="metadata" poster="/qa-media/'+name+'-poster" style="'+video_style+'"><source src="/qa-media/'+name+'" type="video/mp4"></video></div>'
+                  markup.append('<div class="message sent" style="align-self:flex-end">'+content+'</div>')
+              return ''.join(markup)
+          qa_geometry=[]
+          measure_online="""<script>
+          (function(){
+            const started=Date.now();
+            const probe=setInterval(()=>{
+              const nodes=Array.from(document.querySelectorAll('[data-qa-media]'));
+              if(nodes.length!==4)return;
+              if(!nodes.every(n=>n.matches('img')?n.naturalWidth:n.dataset.p72Ready)){
+                if(Date.now()-started>12000)clearInterval(probe);
+                return;
+              }
+              const result=nodes.map(n=>{
+                const rect=n.getBoundingClientRect();
+                const scale=n.matches('img')?Math.min(rect.width/n.naturalWidth,rect.height/n.naturalHeight):1;
+                return {name:n.dataset.qaMedia,w:rect.width,h:rect.height,
+                        inkW:n.matches('img')?n.naturalWidth*scale:rect.width,
+                        inkH:n.matches('img')?n.naturalHeight*scale:rect.height,
+                        dpr:devicePixelRatio,viewport:innerWidth};
+              });
+              if(result.some(n=>n.w<1||n.h<1))return;
+              clearInterval(probe);
+              const marker=document.createElement('button');marker.textContent='Online media geometry measured';marker.style.cssText='position:fixed;top:92px;left:12px;z-index:1001';
+              fetch('/qa-layout?result='+encodeURIComponent(JSON.stringify(result)),{cache:'no-store'}).then(()=>document.body.append(marker));
+            },250);
+          })();
+          </script>"""
+          data['tab-calls.html']='<section><p>Cached missed call fixture</p></section>'
+          data['tab-status.html']='<section class="panel-tab-page active"><div class="tab-header"><h2><i class="p72-status-dot" aria-hidden="true"></i>Status</h2><button class="tab-close-btn">×</button></div><div class="tab-body"><div class="my-status-item" style="display:flex;align-items:center;gap:12px;padding:15px"><img class="status-avatar" alt="Your status"><p>Cached status fixture</p><button class="status-add-btn">+ Add</button></div></div></section>'
+          data['tab-notifications.html']='<section><p>Cached unread notification fixture</p></section>'
+          data['tab-profile.html']='<section><p>Cached profile fixture</p></section>'
+          data['tab-feed.html']='<section><p>Cached feed fixture</p></section>'
+          for key,text in data.items():
+              file=pathlib.Path('/tmp/'+key)
+              file.write_text(text)
+              install_data(file,saved+'/'+key,uid,gid)
+          for name,k in ids.items():
+              filename='avatar-'+k+'.png'
+              file=pathlib.Path('/tmp/'+filename);file.write_bytes(png(colours[name]))
+              install_data(file,saved+'/'+filename,uid,gid)
+          def screenshot(name):
+              pathlib.Path('/tmp/'+name+'.png').write_bytes(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=15))
+          start()
+          expect('Offline Alice fixture')
+          tap('Offline Alice fixture')
+          expect('Previously loaded message A')
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Offline Alice fixture')
+          tap('Feed',button=True)
+          expect('Waiting for internet')
+          tap('Notifications',button=True)
+          expect('Waiting for internet')
+          adb('shell','input','keyevent','KEYCODE_BACK')
+          expect('Offline Alice fixture')
+          print('PASS offline conversation Back and Feed → Notifications → Back to Chats',flush=True)
+          stop()
+          import email, http.server, ssl, threading, urllib.parse
+          openssl=lambda *a:subprocess.run(('openssl',*a),check=True,capture_output=True,text=True,timeout=10).stdout.strip()
+          openssl('req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=72Virgin Android QA Root','-keyout','/tmp/qa-ca.key','-out','/tmp/qa-ca.pem')
+          openssl('req','-new','-newkey','rsa:2048','-nodes','-subj','/CN=72virgin.com','-keyout','/tmp/qa-leaf.key','-out','/tmp/qa-leaf.csr')
+          pathlib.Path('/tmp/qa-ext.cnf').write_text('subjectAltName=DNS:72virgin.com,DNS:www.72virgin.com,DNS:chat.72virgin.com\nextendedKeyUsage=serverAuth\n')
+          openssl('x509','-req','-days','1','-in','/tmp/qa-leaf.csr','-CA','/tmp/qa-ca.pem','-CAkey','/tmp/qa-ca.key','-CAcreateserial','-out','/tmp/qa-leaf.pem','-extfile','/tmp/qa-ext.cnf')
+          rootname=openssl('x509','-subject_hash_old','-noout','-in','/tmp/qa-ca.pem')+'.0'
+          posts=[]
+          attempts=[]
+          received_ids={}
+          post_guard=threading.Lock()
+          routes=[]
+          capability_probes=[]
+          blank_seen=[]
+          resumed_routes=[]
+          decoration_started=threading.Event()
+          decoration_finished=threading.Event()
+          decoration_served=[]
+          def resume_controls(surface):
+              key=json.dumps(surface)
+              return """<aside id="qaResumeControls" style="position:fixed;left:8px;top:115px;z-index:10000;background:white;padding:4px;color:black">
+                <button id="qaEphemeral" onclick="this.textContent='Changed in memory'">Initial in-memory value</button>
+                <button id="qaArmBlank">Arm delayed blank</button>
+              </aside><script>
+                (function() {
+                  var armed=false, hiddenAt=null;
+                  var arm=document.getElementById('qaArmBlank');
+                  arm.onclick=function(){armed=true;arm.textContent='Blank armed';};
+                  document.addEventListener('visibilitychange',function(){
+                    if(!armed)return;
+                    if(document.hidden){hiddenAt=Date.now();return;}
+                    if(hiddenAt===null||Date.now()-hiddenAt<6000)return;
+                    armed=false;
+                    document.body.textContent='';
+                    document.body.style.cssText='background:white!important;color:white!important;display:block!important';
+                    fetch('/qa-delay-blank?surface='+encodeURIComponent("""+key+"""),{cache:'no-store',keepalive:true}).catch(function(){});
+                  });
+                })();
+              </script>"""
+          class FixtureServer(http.server.BaseHTTPRequestHandler):
+              def log_message(self,*args): pass
+              def reply(self,ctype,b):
+                  if isinstance(b,str): b=b.encode()
+                  self.send_response(200)
+                  if self.headers.get('Host','').split(':',1)[0]=='chat.72virgin.com':
+                      self.send_header('Set-Cookie','72virgin_user_id=4242; Path=/; Secure; HttpOnly')
+                      self.send_header('Set-Cookie','72virgin_remember='+'5b'*64+'; Path=/; Secure; HttpOnly')
+                  self.send_header('Cache-Control','no-store')
+                  self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+              def do_GET(self):
+                  if self.path=='/qa-launch-decoration':
+                      decoration_started.set()
+                      time.sleep(8)
+                      decoration_finished.set()
+                      return self.reply('image/png',png((210,215,222)))
+                  host=self.headers.get('Host','').split(':',1)[0]
+                  if self.path.startswith('/qa-layout?'):
+                      qa_geometry.extend(json.loads(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)['result'][0]))
+                      return self.reply('text/plain','measured')
+                  if self.path.startswith('/qa-media/'):
+                      name=self.path.split('/')[-1]
+                      if name.endswith('-poster'):
+                          return self.reply('image/jpeg',qa_media[name[:-7]]['poster'])
+                      return self.reply(qa_media[name]['mime'],qa_media[name]['bytes'])
+                  if self.path.startswith('/qa-delay-blank?'):
+                      blank_seen.append(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('surface',[''])[0])
+                      return self.reply('text/plain','blank confirmed')
+                  if host=='chat.72virgin.com':
+                      path=urllib.parse.urlparse(self.path).path
+                      messages={
+                          '/':'AI home fixture online',
+                          '/c/qa-conversation':'AI saved prompt and answer',
+                          '/groups/qa-room':'Group saved prompt and answer',
+                          '/image':'Image saved prompt and answer',
+                          '/settings':'Live AI Settings list',
+                          '/settings/appearance':'Saved appearance settings',
+                          '/temporary':'TEMP PRIVATE MESSAGE MUST NOT PERSIST'
+                      }
+                      label=messages.get(path,'AI surface fixture')
+                      home=(path=='/')
+                      settings=path.startswith('/settings')
+                      pic='data:image/png;base64,'+base64.b64encode(png((18,140,90))).decode()
+                      nav='<aside id="sidebar" class="open"><button id="closeSidebar" type="button">Close fixture sidebar</button><button id="themeBtn" type="button" aria-label="Toggle dark mode">🌙</button><div id="cgPinnedContent"></div><div id="sidebarContent"></div><div id="fixtureLinks"><a href="/">Return to AI home</a><a href="/c/qa-conversation">Open saved AI chat</a><a href="/groups/qa-room">Open saved Group</a><a href="/image?id=qa-image">Open saved Image</a><a href="/settings/appearance">Open AI Appearance</a><a href="/settings">Open all AI Settings</a><a id="cgTemp" href="/temporary">Open Temporary</a></div></aside>'
+                      main='<div id="mainContainer"><header id="cgHeader"><button id="cgSidebar" type="button" onclick="toggleFixtureDrawer()">Fixture sidebar</button><h1>SalaamGPT fixture header</h1><img class="cg-profile" width="30" height="30" alt="Fixture avatar" src="'+pic+'"></header>'+nav
+                      if settings:
+                          back='/' if path=='/settings' else '/settings'
+                          heading='Settings' if path=='/settings' else 'Appearance'
+                          main+='<section id="cgFull"><div class="p72AppTop"><button aria-label="Back" type="button" onclick="location.replace(&quot;'+back+'&quot;)">←</button><span>'+heading+'</span></div><div id="cgFullContent"><h2>'+label+'</h2><button>Apply settings</button></div></section>'
+                      else:main+='<section id="cgFull" hidden></section>'
+                      main+='<div class="chat-container" id="chatContainer"><article class="message"><p>'+('Opened settings is above' if settings else label)+'</p></article>'
+                      if path=='/image':main+='<img width="45" height="45" alt="Generated Image" src="'+pic+'">'
+                      main+='</div><footer class="input-box"><textarea id="userInput" placeholder="Message" aria-label="Message"></textarea><button type="button" id="sendBtn">Send fixture message</button></footer></div>'
+                      vars='let conversations=[{id:"qa-conversation",title:"Pinned archive fixture",pinned:true,pinUpdatedAt:99,messages:[{}]},{id:"qa-lazy-recent",title:"Recent archive fixture",messages:[{}]}];const salaamHistoryScope72="4242";let cgGroupReady=true;const cgGroupAnimations=new Map();let cgInitialLoading=false;let isGeneratingResponse=false;let cgGroupBusy=false;let cgGroupId='+json.dumps('qa-room' if path.startswith('/groups/') else '')+';let isTemporary='+json.dumps(path=='/temporary')+';'
+                      css='body{margin:0;background:#fff;color:#191919;font:15px system-ui}body.dark{background:#212121;color:#eee}body.dark #cgFull:not([hidden]){background:#212121;color:#eee}#cgHeader{display:flex;background:#efefef;padding:8px;justify-content:space-between}h1{font-size:18px}#fixtureLinks{display:flex;flex-wrap:wrap;gap:7px;padding:8px}#sidebarContent,#cgPinnedContent{height:24px}#mainContainer .cgSettingRow > div{min-height:24px}#cgFull main{max-height:70vh;overflow:auto}.p72AppSearch,#cgFull nav,#cgFull .cgRail{display:none}.p72AppTop{display:flex;align-items:center;gap:10px}.p72AppCard .p72AppRow{display:block;min-height:32px}#p72Editor{position:fixed;inset:0;background:#000;color:#fff;z-index:2147483646;display:flex;flex-direction:column}#p72Editor .p72-stage{flex:1;display:grid;place-items:center}#p72Editor .p72-view-top{display:flex;gap:10px;padding:10px}#sidebarContent a{background:#def;padding:6px;color:#20557d}.message{border-radius:14px;background:#def;margin:8px;padding:6px}#chatContainer{max-height:180px;overflow:auto}#cgFull:not([hidden]){padding:10px;background:#f2f2ef}#sidebar:not(.open){display:none}:root{--fixture-inset:16px;--fixture-background:#ddd}#mainContainer > header{min-height:62px;align-items:center}#mainContainer > footer{position:fixed;left:0;right:0;bottom:6px;background:var(--fixture-background);padding:var(--fixture-inset);box-sizing:border-box;display:flex;align-items:center;justify-content:space-between}#mainContainer > #chatContainer > .message{padding:var(--fixture-inset)}'
+                      vars+=("""
+                      function toggleFixtureDrawer(){const s=document.getElementById('sidebar');s.classList.toggle('open');}
+                      const marker=sessionStorage.getItem('fixtureSidebarBeforeNav');
+                      if(marker!==null){
+                          const info=document.createElement('p');info.textContent='Previous drawer was '+marker;
+                          document.body.appendChild(info);
+                          if(marker==='closed')document.getElementById('sidebar').classList.remove('open');
+                      }
+                      for(const a of document.querySelectorAll('#fixtureLinks a')){
+                          a.addEventListener('click',()=>sessionStorage.setItem('fixtureSidebarBeforeNav',document.getElementById('sidebar').classList.contains('open')?'open':'closed'));
+                      }
+                      """)
+                      html='<!doctype html><title>SalaamGPT test archive</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+css+'</style>'+main+'<script>'+vars+'</script>'
+                      if path=='/c/qa-conversation':
+                          resumed_routes.append(('ai',self.path))
+                          html+=resume_controls('ai')
+                      return self.reply('text/html',html)
+                  q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                  if self.path.startswith('/api'):
+                      if 'offline_outbox_v1' in q:
+                          capability_probes.append(self.path)
+                          return self.reply('application/json','{"offline_outbox_v1":true,"documents":true}')
+                      return self.reply('application/json','{"success":false}')
+                  key=q.get('chat',[''])[0]
+                  path=urllib.parse.urlparse(self.path).path
+                  if path=='/profile/4242':
+                      return self.reply('text/html','<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href=\'/feed\'">Profile back</button><h1>Own profile fixture</h1></header></main>')
+                  if path!='/':return self.send_error(404)
+                  routes.append(key)
+                  # Acknowledgements are delayed enough for the WebView to leave the cached
+                  # screen before the POST completes. A later poll inserts the real matching IDs.
+                  body=data['inbox.html'][1:] if not key else short_thread[1:]
+                  if key=='77':
+                      body=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+reference_media(),body,count=1)
+                  companion='<div id="chatWindow"></div>' if not key else '<div id="chatList" hidden></div>'
+                  marker='Live same inbox fixture' if not key else 'Live same thread fixture'
+                  script="""
+                  <script>function pollNewMessages(){
+                    fetch('/qa-acks').then(r=>r.json()).then(a=>{
+                      const box=document.querySelector('#messagesContainer'); if(!box)return;
+                      for(const m of a){
+                        if(box.querySelector('.message[data-msg-id="'+m.id+'"]'))continue;
+                        const row=document.createElement('div');row.className='message sent';row.dataset.msgId=m.id;
+                        const value=document.createElement('span');value.className='msg-text';
+                        value.textContent=m.kind==='text'?m.text:'Server-rendered '+m.kind;row.append(value);box.append(row);
+                      }
+                    });
+                  }</script>"""
+                  if not key:
+                      script="""<div id="qaControls" style="position:fixed;bottom:95px;left:8px;z-index:1000;background:white">
+                        <button onclick="tab('feed',true)">Test Feed</button>
+                        <button onclick="tab('notifications',true)">Test Notifications</button>
+                        <button onclick="location.href='/?chat=77'">Open main chat fixture</button>
+                        <button onclick="location.href='https://chat.72virgin.com/c/qa-conversation'">Open AI chat fixture</button>
+                        <div id="feedContainer" hidden><button>Feed screen marker</button></div>
+                        <div id="notificationsTabPage" hidden><button>Notifications screen marker</button></div>
+                        </div><script>
+                        function tab(name,push){
+                          if(push)history.pushState({qaTab:name},'','/');
+                          const feed=document.getElementById('feedContainer'),noti=document.getElementById('notificationsTabPage');
+                          [feed,noti].forEach((node,i)=>{
+                            const active=name===(i===0?'feed':'notifications');
+                            node.hidden=!active;node.classList.toggle('active',active);
+                          });
+                          document.querySelectorAll('#bottomNav [data-tab]').forEach(n=>n.classList.toggle('active',n.dataset.tab===name));
+                          document.querySelector('#qaInboxMarker').hidden=name!=='chats';
+                        }
+                        addEventListener('popstate',e=>tab(e.state&&e.state.qaTab||'chats',false));
+                        </script>"""
+                  if key=='77':
+                      script+='<script>'+online_media_script+'</script>'+measure_online
+                  if not key and not decoration_served:
+                      decoration_served.append(True)
+                      script+='<img width="1" height="1" style="position:fixed;bottom:0;right:0" src="/qa-launch-decoration" alt="">'
+                  return self.reply('text/html','<!doctype html><title>72Virgin QA</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+online_media_css+'</style><div class="container"><div class="app-body">'+body+companion+'</div></div><div style="position:fixed;top:55px;left:10px;background:white;color:black;z-index:100"><button id="qaInboxMarker">'+marker+'</button></div>'+script)
+              def do_POST(self):
+                  assert self.path=='/api?ajax_send=1',self.path
+                  assert '72virgin_user_id=4242' in self.headers.get('Cookie','')
+                  body=self.rfile.read(int(self.headers['Content-Length']))
+                  msg=email.message_from_bytes(('Content-Type: '+self.headers['Content-Type']+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+body)
+                  fields={p.get_param('name',header='Content-Disposition'):p.get_payload(decode=True).decode() for p in msg.get_payload()}
+                  assert fields.get('receiver_id')=='77' and fields.get('ajax_send')=='1',fields.keys()
+                  kind=next((k for k in ('image','video','voice') if k+'_data' in fields),'text')
+                  if kind!='text':
+                      assert len(base64.b64decode(fields[kind+'_data'].split(',',1)[1],validate=True))>80
+                      assert not fields['message']
+                  if kind=='voice':assert int(fields['voice_duration'])>0
+                  key=fields['offline_outbox_id']
+                  expected=next(m for m in qa_media.values() if m['id']==key)
+                  assert kind==expected['kind'] and base64.b64decode(fields[kind+'_data'].split(',',1)[1])==expected['bytes'], (kind,key)
+                  with post_guard:
+                      attempts.append(key)
+                      msgid=received_ids.setdefault(key,str(901+len(received_ids)))
+                      already_seen=any(row['id']==msgid for row in posts)
+                  if kind!='text':
+                      dest=key+'.'+{'image':'png','voice':'m4a','video':'mp4'}[kind]
+                      payloads[dest]=(fields[kind+'_data'].split(';',1)[0].split(':',1)[1],base64.b64decode(fields[kind+'_data'].split(',',1)[1]))
+                  else:dest=''
+                  if not already_seen: posts.append({'id':msgid,'kind':kind,'text':fields['message']})
+                  self.reply('application/json',json.dumps({'success':True,'msg_id':msgid,kind+'_url':'uploads/'+dest if dest else None}))
+          payloads={}
+          original_get=FixtureServer.do_GET
+          def get(self):
+              if self.path=='/qa-acks':return self.reply('application/json',json.dumps(posts))
+              if self.path.startswith('/uploads/'):
+                  asset=payloads.get(self.path[9:]);return self.reply(*asset) if asset else self.send_error(404)
+              return original_get(self)
+          FixtureServer.do_GET=get
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',8443),FixtureServer)
+          context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain('/tmp/qa-leaf.pem','/tmp/qa-leaf.key')
+          server.socket=context.wrap_socket(server.socket,server_side=True)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          adb('shell','setenforce','0')
+          # Root is limited to this disposable runner emulator. Preserve default test OS trust roots.
+          adb('shell','mkdir','-p','/data/local/tmp/qa-cacerts')
+          adb('shell','cp -a /system/etc/security/cacerts/. /data/local/tmp/qa-cacerts/')
+          adb('push','/tmp/qa-ca.pem','/data/local/tmp/qa-cacerts/'+rootname)
+          adb('shell','chmod','644','/data/local/tmp/qa-cacerts/'+rootname)
+          # Bind only on the disposable CI emulator; old toybox uses -o bind.
+          def bind_fixture(src,dst):
+              local=adb('shell','readlink','/proc/self/ns/mnt')
+              root=adb('shell','readlink','/proc/1/ns/mnt')
+              variants=[('mount','-o','bind',src,dst)] if local==root else []
+              variants.extend([('nsenter','-t','1','-m','/system/bin/mount','-o','bind',src,dst),
+                  ('nsenter','--mount=/proc/1/ns/mnt','/system/bin/mount','-o','bind',src,dst)])
+              errors=[]
+              for args in variants:
+                  try:
+                      adb('shell',*args)
+                      print('Isolated emulator fixture mount:',dst,flush=True)
+                      return
+                  except subprocess.CalledProcessError as err:
+                      errors.append(str(err.output))
+              raise AssertionError('Could not mount emulator fixture '+dst+': '+repr(errors))
+          bind_fixture('/data/local/tmp/qa-cacerts','/system/etc/security/cacerts')
+          pathlib.Path('/tmp/qa-hosts').write_text('127.0.0.1 localhost 72virgin.com www.72virgin.com chat.72virgin.com\n::1 ip6-localhost\n')
+          adb('push','/tmp/qa-hosts','/data/local/tmp/qa-hosts')
+          adb('shell','chmod','644','/data/local/tmp/qa-hosts')
+          bind_fixture('/data/local/tmp/qa-hosts','/system/etc/hosts')
+          # Prevent real requests from the signed client even if DNS fixture setup fails.
+          adb('shell','iptables -I OUTPUT -p tcp --dport 443 ! -d 127.0.0.1 -m owner --uid-owner '+str(uid)+' -j REJECT')
+          adb('shell','ip6tables -I OUTPUT -p tcp --dport 443 ! -d ::1 -m owner --uid-owner '+str(uid)+' -j REJECT')
+          # Restart zygote to pick up the bind-mounted trust and host files; keep the outbox unchanged.
+          adb('shell','stop zygote; start zygote')
+          ready_until=time.monotonic()+50
+          readiness=''
+          while time.monotonic()<ready_until:
+              try:
+                  if 'found' not in adb('shell','service','check','activity') or 'found' not in adb('shell','service','check','input'):
+                      time.sleep(1)
+                      continue
+                  adb('shell','input','keyevent','82')
+                  adb('shell','cmd','connectivity','airplane-mode','enable')
+                  adb('shell','svc','wifi','disable')
+                  adb('shell','svc','data','disable')
+                  readiness=start()
+                  if 'Error:' not in readiness and 'Exception' not in readiness:
+                      break
+              except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+                  readiness=str(getattr(err,'output',None))
+              time.sleep(2)
+          else:
+              raise AssertionError('Emulator UI services did not restart: '+readiness)
+          stop()
+          adb('reverse','tcp:443','tcp:8443')
+          adb('shell','cmd','connectivity','airplane-mode','disable')
+          adb('shell','svc','wifi','enable')
+          adb('shell','svc','data','enable')
+          time.sleep(3)
+          def screen_image():
+              return Image.open(io.BytesIO(subprocess.check_output(('adb','exec-out','screencap','-p'),timeout=15))).convert('RGB')
+          def dimensions(im, color):
+              # Cropped views will have lower height; keep the frame with the largest
+              # matching area across overlapping physical scrolls. Account for JPEG/video colors.
+              from PIL import ImageChops
+              result=None
+              for plane,v in zip(im.split(),color):
+                  this=plane.point([255 if abs(i-v)<=22 else 0 for i in range(256)])
+                  result=this if result is None else ImageChops.multiply(result,this)
+              bbox=result.getbbox()
+              if not bbox:return None
+              l,t,r,b=bbox
+              return (r-l,b-t) if r-l>14 and b-t>14 else None
+          def gesture(im, direction):
+              w,h=im.size
+              start=int(h*(.62 if direction=='up' else .29))
+              end=int(h*(.43 if direction=='up' else .72))
+              adb('shell','input','swipe',str(w//2),str(start),str(w//2),str(end),'400')
+          def set_network(online):
+              adb('shell','cmd','connectivity','airplane-mode','disable' if online else 'enable')
+              adb('shell','svc','wifi','enable' if online else 'disable')
+              adb('shell','svc','data','enable' if online else 'disable')
+          def wait_until(fn,label,seconds=30):
+              deadline=time.monotonic()+seconds
+              while time.monotonic()<deadline:
+                  if fn():return
+                  time.sleep(.35)
+              raise AssertionError('Timed out: '+label)
+          def marker_visible(marker):
+              adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
+              xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+              return any(marker in n.get('text','') for n in ET.fromstring(xml).iter('node'))
+
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          tap('Open main chat fixture',button=True)
+          expect('Online media geometry measured',seconds=35,button=True)
+          gold={m['name']:m for m in qa_geometry}
+          assert set(gold)==set(qa_media),gold
+          for name,m in qa_media.items():
+              g=gold[name]
+              if m['kind']=='video':
+                  wrapper_width=min(m['w'],320,400*m['w']/m['h'])
+                  assert 0<g['w']<=wrapper_width+2 and abs(g['w']/g['h']-m['w']/m['h'])<.07,(name,g,wrapper_width)
+          screenshot('preview-original-online-reference')
+          print('PASS actual online PHP photo/video rules measured on Android:',json.dumps(gold),flush=True)
+
+          # Seed durable local drafts with signed-in synthetic data while disconnected.
+          stop()
+          set_network(False)
+          f=pathlib.Path('/tmp/qa-long-thread-77.html');f.write_text(long_thread)
+          install_data(f,saved+'/thread-77.html',uid,gid)
+          seed_queue()
+          start()
+          expect('Offline Alice fixture',seconds=25)
+          tap('Offline Alice fixture')
+          # Move from the top to the end of the 48-row saved history without timing
+          # assertions. Every gesture is a real Android drag, not programmatic web scrolling.
+          found={}
+          def collect():
+              im=screen_image()
+              for name,m in qa_media.items():
+                  region=dimensions(im,m['rgb'])
+                  if region and (name not in found or region[0]*region[1]>found[name][0]*found[name][1]):
+                      found[name]=region
+                      im.save('/tmp/preview-offline-'+name+'.png')
+              return im
+          if not marker_visible('Media scroll history 000'):
+              for _ in range(20):
+                  gesture(collect(),'down')
+                  if marker_visible('Media scroll history 000'):break
+          assert marker_visible('Media scroll history 000'),'long saved chat could not scroll to its earliest message'
+          for _ in range(38):
+              im=collect()
+              if all(name in found and abs((found[name][0]/found[name][1])-(gold[name]['inkW']/gold[name]['inkH']))<.13 for name in gold):
+                  break
+              gesture(im,'up')
+          print('Measured offline pending pixels:',found,flush=True)
+          assert set(found)==set(qa_media),(found,gold)
+          for name,m in qa_media.items():
+              w,h=found[name]; g=gold[name]; dpr=g['dpr']
+              expected=(g['inkW']*dpr,g['inkH']*dpr)
+              assert abs(w-expected[0])<=max(12,expected[0]*.09),(name,'width',found[name],expected)
+              assert abs(h-expected[1])<=max(15,expected[1]*.12),(name,'height',found[name],expected)
+          print('PASS four offline pending media tiles match original online geometry; long history reached',flush=True)
+          assert not posts and not attempts,'device posted while disconnected'
+          set_network(True)
+          expected_ids={m['id'] for m in qa_media.values()}
+          wait_until(lambda:set(received_ids)==expected_ids,'four media uploads',seconds=70)
+          wait_until(lambda:len(posts)==4,'four upload acknowledgements',seconds=30)
+          expect('Live same thread fixture',seconds=40,button=True)
+          # Check durable rows were acknowledged and removed, and no retry duplicates.
+          wait_until(lambda:not re.search(r'\.json\b',adb('shell','ls','-1',outbox)),'drained durable outbox',seconds=30)
+          assert Counter(attempts)==Counter({entry:1 for entry in expected_ids}),attempts
+          assert capability_probes,'did not probe fixture outbox capability'
+          print('PASS reconnect kept the same chat and sent four unique byte-identical media uploads once',flush=True)
+          screenshot('preview-reconnect-acknowledged')
+          PY
+          if ! python /tmp/offline_smoke.py; then
+            adb exec-out screencap -p > /tmp/reconnect-failure.png || true
+            adb shell uiautomator dump /sdcard/offline-diagnostic.xml || true
+            adb pull /sdcard/offline-diagnostic.xml /tmp/offline-diagnostic.xml || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 72virgin-offline-media-screens
+          path: |
+            /tmp/preview-*.png
+            /tmp/reconnect-failure.png
+            /tmp/offline-diagnostic.xml
+          if-no-files-found: ignore
+      - name: Read emulator diagnostics
+        if: failure()
+        run: |
+          tail -80 "$RUNNER_TEMP/emulator.log" || true
+          timeout 15 adb logcat -d -t 250 -s AndroidRuntime 72VirginOffline 72VirginVoice chromium || true
