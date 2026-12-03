@@ -310,9 +310,6 @@ public final class VoicePlayerStyler {
     }
     private static final java.util.WeakHashMap<WebView,Long> ARCHIVE_LAST=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<WebView,Boolean> ARCHIVE_BUSY=new java.util.WeakHashMap<>();
-    private static java.io.File archiveFile(Activity a,String owner){
-        return new java.io.File(a.getNoBackupFilesDir(),"offline-main-"+owner+".mht");
-    }
     private static java.io.File feedArchiveFile(Activity a,String owner){
         return new java.io.File(a.getNoBackupFilesDir(),"offline-feed-"+owner+".mht");
     }
@@ -323,22 +320,21 @@ public final class VoicePlayerStyler {
         String homePath=landing.getPath(), host=landing.getHost();
         if(!"https".equalsIgnoreCase(landing.getScheme())||
             !("72virgin.com".equalsIgnoreCase(host)||"www.72virgin.com".equalsIgnoreCase(host))||
-            homePath==null||!homePath.matches("/(?:home/?|feed/?)?")||landing.getQuery()!=null)return;
-        final boolean feed=homePath.startsWith("/feed");
+            homePath==null||!homePath.matches("/feed/?")||landing.getQuery()!=null)return;
         long now=android.os.SystemClock.elapsedRealtime();
         Long last=ARCHIVE_LAST.get(w);
         if(last!=null&&now-last<5000)return;
         ARCHIVE_LAST.put(w,now);
         ARCHIVE_BUSY.put(w,true);
         try{
-            w.evaluateJavascript("(function(){return document.readyState==='complete' && document.body && document.body.innerText.trim().length>30 && !!document.querySelector('#chatList') && !!document.querySelector('#chatWindow') && !/cloudflare|just a moment|web page not available|ERR_INTERNET_DISCONNECTED/i.test(document.title);})()",ready->{
+            w.evaluateJavascript("(function(){return document.readyState==='complete' && document.body && document.body.innerText.trim().length>30 && !document.querySelector('input[type=password]') && !/cloudflare|just a moment|web page not available|ERR_INTERNET_DISCONNECTED/i.test(document.title);})()",ready->{
                 if(!"true".equals(ready)||!url.equals(w.getUrl())||!owner.equals(cacheOwner(a))||!hasConnection(a)){ARCHIVE_BUSY.remove(w);return;}
                 java.io.File tmp=new java.io.File(a.getNoBackupFilesDir(),"offline-temp-"+owner+".mht");
                 try{
                     w.saveWebArchive(tmp.getAbsolutePath(),false,result->{
                         ARCHIVE_BUSY.remove(w);
                         if(result!=null&&url.equals(w.getUrl())&&owner.equals(cacheOwner(a))&&tmp.isFile()&&tmp.length()>1024&&tmp.length()<50L*1024*1024){
-                            tmp.renameTo(feed?feedArchiveFile(a,owner):archiveFile(a,owner));
+                            tmp.renameTo(feedArchiveFile(a,owner));
                         }
                         if(tmp.exists())tmp.delete();
                     });
