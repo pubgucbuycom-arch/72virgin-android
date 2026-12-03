@@ -723,7 +723,10 @@ public final class VoicePlayerStyler {
                 "var headings=Array.from(document.querySelectorAll('h1,h2,h3,[role=heading]')).some(function(n){return /^(inbox|chats|messages|friends)$/i.test((n.innerText||'').trim())});"+
                 "var marked=false;try{marked=sessionStorage.getItem('__v72InboxTapped')==='1'}catch(e){}"+
                 "return seen||(headings&&marked);})()",result->{
-                    if(!"true".equals(result)||a.isFinishing()||a.isDestroyed()||
+                    // onPause captures can legitimately run while Activity
+                    // is finishing. Reject a destroyed WebView, not a valid
+                    // outgoing foreground snapshot.
+                    if(!"true".equals(result)||a.isDestroyed()||
                         !owner.equals(cacheOwner(a))){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         return;
