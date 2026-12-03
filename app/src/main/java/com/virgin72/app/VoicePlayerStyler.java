@@ -1496,6 +1496,11 @@ public final class VoicePlayerStyler {
         }
     };
     private static final String STARTUP_READY="(function(){\n  if(document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading'))return false;\n  var h=document.querySelector('h1');\n  var signature=(document.title||'')+' '+(h?h.innerText||'':'');\n  if(/cloudflare|just a moment|attention required|web page not available|connection timed out|error (?:5\\d\\d|1020)|ERR_/i.test(signature)||\n    document.querySelector('#challenge-form,.cf-error-code,#main-frame-error'))return false;\n  var control=Array.from(document.querySelectorAll('input:not([type=hidden]),textarea,button,[contenteditable=true],nav a,[role=navigation] a')).some(function(x){\n    return x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden';\n  });\n  var authenticated = document.querySelector('#chatList') && document.querySelector('#chatWindow');\n  var login = Array.from(document.querySelectorAll('#loginForm,#loginPassword,form[action*=login]'))\n      .some(function(x){return x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden';});\n  var aiHost=location.protocol==='https:'&&(location.hostname==='chat.72virgin.com'||((location.hostname==='72virgin.com'||location.hostname==='www.72virgin.com')&&/^\\/chat\\/?$/.test(location.pathname)));\n  if(aiHost)return !!(control&&document.querySelector('textarea,#guestSide,#chatLoginForm'));\n  return !!(control&&(authenticated||login)&&(document.body.innerText||'').trim().length>20);\n})()";
+    // Compositor readiness matters for the first visible frame. A decorative font
+    // or image finishing later must not keep a usable Login/Chats page covered.
+    private static final String LAUNCH_PAGE_READY=STARTUP_READY.replace(
+        "document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading')",
+        "document.readyState==='loading'||!document.body");
     private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> LAUNCH_SEEN=new java.util.WeakHashMap<>();
     private static void removeLaunchCover(Activity a){
@@ -1513,13 +1518,21 @@ public final class VoicePlayerStyler {
             bounds=new android.graphics.Rect(0,0,size.x,size.y);
         }
         final int[] screen=new int[2];
+        final int[] painted={Integer.MIN_VALUE,Integer.MIN_VALUE};
         final android.view.ViewTreeObserver tree=cover.getViewTreeObserver();
         android.view.ViewTreeObserver.OnPreDrawListener pin=()->{
             if(cover.getWidth()>0&&artwork.getHeight()>0){
                 cover.getLocationOnScreen(screen);
                 // The window's insets can change at startup; offset those changes in screen space.
-                artwork.setTranslationX(bounds.exactCenterX()-screen[0]-artwork.getLeft()-artwork.getWidth()/2f);
-                artwork.setTranslationY(bounds.exactCenterY()-screen[1]-artwork.getTop()-artwork.getHeight()/2f);
+                // Whole pixels keep the same raster position as decor insets settle.
+                int dx=Math.round(bounds.exactCenterX()-screen[0]-artwork.getLeft()-artwork.getWidth()/2f);
+                int dy=Math.round(bounds.exactCenterY()-screen[1]-artwork.getTop()-artwork.getHeight()/2f);
+                artwork.setTranslationX(dx);
+                artwork.setTranslationY(dy);
+                int x=screen[0]+artwork.getLeft()+dx, y=screen[1]+artwork.getTop()+dy;
+                if(painted[0]==Integer.MIN_VALUE)android.util.Log.d("72VirginLaunch","artwork positioned");
+                else if(painted[0]!=x||painted[1]!=y)android.util.Log.w("72VirginLaunch","artwork frame moved");
+                painted[0]=x;painted[1]=y;
             }
             return true;
         };
@@ -1562,62 +1575,75 @@ public final class VoicePlayerStyler {
         ((android.widget.FrameLayout)decor).addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
         pinLaunchArtwork(a,cover,welcome);
         LAUNCH_COVERS.put(a,cover);
-        final long started=android.os.SystemClock.elapsedRealtime();
+        android.util.Log.d("72VirginLaunch","cover shown");
         MAIN.post(new Runnable(){
+            private long last=android.os.SystemClock.elapsedRealtime();
+            private long elapsed=0L;
+            private long pendingUntil=0L;
+            private int ticket=0;
+            private boolean live(WebView web,String url,int operation){
+                return operation==ticket&&LAUNCH_COVERS.get(a)==cover&&active.get()==a&&
+                    !a.isDestroyed()&&!a.isFinishing()&&url.equals(web.getUrl())&&hasConnection(a)&&
+                    (!AI_PENDING.containsKey(a)||!aiSurface(url).isEmpty());
+            }
+            private void reveal(WebView web,String url,int operation){
+                if(!live(web,url,operation))return;
+                LAUNCH_SEEN.put(a,Boolean.TRUE);
+                finishLiveRecovery(a);
+                removeLaunchCover(a);
+                android.util.Log.d("72VirginLaunch","rendered content shown after "+elapsed+" ms");
+            }
             public void run(){
                 if(LAUNCH_COVERS.get(a)!=cover)return;
                 if(a.isFinishing()||a.isDestroyed()){removeLaunchCover(a);return;}
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(active.get()!=a){
+                    last=now;
+                    ++ticket;
+                    pendingUntil=0L;
+                    MAIN.postDelayed(this,350);
+                    return;
+                }
+                elapsed+=Math.min(400L,Math.max(0L,now-last));
+                last=now;
                 if(!hasConnection(a)){
                     showOfflineAtLaunch(a);
-                    removeLaunchCover(a);return;
+                    removeLaunchCover(a);
+                    return;
                 }
-                if(android.os.SystemClock.elapsedRealtime()-started>=15000){
+                if(elapsed>=15000L){
                     showStartupFailure(a);
                     LAUNCH_SEEN.put(a,Boolean.TRUE);
-                    removeLaunchCover(a);return;
+                    removeLaunchCover(a);
+                    return;
                 }
-                WebView w=findWebView(a.getWindow().getDecorView());
-                if(w==null){MAIN.postDelayed(this,150);return;}
+                // The bounded poll also covers missing JS or compositor callbacks.
+                MAIN.postDelayed(this,110);
+                if(now<pendingUntil)return;
+                WebView web=findWebView(a.getWindow().getDecorView());
+                if(web==null||!web.isShown()||web.getWidth()==0||web.getHeight()==0)return;
+                String url=web.getUrl();
+                if(url==null||!(url.equals("https://72virgin.com")||url.startsWith("https://72virgin.com/")||
+                    url.startsWith("https://www.72virgin.com/")||!aiSurface(url).isEmpty()))return;
+                int operation=++ticket;
+                pendingUntil=now+850L;
                 try{
-                    if(w.getWidth()==0||w.getHeight()==0||android.os.SystemClock.elapsedRealtime()-started<450){
-                        MAIN.postDelayed(this,150);return;
-                    }
-                    final String checkedUrl=w.getUrl();
-                    w.evaluateJavascript(STARTUP_READY,result->{
-                        if(LAUNCH_COVERS.get(a)!=cover)return;
-                        if(checkedUrl==null||!checkedUrl.equals(w.getUrl())){
-                            MAIN.postDelayed(this,150);return;
-                        }
-                        if("true".equals(result)&&(!AI_PENDING.containsKey(a)||!aiSurface(checkedUrl).isEmpty())){
-                            if(android.os.Build.VERSION.SDK_INT<23){
-                                LAUNCH_SEEN.put(a,Boolean.TRUE);
-                                hideOfflineFallback(a);removeLaunchCover(a);return;
-                            }
-                            w.postVisualStateCallback(1,new WebView.VisualStateCallback(){
-                                public void onComplete(long id){
-                                    if(LAUNCH_COVERS.get(a)==cover&&checkedUrl.equals(w.getUrl())&&hasConnection(a)&&
-                                        (!AI_PENDING.containsKey(a)||!aiSurface(checkedUrl).isEmpty())){
-                                        LAUNCH_SEEN.put(a,Boolean.TRUE);
-                                        finishLiveRecovery(a);removeLaunchCover(a);
-                                    }
-                                }
+                    web.evaluateJavascript(LAUNCH_PAGE_READY,result->{
+                        if(operation!=ticket)return;
+                        pendingUntil=0L;
+                        if(!"true".equals(result)||!live(web,url,operation))return;
+                        if(android.os.Build.VERSION.SDK_INT<23){reveal(web,url,operation);return;}
+                        pendingUntil=android.os.SystemClock.elapsedRealtime()+1000L;
+                        try{
+                            web.postVisualStateCallback(operation,new WebView.VisualStateCallback(){
+                                @Override public void onComplete(long id){reveal(web,url,operation);}
                             });
-                            MAIN.postDelayed(this,250);
-                        }else MAIN.postDelayed(this,150);
+                        }catch(RuntimeException ex){pendingUntil=0L;}
                     });
-                }catch(Exception e){MAIN.postDelayed(this,150);}
+                }catch(RuntimeException ex){pendingUntil=0L;}
             }
         });
-        MAIN.postDelayed(()->{
-            if(LAUNCH_COVERS.get(a)!=cover)return;
-            if(!a.isFinishing()&&!a.isDestroyed()){
-                if(hasConnection(a)){showStartupFailure(a);LAUNCH_SEEN.put(a,Boolean.TRUE);}
-                else showOfflineAtLaunch(a);
-            }
-            removeLaunchCover(a);
-        },15300);
     }
-
     // A warm return can keep its URL while the WebView document is empty.
     // Only retry a confirmed unrendered screen; never refresh a healthy draft.
     private static final java.util.WeakHashMap<Activity,WarmPage> WARM_PAGES=new java.util.WeakHashMap<>();
@@ -1657,7 +1683,8 @@ public final class VoicePlayerStyler {
     private static void rememberWarmPage(Activity a,WebView w){
         WARM_CHECKS.remove(a);
         WARM_PAGES.remove(a);
-        if(!mainActivity(a)||w==null||savedScreen(a)!=null||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
+        if(!mainActivity(a)||w==null||!Boolean.TRUE.equals(LAUNCH_SEEN.get(a))||
+            LAUNCH_COVERS.containsKey(a)||savedScreen(a)!=null||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
         String url=w.getUrl();
         if(!warmSafeUrl(url))return;
         WarmPage page=new WarmPage(url);
@@ -1680,7 +1707,7 @@ public final class VoicePlayerStyler {
         }
         if("\"ready\"".equals(value)||"\"protect\"".equals(value)){
             WARM_CHECKS.remove(a);
-            w.invalidate();
+            if(page.retried)w.invalidate();
             if(page.retried&&"\"ready\"".equals(value)&&!page.tab.isEmpty()&&page.url.equals(w.getUrl())){
                 String tab=org.json.JSONObject.quote(page.tab);
                 w.evaluateJavascript("(function(t){var n=document.querySelector('#bottomNav [data-tab=\"'+t+'\"]');if(n)n.click();})("+tab+");",null);
@@ -1722,8 +1749,8 @@ public final class VoicePlayerStyler {
     private static void checkWarmPage(Activity a,WebView w){
         WarmPage page=WARM_PAGES.remove(a);
         if(page==null||w==null)return;
+        if(LAUNCH_COVERS.containsKey(a))return;
         WARM_CHECKS.put(a,page);
-        w.invalidate();
         scheduleWarmProbe(a,w,page,450);
     }
 
@@ -1755,7 +1782,8 @@ public final class VoicePlayerStyler {
             }
             OfflineOutbox.setForeground(null);
             OfflineOutboxVoice.cancel();
-            removeLaunchCover(a);
+            if(a.isFinishing())removeLaunchCover(a);
+            // Keep the same cover/view across a temporary pause to avoid a second splash.
             // Keep the existing offline panel across minimize/resume to avoid a flash.
             active.clear();
             MAIN.removeCallbacks(REFRESH);
