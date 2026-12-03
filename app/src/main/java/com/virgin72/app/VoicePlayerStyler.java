@@ -1190,7 +1190,11 @@ public final class VoicePlayerStyler {
                         captureVisibleContent(a,w);
                         preserveOriginalIconFonts(a,w);
                         capturePageSnapshot(a,w);
-                        captureWebArchive(a,w);
+                        // The icon-faithful WebArchive briefly restyles live
+                        // glyphs while being captured. Never do that while
+                        // the user is looking at the online inbox: it causes
+                        // the reported whole-page jump/flash. Capture after
+                        // the Activity is no longer visible instead.
                         if(hasConnection(a)){
                             installFriendCapture(w);
                             captureOpenedConversation(a,w);
@@ -1225,6 +1229,20 @@ public final class VoicePlayerStyler {
         showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,450);
+    }
+    // Save the faithful chat+icons only when the screen is offstage.
+    // This preserves the exact offline appearance without changing any
+    // online icon layout while a user opens the chat inbox.
+    public static void captureOfflineAfterStop(Activity a){
+        if(a==null||a.isFinishing()||a.isDestroyed()||
+           !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||
+           !hasConnection(a)||!hasSavedLogin(a))return;
+        WebView w=findWebView(a.getWindow().getDecorView());
+        if(w==null)return;
+        // Archive capture itself performs the signed-in page checks.
+        captureWebArchive(a,w);
+        // Opened conversations also receive their own saved archives.
+        captureOpenedConversation(a,w);
     }
     public static void pause(Activity a){
         android.webkit.CookieManager.getInstance().flush();
