@@ -568,7 +568,7 @@ public final class VoicePlayerStyler {
     // when Android WebView does not package the original icon font. This
     // does not invent or substitute a different icon: canvas rasterizes the
     // actual visible website glyph using its computed original font.
-    private static void prepareExactOfflineIcons(WebView w,Runnable after){
+    private static void prepareExactOfflineIcons(WebView w,java.util.function.Consumer<String> after){
         String js="(function(){"+
           "if(!document.body||window.__v72OriginalIconBackup)return 0;"+
           "var saved=[],style=document.createElement('style');"+
@@ -617,8 +617,8 @@ public final class VoicePlayerStyler {
           "return saved.length;})()";
         try{w.evaluateJavascript(js,result->{
             android.util.Log.i("72VirginOffline","Original rendered icons prepared: "+result);
-            after.run();
-        });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.run();}
+            after.accept(result);
+        });}catch(Exception ex){android.util.Log.w("72VirginOffline","Icon render capture unavailable",ex);after.accept("0");}
     }
     private static void restoreLiveOriginalIcons(WebView w){
         if(w==null)return;
@@ -660,9 +660,11 @@ public final class VoicePlayerStyler {
         java.io.File destination=archiveFile(a);
         if(owner==null||destination==null){archiveStatus(a,"No account cache key");return;}
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
-        // Never replace a usable original-font archive on Activity stop
-        // with a weaker capture taken after WebView resources were suspended.
-        if(offscreen&&hasOfflineArchive(a))return;
+        // A plain archive may have missing fonts. Upgrade it once with
+        // pixels captured from the *original visible* icons while offscreen.
+        // Never replace a known icon-rich archive with an icon-less one.
+        if(offscreen&&hasOfflineArchive(a)&&
+           cachePrefs(a).getBoolean(owner+"_archive_icons_ready",false))return;
         // Only refresh the original-chat archive occasionally. Earlier code
         // replaced visible icons every 12 seconds, causing an inbox flash.
         // A fresh first-run archive should still be captured immediately.
@@ -693,10 +695,9 @@ public final class VoicePlayerStyler {
                 "var chatList=/search for friends/i.test(t)||!!document.querySelector('[placeholder*=friends], [placeholder*=Friends], .friends-list, .chat-list, .conversations-list');"+
                 "if(!chatList&&login)return 'visible sign in';"+
                 "if(!chatList)return 'not on Chats list';"+
-                // Fonts are fetched asynchronously; MHTML made before the
-                // inline @font-face CSS is ready loses the original glyphs.
-                "if(window.__v72FontsBusy)return 'loading original icons';"+
-                "if(!window.__v72OriginalFontScanFinished&&!document.getElementById('__v72OriginalIconFonts'))return 'preparing icon fonts';"+
+                // The initial plain archive must not be blocked forever by
+                // an inaccessible cross-origin font stylesheet. Its offscreen
+                // icon-rich version is saved as a separate quality upgrade.
                 "return 'ready';})()",result->{
                     // An Activity may be finishing while Android writes the
                     // offline archive. Do not discard valid captured content.
@@ -712,6 +713,7 @@ public final class VoicePlayerStyler {
                         // Onscreen saveWebArchive is visually inert: make a
                         // durable first-visit backup while Chats is visible.
                         // Only the offscreen pass rasterizes original icons.
+                        final int[] iconsCaptured=new int[]{0};
                         Runnable save=()->{
                             try{
                                 w.saveWebArchive(tmp.getAbsolutePath(),false,path->{
@@ -725,6 +727,12 @@ public final class VoicePlayerStyler {
                                 archiveStatus(a,"Archive rejected, bytes="+tmp.length());
                                 tmp.delete();return;
                             }
+                            if(offscreen&&iconsCaptured[0]<1&&destination.isFile()){
+                                // Do not replace an existing archive with a
+                                // weaker copy missing the original glyphs.
+                                archiveStatus(a,"Icon-rich capture unavailable; keeping previous archive");
+                                tmp.delete();return;
+                            }
                             if(!tmp.renameTo(destination)){
                                 // Keep the original valid archive if promotion
                                 // fails; a newer temporary file isn't enough.
@@ -732,7 +740,10 @@ public final class VoicePlayerStyler {
                                 android.util.Log.w("72VirginOffline","Cannot promote saved web archive");
                                 tmp.delete();
                             }else{
-                                archiveStatus(a,"Saved Chats archive, bytes="+destination.length());
+                                if(offscreen&&iconsCaptured[0]>0)
+                                    cachePrefs(a).edit().putBoolean(owner+"_archive_icons_ready",true).apply();
+                                archiveStatus(a,"Saved Chats archive, bytes="+destination.length()+
+                                    (iconsCaptured[0]>0?", original icons="+iconsCaptured[0]:""));
                                 android.util.Log.i("72VirginOffline","Saved original page archive: "+destination.length());
                             }
                                 });
@@ -742,11 +753,17 @@ public final class VoicePlayerStyler {
                                 android.util.Log.w("72VirginOffline","Web archive save exception",ex);
                             }
                         };
-                        // Never rasterize live icon elements: the previous
-                        // DOM mutation changed Group badge geometry and could
-                        // capture missing-glyph boxes. Archive the original
-                        // HTML after actual icon-font CSS is available.
-                        save.run();
+                        if(offscreen){
+                            // Build #219 showed the correct icons with this
+                            // technique. It was accidentally disabled in #227.
+                            // The rasterizer no longer sets min width/height,
+                            // so Group badge geometry stays untouched.
+                            prepareExactOfflineIcons(w,count->{
+                                try{iconsCaptured[0]=Integer.parseInt(count.replace("\"","").trim());}
+                                catch(Exception ignored){iconsCaptured[0]=0;}
+                                save.run();
+                            });
+                        }else save.run();
                     }catch(Exception ex){
                         ARCHIVE_SAVE_IN_PROGRESS.remove(a);
                         archiveStatus(a,"Archive preparation failed: "+ex.getClass().getSimpleName());
