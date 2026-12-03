@@ -300,7 +300,7 @@ public final class VoicePlayerStyler {
             "var clone=document.documentElement.cloneNode(true);"+
             "clone.querySelectorAll('script,iframe,object,embed,form,textarea,input,select,button,meta[http-equiv=refresh],link[rel=preload],link[rel=prefetch]').forEach(function(n){n.remove()});"+
             "clone.querySelectorAll('*').forEach(function(n){"+
-            "Array.from(n.attributes).forEach(function(a){if(/^on/i.test(a.name)||/^data-/i.test(a.name)||a.name==='srcdoc'||a.name==='nonce')n.removeAttribute(a.name)});"+
+            "Array.from(n.attributes).forEach(function(a){if(/^on/i.test(a.name)||(/^data-/i.test(a.name)&&a.name!=='data-offline-readonly')||a.name==='srcdoc'||a.name==='nonce')n.removeAttribute(a.name)});"+
             "});"+
             "var body=clone.querySelector('body');if(body)body.setAttribute('data-offline-readonly','1');"+
             "var banner=clone.createElement('div');banner.textContent='Offline • Saved page (read-only). Connect to update.';"+
