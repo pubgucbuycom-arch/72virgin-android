@@ -609,8 +609,9 @@ public final class VoicePlayerStyler {
           "el.style.setProperty('background-position','center','important');"+
           "el.style.setProperty('background-size','contain','important');"+
           "el.style.setProperty('color','transparent','important');"+
-          "el.style.setProperty('min-width',width+'px');"+
-          "el.style.setProperty('min-height',height+'px');"+
+          // Preserve the original element box. Min sizes shifted Group
+          // badges, wrapped text onto a second line and changed row height.
+          "el.style.setProperty('background-origin','content-box','important');"+
           "});"+
           "if(saved.length){document.head.appendChild(style);window.__v72OriginalIconBackup={saved:saved,style:style}}"+
           "return saved.length;})()";
@@ -636,8 +637,13 @@ public final class VoicePlayerStyler {
         java.io.File destination=archiveFile(a);
         if(owner==null||destination==null)return;
         if(Boolean.TRUE.equals(ARCHIVE_SAVE_IN_PROGRESS.get(a)))return;
+        // Only refresh the original-chat archive occasionally. Earlier code
+        // replaced visible icons every 12 seconds, causing an inbox flash.
+        // A fresh first-run archive should still be captured immediately.
+        if(destination.isFile()&&destination.length()>1024&&
+           System.currentTimeMillis()-destination.lastModified()<300000)return;
         long now=android.os.SystemClock.elapsedRealtime();
-        if(now-lastWebArchiveSave<12000)return;
+        if(now-lastWebArchiveSave<4500)return;
         lastWebArchiveSave=now;
         ARCHIVE_SAVE_IN_PROGRESS.put(a,Boolean.TRUE);
         try{
@@ -1013,6 +1019,12 @@ public final class VoicePlayerStyler {
     public static void checkStartupPage(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed() ||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName()))return;
+        // Prefer the persistent account-owned archive on the FIRST offline
+        // launch, rather than trusting a partially cached network document.
+        if(!hasConnection(a)&&hasSavedLogin(a)){
+            WebView offlineWeb=findWebView(a.getWindow().getDecorView());
+            if(offlineWeb!=null && restoreOfflineSnapshot(a,offlineWeb))return;
+        }
         // Cached original HTML is preferred, but blank offline content must
         // never be left visible. Inspect the page and keep native fallback
         // until a real document is ready.
@@ -1064,8 +1076,12 @@ public final class VoicePlayerStyler {
             showOfflineFallback(a,null);
             return;
         }
-        // Never show synthetic Home/Chats tabs. Restore the captured original
-        // 72virgin.com DOM if WebView cannot load its own cached document.
+        // Restore the saved original Chats page immediately when it already
+        // exists, even on the first airplane-mode startup after installation.
+        // The older delayed readiness probe could accept a transient stale
+        // WebView document and skip the archive until a SECOND launch.
+        WebView immediate=findWebView(a.getWindow().getDecorView());
+        if(immediate!=null&&restoreOfflineSnapshot(a,immediate))return;
         if(Boolean.TRUE.equals(OFFLINE_LANDING_PENDING.get(a)))return;
         OFFLINE_LANDING_PENDING.put(a,Boolean.TRUE);
         MAIN.postDelayed(()->{
@@ -1073,8 +1089,9 @@ public final class VoicePlayerStyler {
             if(a.isFinishing()||a.isDestroyed()||hasConnection(a)||
                 Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a)))return;
             WebView w=findWebView(a.getWindow().getDecorView());
-            if(w!=null)checkStartupPage(a);
-            else showOfflineFallback(a,null);
+            if(w!=null){
+                if(!restoreOfflineSnapshot(a,w))checkStartupPage(a);
+            }else showOfflineFallback(a,null);
         },1800);
     }
     private static void hideOfflineFallback(Activity a){
@@ -1084,6 +1101,11 @@ public final class VoicePlayerStyler {
     }
     private static void updateOfflineFallback(Activity a,WebView w){
         if(!hasConnection(a)){
+            // First offline startup: load private saved page directly, before
+            // any online URL/cache navigation or recurring check can race it.
+            if(w!=null&&hasSavedLogin(a)&&
+               !Boolean.TRUE.equals(OFFLINE_SNAPSHOT_SHOWN.get(a))&&
+               restoreOfflineSnapshot(a,w))return;
             // The original offline chat has already been validated: never
             // cover it again just because the periodic refresh runs.
             if(!Boolean.TRUE.equals(OFFLINE_PAGE_READY.get(a))&&
