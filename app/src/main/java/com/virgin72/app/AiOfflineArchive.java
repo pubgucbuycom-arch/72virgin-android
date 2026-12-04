@@ -293,6 +293,14 @@ final class AiOfflineArchive {
         }catch(Exception ignored){drawerAsset="";}
         return drawerAsset;
     }
+    private static String recentsAsset;
+    private static String recentsScript(Context a){
+        if(recentsAsset!=null)return recentsAsset;
+        try(InputStream in=a.getAssets().open("ai_recents_toggle.js")){
+            recentsAsset=new String(readWithLimit(in,8192),StandardCharsets.UTF_8);
+        }catch(Exception e){recentsAsset="";}
+        return recentsAsset;
+    }
     static void capture(Activity a,WebView live,String mode){
         if(live==null||mode==null||mode.isEmpty())return;
         final String url=live.getUrl(),route=routeFor(mode,url),owner=owner(mode);
@@ -304,7 +312,7 @@ final class AiOfflineArchive {
         }
         long now=SystemClock.elapsedRealtime();
         if(state.capturing||(url.equals(state.previousUrl)&&now-state.capturedAt<UPDATE_EVERY))return;
-        String sidebar=drawerScript(a);
+        String sidebar=drawerScript(a)+"\n"+recentsScript(a);
         if(!sidebar.isEmpty())try{live.evaluateJavascript(sidebar,null);}catch(Exception ignored){}
         if(owner.isEmpty()){state.previousUrl=url;state.capturedAt=now;return;}
         String asset=asset(a);if(asset.isEmpty())return;
@@ -445,11 +453,18 @@ final class AiOfflineArchive {
             });
         }catch(Exception e){complete.run();}
     }
+    static Boolean preferredDark(Activity a,String mode){
+        if(!"ai".equals(mode)&&!"legacy".equals(mode))return null;
+        String account=owner(mode);
+        if(account.isEmpty())return null;
+        String value=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).getString(account,"");
+        return "dark".equals(value)?Boolean.TRUE:"light".equals(value)?Boolean.FALSE:null;
+    }
     private static boolean replayDark(Activity a,String owner,JSONObject snapshot){
         String preference=a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).getString(owner,"");
         return "dark".equals(preference)||(!"light".equals(preference)&&snapshot.optBoolean("dark"));
     }
-    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route,boolean dark,String composerJs,String draft){
+    private static String document(JSONObject j,String nonce,boolean temporary,JSONArray rows,String route,boolean dark,String composerJs,String draft,String recentsJs){
         String root=classes(j.optString("rootClass")),body=classes(j.optString("bodyClass")),css=j.optString("css");
         // The original signed-in AI renderer switches its body.dark class.
         body=body.replaceAll("(?:^| )dark(?= |$)","").trim();
@@ -467,7 +482,7 @@ final class AiOfflineArchive {
             (!composerJs.isEmpty()?"<script nonce=\""+nonce+"\">"+composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);</script>":"")+
             "<script nonce=\""+nonce+"\">"+(!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
             (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
-                JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+
+                JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+recentsJs+"\n"+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
     }
     private static String styleAttr(String css){
@@ -792,8 +807,9 @@ final class AiOfflineArchive {
         if(rows==null&&!temporary)rows=j.optJSONArray("historyRows");
         boolean dark=replayDark(a,panel.owner,j);
         panel.offline.setBackgroundColor(dark?0xff212121:0xffffffff);
+        VoicePlayerStyler.paintWindowCanvas(a,dark?0xff212121:0xffffffff);
         panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route,dark,
-            settingsRoute(route)?"":composer(a),panel.drafts.getOrDefault(route,"")),"text/html","UTF-8",null);
+            settingsRoute(route)?"":composer(a),panel.drafts.getOrDefault(route,""),recentsScript(a)),"text/html","UTF-8",null);
     }
     static boolean show(Activity a,WebView live,String mode){
         if(a.isDestroyed()||a.isFinishing())return false;
@@ -840,6 +856,7 @@ final class AiOfflineArchive {
                         a.getSharedPreferences(THEME_STORE,Context.MODE_PRIVATE).edit().putString(panel.owner,theme)
                             .putString("pending:"+panel.owner,UUID.randomUUID().toString()).apply();
                         panel.offline.setBackgroundColor("dark".equals(theme)?0xff212121:0xffffffff);
+                        VoicePlayerStyler.paintWindowCanvas(a,"dark".equals(theme)?0xff212121:0xffffffff);
                     }
                     return true;
                 }
@@ -964,3 +981,4 @@ final class AiOfflineArchive {
     }
     static void release(Activity a){hide(a);STATES.remove(a);}
 }
+

@@ -554,7 +554,9 @@ public final class VoicePlayerStyler {
         if(web==null||PROFILE_COVER_RENDERERS.containsKey(web))return;
         try{
             if(profileCoverScript==null){
-                profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js")+";"+readProfileScript(a,"inbox_steady.js");
+                profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js")+";"+readProfileScript(a,"inbox_steady.js")+";"+
+                    readProfileScript(a,"main_thread_reactions.js")+";"+readProfileScript(a,"main_thread_first_paint.js")+";"+
+                    readProfileScript(a,"main_human_send.js");
             }
             boolean startsWithDocument=false;
             if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
@@ -668,7 +670,7 @@ public final class VoicePlayerStyler {
         if(layer!=null&&layer.getParent() instanceof ViewGroup)((ViewGroup)layer.getParent()).removeView(layer);
     }
 
-    private static void showAiOffline(Activity a){
+    private static void showAiOffline(Activity a,String mode){
         if(AI_OFFLINE.containsKey(a))return;
         View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
@@ -676,15 +678,19 @@ public final class VoicePlayerStyler {
         layer.setOrientation(android.widget.LinearLayout.VERTICAL);
         layer.setGravity(android.view.Gravity.CENTER);
         layer.setPadding(dp(a,24),dp(a,24),dp(a,24),dp(a,24));
-        layer.setBackgroundColor(android.graphics.Color.WHITE);
+        boolean dark=Boolean.TRUE.equals(AiOfflineArchive.preferredDark(a,mode));
+        layer.setBackgroundColor(dark?AI_DARK_CANVAS:LIGHT_CANVAS);
+        paintWindowCanvas(a,dark?AI_DARK_CANVAS:LIGHT_CANVAS);
         layer.setClickable(true);
         android.widget.TextView title=offlineText(a,"AI chat",23);
         title.setGravity(android.view.Gravity.CENTER);
+        if(dark)title.setTextColor(0xfff2f2f2);
         layer.addView(title);
         android.widget.TextView status=offlineText(a,hasConnection(a)?
             "AI chat could not load. Try again when the connection is ready.":"Waiting for internet to open AI chat.",15);
         status.setGravity(android.view.Gravity.CENTER);
         status.setPadding(0,dp(a,10),0,dp(a,12));
+        if(dark)status.setTextColor(0xffdadada);
         layer.addView(status);
         android.widget.Button back=new android.widget.Button(a);
         back.setText("Back to 72Virgin Chats");
@@ -717,7 +723,7 @@ public final class VoicePlayerStyler {
             if(isAiLanding(a,web)){
                 AI_LOAD_ISSUED.remove(a);
                 hideOfflineFallback(a);
-                if(AiOfflineArchive.show(a,web,mode))hideAiOffline(a);else showAiOffline(a);
+                if(AiOfflineArchive.show(a,web,mode))hideAiOffline(a);else showAiOffline(a,mode);
             }
             return;
         }
@@ -1094,7 +1100,10 @@ public final class VoicePlayerStyler {
             +"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: https://offline.72virgin.invalid; media-src https://offline.72virgin.invalid; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'nonce-"+nonce+"'\">"
             +"<style>"+css+(compose?OFFLINE_VOICE_CSS+CHAT_COMPOSER_CENTER:"")+OFFLINE_TABS_CSS+OFFLINE_DARK_PALETTE+("settings".equals(tab)?OFFLINE_SETTINGS_CSS:"")+"\n[data-static-icon]::before{content:none!important}.verified-badge-small i.fa-check:not([data-static-icon])::before,.verified-badge-large i.fa-check:not([data-static-icon])::before{content:'✓'!important;font-family:Arial,sans-serif!important;font-weight:900;color:#fff}.verified-badge-small [data-static-icon],.verified-badge-large [data-static-icon]{color:#fff!important}img[data-offline-avatar]:not([src]),img.v29-voice-avatar:not([src]){background:#edf1f4;color:transparent;font-size:0}</style></head><body"+(dark?" class=\"dark-mode\"":"")+(isOfflinePane(tab)?" data-p72-offline-tab=\""+tab+"\"":"")+(compose?" data-p72-outbox-chat=\""+outboxChat+"\"":"")+"><div class=\"container\"><div class=\"app-body\">"
             +restoreOriginalAttachIcon(markup)+"</div></div>"+("settings".equals(tab)?offlineSettingsPane():isOfflineTab(tab)?offlineTabPane(tab,tabHeading):"")
-            +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+";\n"+OFFLINE_SINGLE_CHAT_SHORTCUT+";\n"+RECENT_CONFIRMED_RENDER+localScriptValue(recentInbox)+","+localScriptValue(recentThread==null?"null":recentThread.toString())+");</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+";\n"+OFFLINE_PLAYED_MEDIA+";\n"+CHAT_PHOTO_VIEWER+"</script>":"")+"</body></html>";
+            +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+";\n"+OFFLINE_SINGLE_CHAT_SHORTCUT+";\n"+RECENT_CONFIRMED_RENDER+localScriptValue(recentInbox)+","+localScriptValue(recentThread==null?"null":recentThread.toString())+");</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+";\n"+OFFLINE_PLAYED_MEDIA+";\n"+CHAT_PHOTO_VIEWER+"</script>":"")
+            +(compose?"<script nonce=\""+nonce+"\">(function(){var sc=document.querySelector('#chatWindow #chatContainer,#chatWindow .chat-container');"+
+                "if(!sc)return;try{sc.scrollTo({top:sc.scrollHeight,behavior:'instant'});}catch(e){sc.scrollTop=sc.scrollHeight;}})();</script>":"")
+            +"</body></html>";
     }
 
     private static final String RECENT_CONFIRMED_INSTALL="(function(token,installSender){\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||!document.getElementById('chatWindow'))return false;\n if(!window.__p72RecentConfirmed)window.__p72RecentConfirmed={queue:[],port:null,token:'',asked:0,wrapped:false};\n const state=window.__p72RecentConfirmed;\n if(!state.senderCredits){\n   state.senderCredits=new Map();state.senderSequence=0;\n   state.senderRequest=packet=>new Promise(resolve=>{\n     if(!state.port){resolve(false);return;}\n     const seq=String(++state.senderSequence);\n     let alarm;\n     state.senderCredits.set(seq,ok=>{clearTimeout(alarm);resolve(ok);});\n     alarm=setTimeout(()=>{state.senderCredits.delete(seq);resolve(false);},5800);\n     try{state.port.postMessage(JSON.stringify({senderStage:seq,packet}));}\n     catch(_){clearTimeout(alarm);state.senderCredits.delete(seq);resolve(false);}\n   });\n }\n if(typeof installSender==='function')installSender(state.senderRequest);\n const route=()=>new URLSearchParams(location.search).get('chat')||'';\n const format=s=>/^[A-Za-z0-9_-]{1,100}$/.test(s||'')&&s!=='0';\n const flush=()=>{\n   if(!state.port)return;\n   while(state.queue.length){try{state.port.postMessage(JSON.stringify(state.queue[0]));state.queue.shift();}catch(_){state.port=null;break;}}\n };\n if(!state.wrapped){\n   const append=window.appendSentMessage;\n   if(typeof append!=='function')return false;\n   state.wrapped=true;\n   window.addEventListener('message',e=>{\n     if(e.data!==state.token||!e.ports||e.ports.length!==1)return;\n     state.port=e.ports[0];\n     state.port.onmessage=event=>{\n       try{\n         const ack=JSON.parse(event.data);\n         const credit=state.senderCredits&&state.senderCredits.get(String(ack.senderStage));\n         if(credit){state.senderCredits.delete(String(ack.senderStage));credit(ack.ok===true);}\n       }catch(_){}\n     };\n     flush();\n   });\n   const replace=window.replaceUploadBubbleWithMessage;\n   if(typeof replace==='function')window.replaceUploadBubbleWithMessage=function(tempId,html,extra){\n     const chat=route(),id=String(extra&&extra.msgId||'');\n     const output=replace.apply(this,arguments);\n     if(!format(chat)||route()!==chat||!/^([1-9][0-9]{0,19})$/.test(id))return output;\n     const row=document.querySelector('#messagesContainer .message.sent[data-msg-id=\"'+id+'\"]');\n     if(!row||row.dataset.optimistic==='1'||row.getAttribute('data-receiver-id')!==chat||\n       (typeof currentUserId!=='undefined'&&row.getAttribute('data-sender-id')!==String(currentUserId)))return output;\n     const media=row.querySelector('.video-wrapper video,img.image-attachment')||[...row.children].find(n=>n.tagName==='IMG');\n     if(!media)return output;\n     let url='';\n     try{\n       const u=new URL(media.currentSrc||media.getAttribute('src')||(media.querySelector('source')||{}).src||'',location.href);\n       if(u.origin===location.origin&&/^\\/uploads\\/[A-Za-z0-9_./-]+$/.test(u.pathname)&&!u.pathname.includes('..')&&!u.search&&!u.hash)url=u.href;\n     }catch(_){}\n     if(!url)return output;\n     const kind=media.tagName==='VIDEO'?'video':'image';\n     if(kind==='video'&&window.__p72SenderStage)window.__p72SenderStage.confirmed(tempId,\n        {chat,id,url,poster:extra&&extra.videoThumb,visiblePoster:media.getAttribute('poster')});\n     const title=document.querySelector('#chatHeaderName .chat-name-text,#chatHeaderName');\n     const name=(title&&title.textContent||'').trim().slice(0,100);\n     const emit=refresh=>{\n       if(route()!==chat||!row.isConnected)return;\n       state.queue.push({media:true,chat,msg:id,kind,url,name,text:kind==='image'?'Photo':'Video',refresh});\n       if(state.queue.length>12)state.queue.shift();\n       flush();\n     };\n     emit(false);\n     if(kind==='image'&&!media.complete)media.addEventListener('load',()=>emit(true),{once:true});\n     return output;\n   };\n   window.appendSentMessage=function(text,image,video,thumb,reply,serverId){\n     const id=String(serverId||''),chat=route();\n     const output=append.apply(this,arguments);\n     if(!format(chat)||route()!==chat||!/^([1-9][0-9]{0,19})$/.test(id))return output;\n     const box=document.getElementById('messagesContainer'),header=document.getElementById('chatWindowHeader'),thread=document.getElementById('chatWindow');\n     if(!box||!header||!thread||!thread.classList.contains('active'))return output;\n     const row=box.querySelector('.message.sent[data-msg-id=\"'+id+'\"]');\n     if(!row||row.dataset.optimistic==='1'||row.getAttribute('data-receiver-id')!==chat||\n       (typeof currentUserId!=='undefined'&&row.getAttribute('data-sender-id')!==String(currentUserId)))return output;\n     const marked=header.dataset.p72HeaderChat||box.dataset.p72Chat||String(window._phpRenderedChatId||'');\n     if(marked&&marked!==chat)return output;\n     if(typeof isChatCleared==='function'&&isChatCleared(chat))return output;\n     if(video&&window.__p72SenderStage){\n       const player=row.querySelector('.video-wrapper video');\n       if(player)window.__p72SenderStage.confirmed(null,{chat,id,url:player.currentSrc||\n          player.getAttribute('src')||(player.querySelector('source')||{}).src||video,\n          poster:thumb,visiblePoster:player.getAttribute('poster')});\n     }\n     const title=header.querySelector('#chatHeaderName .chat-name-text,#chatHeaderName');\n     const titleText=title&&title.querySelector('.chat-name-text')||title;\n     const name=(titleText&&titleText.textContent||'').trim().slice(0,100);\n     if(!name||name==='Chat')return output;\n     const body=row.querySelector('.msg-text');\n     const preview=(body&&body.textContent||String(text||'')).trim()||(image?'Photo':video?'Video':'Message');\n     state.queue.push({chat,msg:id,name,text:preview.slice(0,4000)});\n     if(state.queue.length>12)state.queue.shift();\n     flush();\n     return output;\n   };\n }\n if(state.port||Date.now()-state.asked<1400)return false;\n state.token=token;state.asked=Date.now();return true;\n})(";
@@ -1296,7 +1305,7 @@ public final class VoicePlayerStyler {
             original.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             offline=new WebView(a);
             offline.setTag("offline-local-view");
-            offline.setBackgroundColor(android.graphics.Color.WHITE);
+            offline.setBackgroundColor(offlineDark(a,owner,false)?MAIN_DARK_CANVAS:LIGHT_CANVAS);
             offline.getSettings().setAllowFileAccess(false);
             offline.getSettings().setAllowContentAccess(false);
             // Every resource is intercepted below. Only this thread's local media is served.
@@ -1372,7 +1381,10 @@ public final class VoicePlayerStyler {
             composeChat=key;
             // Display only the original tab header and a skeleton, never a cached non-chat body.
             String tabHeading=isOfflineTab(tab)&&!"profile".equals(tab)?snapshot(activity,owner,"tab-"+tab+"-heading.html"):"";
-            String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),offlineDark(activity,owner,page.charAt(0)=='D'),key,tab,tabHeading,
+            boolean dark=offlineDark(activity,owner,page.charAt(0)=='D');
+            offline.setBackgroundColor(dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
+            paintWindowCanvas(activity,dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
+            String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),dark,key,tab,tabHeading,
                 "chats".equals(tab)&&key.isEmpty()?RecentChatJournal.list(activity,owner):"[]",recent);
             if(html.isEmpty())return false;
             offline.loadDataWithBaseURL(OFFLINE_SITE+"/",html,"text/html","UTF-8",null);
@@ -1416,7 +1428,7 @@ public final class VoicePlayerStyler {
         return a.getSharedPreferences("p72_main_offline_theme_v1",android.content.Context.MODE_PRIVATE);
     }
     private static boolean offlineDark(Activity a,String owner,boolean snapshotDark){
-        String pending=offlineTheme(a).getString(owner,"");
+        String pending=owner==null||owner.isEmpty()?"":offlineTheme(a).getString(owner,"");
         if("enabled".equals(pending))return true;
         if("disabled".equals(pending))return false;
         try{
@@ -1452,8 +1464,14 @@ public final class VoicePlayerStyler {
         private final OfflineScreen screen;
         OfflineComposeBridge(OfflineScreen s){screen=s;}
         @android.webkit.JavascriptInterface public void setTheme(boolean dark){
-            if(screen.authorised()&&active.get()==screen.activity)
+            if(screen.authorised()&&active.get()==screen.activity){
                 offlineTheme(screen.activity).edit().putString(screen.owner,dark?"enabled":"disabled").apply();
+                MAIN.post(()->{
+                    if(savedScreen(screen.activity)!=screen)return;
+                    screen.offline.setBackgroundColor(dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
+                    paintWindowCanvas(screen.activity,dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
+                });
+            }
         }
         private boolean allowed(String chat){
             return OfflineOutbox.chatOk(chat)&&chat.equals(screen.composeChat)&&screen.authorised()&&OfflineOutbox.foreground(screen.owner);
@@ -1762,7 +1780,7 @@ public final class VoicePlayerStyler {
         if(isAiLanding(a,aiWeb)){
             String mode=aiSurface(aiWeb==null?null:aiWeb.getUrl());
             if(mode.isEmpty())mode=AI_PENDING.get(a);
-            if(AiOfflineArchive.show(a,aiWeb,mode))hideAiOffline(a);else showAiOffline(a);
+            if(AiOfflineArchive.show(a,aiWeb,mode))hideAiOffline(a);else showAiOffline(a,mode);
             return;
         }
         if(!showMainArchive(a))showOfflineFallback(a,null);
@@ -1962,6 +1980,7 @@ public final class VoicePlayerStyler {
                 {
                     WebView w=findWebView(a.getWindow().getDecorView());
                     updateAiLanding(a,w);
+                    sampleLiveCanvas(a,w);
                     updateOfflineFallback(a,w);
                     updateChatBack(a);
                     String sendOwner=cacheOwner(a);
@@ -2087,7 +2106,9 @@ public final class VoicePlayerStyler {
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout cover=new android.widget.FrameLayout(a);
-        cover.setBackgroundColor(android.graphics.Color.WHITE);
+        final boolean dark=Integer.valueOf(MAIN_DARK_CANVAS).equals(WINDOW_CANVAS.get(a))||
+            Integer.valueOf(AI_DARK_CANVAS).equals(WINDOW_CANVAS.get(a));
+        cover.setBackgroundColor(dark?WINDOW_CANVAS.get(a):LIGHT_CANVAS);
         cover.setClickable(true);
         android.widget.ImageView logo=new android.widget.ImageView(a);
         logo.setImageDrawable(a.getApplicationInfo().loadIcon(a.getPackageManager()));
@@ -2100,6 +2121,7 @@ public final class VoicePlayerStyler {
         {
             android.widget.TextView brand=offlineText(a,"72Virgin",23);
             brand.setGravity(android.view.Gravity.CENTER);
+            if(dark)brand.setTextColor(0xfff2f2f2);
             brand.setTypeface(null,android.graphics.Typeface.BOLD);
             brand.setContentDescription("72Virgin");
             android.widget.LinearLayout.LayoutParams lp=new android.widget.LinearLayout.LayoutParams(-2,-2);
@@ -2354,7 +2376,7 @@ public final class VoicePlayerStyler {
             String mode=aiSurface(page.url);
             if(mode.isEmpty()||page.url.equals(w.getUrl()))showStartupFailure(a);
             else if(AiOfflineArchive.show(a,w,mode))hideAiOffline(a);
-            else showAiOffline(a);
+            else showAiOffline(a,mode);
         }
     }
     private static void scheduleWarmProbe(Activity a,WebView w,WarmPage page,long delay){
@@ -2423,6 +2445,61 @@ public final class VoicePlayerStyler {
             w.loadUrl(task.route);
         },300L);
     }
+    // Match the native blank canvas to the Web surface; do not reload or cover a warm page.
+    private static final int MAIN_DARK_CANVAS=0xff1a1a1a,AI_DARK_CANVAS=0xff212121,LIGHT_CANVAS=0xffffffff;
+    private static final java.util.WeakHashMap<Activity,Integer> WINDOW_CANVAS=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<WebView,Integer> WEB_CANVAS=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<WebView,String> WEB_CANVAS_SURFACE=new java.util.WeakHashMap<>();
+    static void paintWindowCanvas(Activity a,int color){
+        if(!mainActivity(a)||a.isDestroyed()||Integer.valueOf(color).equals(WINDOW_CANVAS.get(a)))return;
+        WINDOW_CANVAS.put(a,color);
+        a.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+    }
+    private static void paintWebCanvas(WebView web,int color){
+        if(web!=null&&!Integer.valueOf(color).equals(WEB_CANVAS.get(web))){
+            WEB_CANVAS.put(web,color);web.setBackgroundColor(color);
+        }
+    }
+    private static String canvasSurface(String url){
+        String ai=aiSurface(url);
+        if(!ai.isEmpty())return ai;
+        return ownsMainDocument(url)?"main":"";
+    }
+    private static int selectedCanvas(Activity a,String surface){
+        if("main".equals(surface))return offlineDark(a,cacheOwner(a),false)?MAIN_DARK_CANVAS:LIGHT_CANVAS;
+        return Boolean.TRUE.equals(AiOfflineArchive.preferredDark(a,surface))?AI_DARK_CANVAS:LIGHT_CANVAS;
+    }
+    private static void prepareResumeCanvas(Activity a,WebView web){
+        if(!mainActivity(a))return;
+        String surface=canvasSurface(web==null?null:web.getUrl());
+        if(surface.isEmpty()){
+            String remembered=landingPrefs(a).getString("surface","");
+            surface=("ai".equals(remembered)||"legacy".equals(remembered))?remembered:"main";
+        }
+        if(AiOfflineArchive.hasPanel(a)||savedScreen(a)!=null)return;
+        Integer known=surface.equals(WEB_CANVAS_SURFACE.get(web))?WEB_CANVAS.get(web):null;
+        int color=known==null?selectedCanvas(a,surface):known;
+        paintWindowCanvas(a,color);
+        paintWebCanvas(web,color);
+    }
+    private static void sampleLiveCanvas(Activity a,WebView web){
+        if(!mainActivity(a)||web==null||AiOfflineArchive.hasPanel(a)||savedScreen(a)!=null)return;
+        final String url=web.getUrl(),surface=canvasSurface(url);
+        if(surface.isEmpty())return;
+        // Route and probe both scoped to first-party surfaces; never trust CSS colors or arbitrary values.
+        final String js="main".equals(surface)?
+            "(function(){var h=document.documentElement,b=document.body;if(!h||!b||!b.children.length||document.readyState==='loading')return null;"+
+            "return h.classList.contains('dark-mode')||b.classList.contains('dark-mode');})()":
+            "(function(){var b=document.body;if(!b||!b.children.length||document.readyState==='loading')return null;return b.classList.contains('dark');})()";
+        web.evaluateJavascript(js,result->{
+            if(a.isDestroyed()||a.isFinishing()||!url.equals(web.getUrl())||
+               AiOfflineArchive.hasPanel(a)||savedScreen(a)!=null||
+               !("true".equals(result)||"false".equals(result)))return;
+            int color="true".equals(result)?("main".equals(surface)?MAIN_DARK_CANVAS:AI_DARK_CANVAS):LIGHT_CANVAS;
+            WEB_CANVAS_SURFACE.put(web,surface);
+            paintWindowCanvas(a,color);paintWebCanvas(web,color);
+        });
+    }
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
@@ -2432,9 +2509,10 @@ public final class VoicePlayerStyler {
         active=new WeakReference<>(a);
         OfflineOutbox.setForeground(cacheOwner(a));
         resumedAt=android.os.SystemClock.elapsedRealtime();
-        updateAiLanding(a,findWebView(a.getWindow().getDecorView()));
-        showLaunchCover(a);
         WebView live=findWebView(a.getWindow().getDecorView());
+        prepareResumeCanvas(a,live);
+        updateAiLanding(a,live);
+        showLaunchCover(a);
         installProfileCoverRenderer(a,live);
         restoreMissingTaskThread(a,live);
         if(!isAiLanding(a,live)&&!validationGrace(a,live)&&!keepFirstThreadBeforeOffline(a,live)&&!showMainArchive(a))showOfflineAtLaunch(a);
@@ -2448,6 +2526,7 @@ public final class VoicePlayerStyler {
         if(active.get()==a){
             WebView paused=findWebView(a.getWindow().getDecorView());
             if(paused!=null)CHECKING_READY.remove(paused);
+            sampleLiveCanvas(a,paused);
             rememberWarmPage(a,paused);
             if(mainActivity(a)&&!AI_EXITING.containsKey(a)){
                 WebView web=findWebView(a.getWindow().getDecorView());
