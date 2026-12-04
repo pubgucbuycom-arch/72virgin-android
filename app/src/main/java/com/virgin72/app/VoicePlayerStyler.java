@@ -605,13 +605,14 @@ public final class VoicePlayerStyler {
         }
         return navCountGuardJs;
     }
+    private static final String MAIN_SEARCH_INSTANT="(function(){\n 'use strict';\n if(window!==window.top||!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||\n    !/^\\/(?:index\\.php)?$/.test(location.pathname))return;\n function install(){\n   if(!document.documentElement||document.getElementById('p72MainSearchThemeInstant'))return false;\n   const style=document.createElement('style');\n   style.id='p72MainSearchThemeInstant';\n   // Keep the existing 200ms focus glow animation, not the theme background fade.\n   style.textContent='#chatListPanel .chat-search > .search-box{transition-property:box-shadow!important}';\n   (document.head||document.documentElement).appendChild(style);\n   return true;\n }\n if(!document.documentElement){\n   const ready=new MutationObserver(()=>{if(install())ready.disconnect();});\n   ready.observe(document,{childList:true});\n }else install();\n})();";
     private static String chatListBadgeJs;
     private static String chatListBadgeAsset(Activity a){
         if(chatListBadgeJs==null){
             try{chatListBadgeJs=readProfileScript(a,"main_chat_list_badge.js");}
             catch(java.io.IOException ignored){chatListBadgeJs="";}
         }
-        return chatListBadgeJs;
+        return chatListBadgeJs+";"+MAIN_SEARCH_INSTANT;
     }
     private static String readProfileScript(Activity a,String name)throws java.io.IOException{
         try(InputStream stream=a.getApplicationContext().getAssets().open(name)){
@@ -2278,7 +2279,7 @@ public final class VoicePlayerStyler {
         int failures;
         int ticket;
         boolean retried;
-        int drawFailures,focusWaits;
+        int drawFailures,focusWaits,unknowns;
         final WeakReference<WebView> web;
         final String owner;
         final long pausedAt=android.os.SystemClock.elapsedRealtime();
@@ -2389,10 +2390,13 @@ public final class VoicePlayerStyler {
                             if(d>14)colored++;if(d>42)substantial++;
                         }
                         pixels.recycle();done[0]=true;
-                        // Only an almost completely flat actual frame counts as blank.
+                        // A non-flat frame verifies the compositor already recovered.
                         if(colored>=26||substantial>=14){p.drawFailures=0;finishWarmHealthy(a,w,p,true);return;}
                         if(++p.drawFailures==1){nudgeWarmSurface(a,w,p);scheduleWarmProbe(a,w,p,650);return;}
-                        warmResult(a,w,p,ticket,"\"blank\"");
+                        // A flat GPU sample isn't proof that this document is lost.
+                        // Do not discard a live conversation or AI response because of it.
+                        nudgeWarmSurface(a,w,p);
+                        finishWarmHealthy(a,w,p,true);
                     },MAIN);
                     MAIN.postDelayed(unknown,1350);
                 }catch(RuntimeException e){pixels.recycle();unknown.run();}
@@ -2412,6 +2416,17 @@ public final class VoicePlayerStyler {
             if(WARM_CHECKS.get(a)==page)WARM_CHECKS.remove(a);
             return;
         }
+        if(!"\"blank\"".equals(value)&&!"\"ready\"".equals(value)&&!"\"protect\"".equals(value)){
+            // Backgrounded/throttled WebViews sometimes miss the probe callback.
+            // A timeout is not a blank page. Repaint, but never reload on unknown.
+            page.failures=0;
+            if(++page.unknowns<=2){
+                nudgeWarmSurface(a,w,page);
+                scheduleWarmProbe(a,w,page,900);
+            }else if(WARM_CHECKS.get(a)==page)WARM_CHECKS.remove(a);
+            return;
+        }
+        page.unknowns=0;
         boolean ready="\"ready\"".equals(value),protectedDraft="\"protect\"".equals(value);
         if(ready||protectedDraft){
             long pausedFor=resumedAt-page.pausedAt;
@@ -2467,7 +2482,6 @@ public final class VoicePlayerStyler {
         if(LAUNCH_COVERS.containsKey(a))return;
         WARM_CHECKS.put(a,page);
         boolean delayed=resumedAt-page.pausedAt>=2400L;
-        if(delayed)nudgeWarmSurface(a,w,page);
         scheduleWarmProbe(a,w,page,delayed?115L:450L);
     }
 
@@ -2534,7 +2548,14 @@ public final class VoicePlayerStyler {
     }
     private static void prepareResumeCanvas(Activity a,WebView web){
         if(!mainActivity(a))return;
-        String surface=canvasSurface(web==null?null:web.getUrl());
+        String url=web==null?null:web.getUrl();
+        String surface=canvasSurface(url);
+        if(surface.isEmpty()&&(url==null||"about:blank".equals(url))){
+            // The same retained WebView can briefly have no reported URL.
+            // Don't replace its last known dark canvas with a white default.
+            String retained=WEB_CANVAS_SURFACE.get(web);
+            if(retained!=null)surface=retained;
+        }
         if(surface.isEmpty()){
             String remembered=landingPrefs(a).getString("surface","");
             surface=("ai".equals(remembered)||"legacy".equals(remembered))?remembered:"main";
