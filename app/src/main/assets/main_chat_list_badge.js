@@ -77,6 +77,9 @@
    tag.textContent='#chatList .group-badge>i[data-p72-main-users]::before{content:none!important}'+
     '#chatList .group-badge>i[data-p72-main-users]{display:inline-block;font-size:inherit;width:1.25em;height:1em;line-height:1;vertical-align:-.125em}'+
     '#chatList .group-badge>i[data-p72-main-users]>svg{display:block;width:100%;height:100%;pointer-events:none}'+
+    '#chatList .chat-info .name:has(>.group-badge)>.time{flex:0 0 max(80px,8.1em);white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}'+
+    '#chatList .chat-info .name:has(>.group-badge)>.group-badge{flex:none;white-space:nowrap}'+
+    '#chatList .group-badge>i.fa-users{display:inline-block;width:1.25em;height:1em;line-height:1}'+
     '#chatWindowHeader i[data-p72-main-group-action]::before{content:none!important}'+
     '#chatWindowHeader i[data-p72-main-group-action]>svg{height:1em;width:1em;display:inline-block;vertical-align:-.125em;pointer-events:none}'+
     '#chatWindowHeader button[data-p72-group-action-placeholder]{pointer-events:none}';
