@@ -554,7 +554,7 @@ public final class VoicePlayerStyler {
         if(web==null||PROFILE_COVER_RENDERERS.containsKey(web))return;
         try{
             if(profileCoverScript==null){
-                profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js");
+                profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js")+";"+readProfileScript(a,"inbox_steady.js");
             }
             boolean startsWithDocument=false;
             if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
@@ -1944,13 +1944,18 @@ public final class VoicePlayerStyler {
     private static final String LAUNCH_PAGE_READY=STARTUP_READY.replace(
         "document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading')",
         "document.readyState==='loading'||!document.body");
-    private static String coldMainUi;
+    private static String coldMainUi,coldInboxUi;
     private static String launchProbe(Activity a){
         if(coldMainUi==null){
             try{coldMainUi=readProfileScript(a,"cold_main_prepare.js");}
             catch(java.io.IOException ignored){coldMainUi="true";}
         }
-        return "(function(){if(!"+LAUNCH_PAGE_READY+")return false;return "+coldMainUi.trim()+";})()";
+        if(coldInboxUi==null){
+            try{coldInboxUi=readProfileScript(a,"inbox_steady.js");}
+            catch(java.io.IOException ignored){coldInboxUi="";}
+        }
+        return "(function(){if(!"+LAUNCH_PAGE_READY+")return false;"+coldInboxUi+
+            ";if(!("+coldMainUi.trim()+"))return false;return !window.__p72InboxSteady||window.__p72InboxSteady.firstFrameReady();})()";
     }
     private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> LAUNCH_SEEN=new java.util.WeakHashMap<>();

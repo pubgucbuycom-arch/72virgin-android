@@ -1061,6 +1061,28 @@ jobs:
                       </section>
                       <button type="button" style="position:fixed;right:4px;top:190px;z-index:1300" onclick="openSettings()">Open original Settings</button>
                       <button type="button" style="position:fixed;right:4px;top:224px;z-index:1300" onclick="document.getElementById('callsTabPage').hidden=false">Open Calls toolbar fixture</button>
+                      <button type="button" id="qaInboxStable" style="position:fixed;right:4px;top:316px;z-index:1300" onclick="qaInboxStableRun(this)">Check friend row positions</button>
+                      <script>
+                      function refreshChatList(contacts) {
+                        const chatList=document.getElementById('chatList'),existingItems={};
+                        chatList.querySelectorAll(':scope > .chat-item[data-id]').forEach(e=>existingItems[e.dataset.id]=e);
+                        contacts=contacts.slice().sort((a,b)=>Number(b.is_online)-Number(a.is_online)||a.name.localeCompare(b.name));
+                        contacts.forEach(c=>{const n=existingItems[c.id];if(n){chatList.appendChild(n);n.dataset.qaPresence=String(c.is_online);}});
+                      }
+                      function qaInboxStableRun(button){
+                        const list=document.getElementById('chatList');
+                        const before=[...list.querySelectorAll(':scope > .chat-item[data-id]')];
+                        if(!window.__p72InboxSteady||!before.length)return;
+                        const last=before[before.length-1].cloneNode(true);last.dataset.id='qa-inbox-guard';list.appendChild(last);
+                        const rows=before.concat(last), tops=rows.map(r=>r.getBoundingClientRect().top);
+                        window.__p72InboxSteady();
+                        refreshChatList(rows.map((n,i)=>({id:n.dataset.id,name:i===rows.length-1?'A':'Z',is_online:i===rows.length-1,last_msg_time:1})));
+                        const after=[...list.querySelectorAll(':scope > .chat-item[data-id]')];
+                        const ok=after.length===rows.length&&after.every((n,i)=>n===rows[i]&&Math.abs(n.getBoundingClientRect().top-tops[i])<1)&&last.dataset.qaPresence==='true';
+                        last.remove();
+                        if(ok)button.textContent='Friend rows stayed steady';
+                      }
+                      </script>
                       <button type="button" class="nav-item" data-tab="profile" style="position:fixed;right:4px;top:256px;z-index:1300" onclick="navigateTo('/profile/4242')">Open own cover fixture</button>
                       <button type="button" style="position:fixed;right:4px;top:286px;z-index:1300" onclick="this.textContent='Profile kept parent state'">Set profile test state</button>
                       <section id="callsTabPage" hidden style="position:fixed;left:0;top:145px;bottom:0;width:305px;background:white;z-index:13100;overflow:auto">
@@ -1253,6 +1275,9 @@ jobs:
           expect('Live same inbox fixture',seconds=50,button=True)
           try:
               original_pid=adb('shell','pidof','com.virgin72.app')
+              tap('Check friend row positions',button=True,seconds=13)
+              expect('Friend rows stayed steady',seconds=12,button=True)
+              print('PASS first contact refresh retains the live friend rows and their screen positions',flush=True)
               tap('Set profile test state',button=True,seconds=12)
               same_document_count=routes.count('')
               tap('Open own cover fixture',button=True,seconds=18)
