@@ -95,12 +95,40 @@ final class PlayedVideoArchive {
             default:return false;
         }
     }
+    static boolean senderSourceOk(String raw){return destination(raw)!=null;}
+    static void rememberSenderPoster(Context c,String owner,String chat,String id,String raw){request(c,owner,chat,id,"poster",raw,false);}
+    private static boolean privatePoster(String kind){return "poster".equals(kind)||"poster-visible".equals(kind);}
+    static boolean adoptSender(Context c,String owner,String chat,String id,String kind,String mime,File staged){
+        final long bytes=staged==null?0:staged.length();
+        if(bytes<16||bytes>("video".equals(kind)?LIMIT:2L<<20)||!scope(c,owner,chat,id)||
+           (!"video".equals(kind)&&!privatePoster(kind)))return false;
+        final String family="video".equals(kind)?"video":"image";
+        int type=-1;
+        for(int i="video".equals(family)?0:3;i<("video".equals(family)?3:EXT.length);i++)if(mime(i).equals(mime)){type=i;break;}
+        if(type<0)return false;
+        try(DataInputStream in=new DataInputStream(new FileInputStream(staged))){
+            byte[] head=new byte[16];in.readFully(head);if(!signature(type,head))return false;
+        }catch(IOException ex){return false;}
+        File dir=folder(c,owner);
+        if(!dir.isDirectory()&&!dir.mkdirs())return false;
+        final String k=key(chat,id,kind);
+        synchronized(LOCK){
+            if(!scope(c,owner,chat,id))return false;
+            if(find(dir,k,kind)!=null)return true;
+            File[] files=dir.listFiles((d,n)->n.matches("[a-f0-9]{64}[.](?:mp4|webm|ogg|jpg|png|gif|webp)"));
+            if(files==null)return false;
+            long used=0;for(File f:files)used+=f.length();
+            Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));
+            for(File f:files){if(used+bytes<=STORAGE)break;long n=f.length();if(f.delete())used-=n;}
+            return used+bytes<=STORAGE&&staged.renameTo(new File(dir,k+"."+EXT[type]));
+        }
+    }
     static void remember(Context c,String owner,String chat,String id,String url){remember(c,owner,chat,id,"video",url);}
     static void remember(Context c,String owner,String chat,String id,String kind,String url){request(c,owner,chat,id,kind,url,false);}
     static void tapped(Context c,String owner,String chat,String id,String kind,String url){request(c,owner,chat,id,kind,url,true);}
     private static void request(Context c,String owner,String chat,String id,String kind,String raw,boolean gallery){
         URL dest=destination(raw);
-        if(dest==null||!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)))return;
+        if(dest==null||!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!("poster".equals(kind)&&!gallery)))return;
         final Context ctx=c.getApplicationContext();
         String k=key(chat,id,kind), token=owner+k;File dir=folder(ctx,owner);
         Job j;
@@ -162,6 +190,7 @@ final class PlayedVideoArchive {
         if(cookie==null||cookie.trim().isEmpty()||!scope(c,owner,chat,id))return null;
         HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
         File temp=null;
+        final long maxBytes=privatePoster(kind)?2L<<20:LIMIT;
         try{
             h.setInstanceFollowRedirects(false);h.setUseCaches(false);h.setConnectTimeout(6500);h.setReadTimeout(9000);
             h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept-Encoding","identity");
@@ -171,7 +200,7 @@ final class PlayedVideoArchive {
             if(type<0||(encoding!=null&&!"identity".equalsIgnoreCase(encoding)))return null;
             long total=-1;String length=h.getHeaderField("Content-Length");
             if(length!=null){try{total=Long.parseLong(length);}catch(NumberFormatException ex){return null;}}
-            if(total>LIMIT){j.state="too_large";return null;}
+            if(total>maxBytes){j.state="too_large";return null;}
             if(total>=0&&total<16)return null;
             if(!dir.isDirectory()&&!dir.mkdirs())return null;
             File[] stale=dir.listFiles((d,n)->n.startsWith("incoming-")&&n.endsWith(".part"));
@@ -186,7 +215,7 @@ final class PlayedVideoArchive {
                     out.write(prefix);count=prefix.length;byte[] buf=new byte[32768];int n;
                     while((n=in.read(buf))!=-1){
                         if(SystemClock.elapsedRealtime()>until)return null;
-                        if(count+n>LIMIT){j.state="too_large";return null;}
+                        if(count+n>maxBytes){j.state="too_large";return null;}
                         out.write(buf,0,n);count+=n;
                         if(total>0)j.percent=(int)Math.min(99,count*100L/total);
                     }
@@ -355,7 +384,7 @@ final class PlayedVideoArchive {
     }
     static boolean available(Context c,String owner,String chat,String id){return available(c,owner,chat,id,"video");}
     static boolean available(Context c,String owner,String chat,String id,String kind){
-        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)))return false;
+        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)))return false;
         synchronized(LOCK){return find(folder(c,owner),key(chat,id,kind),kind)!=null;}
     }
     private static long[] bounds(String range,long size){
@@ -368,7 +397,7 @@ final class PlayedVideoArchive {
         }catch(NumberFormatException ex){return null;}
     }
     static WebResourceResponse open(Context c,String owner,String chat,String id,String kind,String range){
-        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)))return null;
+        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)))return null;
         synchronized(LOCK){
             File f=find(folder(c,owner),key(chat,id,kind),kind);if(f==null||!scope(c,owner,chat,id))return null;
             long size=f.length();long[] span=bounds(range,size);

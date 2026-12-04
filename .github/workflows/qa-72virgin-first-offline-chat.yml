@@ -552,23 +552,35 @@ jobs:
                 }else{
                    const w=document.createElement('div');w.className='video-wrapper';w.style.aspectRatio='192 / 108';
                    const v=document.createElement('video');v.controls=true;v.playsInline=true;v.preload='metadata';
-                   v.poster=QA_POSTER;const source=document.createElement('source');source.src=url;source.type='video/mp4';v.append(source);
+                   v.poster=poster;const source=document.createElement('source');source.src=url;source.type='video/mp4';v.append(source);
                    w.append(v);node.append(w);
                 }
                 box.append(node);
               }
+              async function submitOwned(kind){
+                const form=new FormData();form.append('receiver_id','91');form.append('ajax_send','1');form.append('message','');form.append('qa_owned_kind',kind);
+                return fetch('/api?ajax_send=1',{method:'POST',body:form}).then(r=>r.json());
+              }
+              async function uploadVideoInstant(file,tempId){
+                if(!(file instanceof File)||file.size<16||file.type!=='video/mp4')throw Error('missing picked file');
+                const data=await submitOwned('video');
+                if(data.success)replaceUploadBubbleWithMessage(tempId,'',{kind:'video',url:data.media_url,poster:data.poster_url,videoThumb:data.poster_url,msgId:data.msg_id});
+              }
               async function sendOwned(){
-                for(const kind of ['image','video']){
-                  const form=new FormData();form.append('receiver_id','91');form.append('ajax_send','1');form.append('message','');form.append('qa_owned_kind',kind);
-                  const data=await fetch('/api?ajax_send=1',{method:'POST',body:form}).then(r=>r.json());
-                  if(data.success)replaceUploadBubbleWithMessage('temporary-'+kind,'',{kind,url:data.media_url,poster:data.poster_url,msgId:data.msg_id});
-                }
-                const img=box.querySelector('img');
+                const photo=await submitOwned('image');
+                if(photo.success)replaceUploadBubbleWithMessage('temporary-image','',{kind:'image',url:photo.media_url,poster:photo.poster_url,msgId:photo.msg_id});
+                const bytes=Uint8Array.from(atob(QA_FILE),c=>c.charCodeAt(0));
+                await window.uploadVideoInstant(new File([bytes],'fixture-picked.mp4',{type:'video/mp4'}),'temporary-video');
+                const img=box.querySelector('img'), poster=box.querySelector('video')?.poster;
                 if(img&&img.decode)try{await img.decode();}catch(_){}
+                if(poster){
+                  const shown=new Image();shown.src=poster;
+                  if(shown.decode)try{await shown.decode();}catch(_){}
+                }
                 fetch('/qa-owned-appended',{keepalive:true});
               }
-              setInterval(()=>{const b=document.getElementById('qaOwned');if(window.__p72RecentConfirmed?.wrapped){b.disabled=false;b.textContent='Send own photo and video fixture';}},100);
-              """.replace('QA_POSTER',json.dumps('data:image/jpeg;base64,'+base64.b64encode(owned_poster).decode()))
+              setInterval(()=>{const b=document.getElementById('qaOwned');if(window.__p72RecentConfirmed?.port&&window.__p72SenderStage){b.disabled=false;b.textContent='Send own photo and video fixture';}},100);
+              """.replace('QA_FILE',json.dumps(base64.b64encode(played_bytes).decode()))
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
                 '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+seed+'</div></div>'
                 '<button id="qaOwned" disabled style="position:fixed;right:4px;top:80px;z-index:10000" onclick="sendOwned()">Prepare sender fixture</button>'
@@ -847,6 +859,8 @@ jobs:
                       first_appended[key].set()
                       return self.reply('text/plain','confirmed bubble inserted')
                   name=self.path.removeprefix('/uploads/')
+                  if name=='qa-owned.mp4' and self.path.startswith('/uploads/'):
+                      return self.send_error(403,'prove that sender playback reads the selected local bytes')
                   if self.path.startswith('/uploads/qa-') and name in qa_played_assets:
                       assert '72virgin_user_id=4242' in self.headers.get('Cookie','')
                       mime,payload=qa_played_assets[name]; size=len(payload); h=self.headers.get('Range','')
@@ -1574,7 +1588,15 @@ jobs:
               assert seek_media_pixel((220,37,147)),'sender image preview vanished on airplane cutoff'
               assert seek_media_pixel((49,100,218)),'sender video thumbnail vanished on airplane cutoff'
               screenshot('preview-sender-media-offline')
-              print('PASS freshly sent own image and video physically render in airplane mode',flush=True)
+              own_video=played_dir+'/'+hashlib.sha256(('91\n9102\nvideo').encode()).hexdigest()+'.mp4'
+              own_exact_poster=played_dir+'/'+hashlib.sha256(('91\n9102\nposter').encode()).hexdigest()+'.jpg'
+              def own_hash(path):
+                  return adb('shell','if [ -f '+path+' ]; then sha256sum '+path+'; fi').split()[:1]
+              wait_until(lambda:own_hash(own_video)==[hashlib.sha256(played_bytes).hexdigest()],'selected sender video bytes cached',seconds=15)
+              wait_until(lambda:own_hash(own_exact_poster)==[hashlib.sha256(owned_poster).hexdigest()],'original online thumbnail bytes retained',seconds=15)
+              tap('Play saved video',seconds=12)
+              wait_until(lambda:bool(dimensions(screen_image(),(36,207,41))),'sent video second frame offline',seconds=12)
+              print('PASS sender file and original online poster byte exact; actual second video frame plays in airplane mode',flush=True)
           except (AssertionError,subprocess.SubprocessError) as e:
               qa_failures.append('sender-media: '+str(e)[:300])
               screenshot('preview-sender-media-failure')
