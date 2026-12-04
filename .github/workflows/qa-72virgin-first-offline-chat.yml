@@ -1007,6 +1007,8 @@ jobs:
                   # screen before the POST completes. A later poll inserts the real matching IDs.
                   body=data['inbox.html'][1:] if not key else short_thread[1:]
                   if not key:
+                      # The cached fixture's offline placeholder has no real own-profile route.
+                      body=body.replace('data-tab="profile"', 'data-tab="qa-offline-profile-placeholder"')
                       body=body.replace('<div class="header-actions">','<div class="header-actions"><button class="article-header-btn" title="Marketplace" aria-label="Marketplace">Market fixture</button><button class="article-header-btn" title="Articles" aria-label="Articles" style="color:#4dabf7">Article fixture</button>',1)
                   if key=='77':
                       body=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+reference_media(),body,count=1)
