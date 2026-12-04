@@ -1097,7 +1097,15 @@ jobs:
                         const ok=after.length===rows.length&&after.every((n,i)=>n===rows[i]&&Math.abs(n.getBoundingClientRect().top-tops[i])<1)&&last.dataset.qaPresence==='true';
                         last.remove();
                         if(ok)button.textContent='Friend rows stayed steady';
+                        else button.textContent='Friend row startup check failed';
                       }
+                      const firstFriendCheck=setInterval(()=>{
+                        const button=document.getElementById('qaInboxStable'),list=document.getElementById('chatList');
+                        if(!button||!window.__p72InboxSteady||!list||!list.querySelector('.chat-item[data-id]'))return;
+                        clearInterval(firstFriendCheck);
+                        qaInboxStableRun(button);
+                      },90);
+                      setTimeout(()=>clearInterval(firstFriendCheck),6500);
                       </script>
                       <button type="button" class="nav-item" data-tab="profile" style="position:fixed;right:4px;top:256px;z-index:1300" onclick="navigateTo('/profile/4242')">Open own cover fixture</button>
                       <button type="button" style="position:fixed;right:4px;top:286px;z-index:1300" onclick="this.textContent='Profile kept parent state'">Set profile test state</button>
@@ -1291,9 +1299,13 @@ jobs:
           expect('Live same inbox fixture',seconds=50,button=True)
           try:
               original_pid=adb('shell','pidof','com.virgin72.app')
-              tap('Check friend row positions',button=True,seconds=13)
-              expect('Friend rows stayed steady',seconds=12,button=True)
-              print('PASS first contact refresh retains the live friend rows and their screen positions',flush=True)
+              try:
+                  expect('Friend rows stayed steady',seconds=12,button=True)
+                  print('PASS first contact refresh retains the live friend rows and their screen positions',flush=True)
+              except (AssertionError,subprocess.SubprocessError) as row_error:
+                  qa_failures.append('friend startup positions: '+str(row_error)[:300])
+                  screenshot('preview-friend-first-frame-failure')
+                  print('FAIL first contact refresh: '+str(row_error)[:700],flush=True)
               tap('Set profile test state',button=True,seconds=12)
               same_document_count=routes.count('')
               tap('Open own cover fixture',button=True,seconds=18)
