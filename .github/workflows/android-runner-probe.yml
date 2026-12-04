@@ -1,0 +1,17 @@
+name: Android runner availability probe
+on:
+  push:
+    branches: [diag/android-actions-runner]
+    paths: ['.github/workflows/android-runner-probe.yml']
+permissions: {}
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 2
+    steps:
+      - name: Verify runner can start a shell
+        run: printf 'Hosted runner started\n'
