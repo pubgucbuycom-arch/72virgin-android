@@ -937,8 +937,8 @@ jobs:
                               b.onclick=()=>cgFullOpen(name);qaFull.append(b);
                             }
                             if(title==='Account'||title==='General'){
-                              const b=document.createElement('button');b.type='button';b.textContent=title==='Account'?'Subscription':'Appearance';
-                              b.onclick=()=>cgFullOpen(title==='Account'?'Billing':'Appearance');qaFull.append(b);
+                              const b=document.createElement('button');b.type='button';b.textContent=title==='Account'?'Subscription':'Open';
+                              if(title==='Account')b.onclick=()=>cgFullOpen('Billing');else b.setAttribute('onclick',"cgFullOpen('Appearance')");qaFull.append(b);
                             }
                             if(title==='General'){
                               const b=document.createElement('button');b.type='button';b.textContent='AI Settings Notebook';
@@ -1266,7 +1266,7 @@ jobs:
                       expect('AI section '+section,seconds=12)
                       wait_until(lambda:not marker_visible('Cancel'),'Edit is closed',seconds=10)
                   if section in ('Account','General'):
-                      tap('Subscription' if section=='Account' else 'Appearance',button=True,seconds=14)
+                      tap('Subscription' if section=='Account' else 'Open',button=True,seconds=14)
                       expect('AI section '+('Billing' if section=='Account' else 'Appearance'),seconds=12)
                       adb('shell','input','keyevent','KEYCODE_BACK')
                       expect('AI section '+section,seconds=15)
