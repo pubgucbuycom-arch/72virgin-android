@@ -557,7 +557,8 @@ public final class VoicePlayerStyler {
                 profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js")+";"+readProfileScript(a,"inbox_steady.js")+";"+
                     readProfileScript(a,"main_thread_reactions.js")+";"+readProfileScript(a,"main_thread_first_paint.js")+";"+
                     readProfileScript(a,"main_human_send.js")+";"+readProfileScript(a,"main_chat_photo_album.js")+";"+
-                    readProfileScript(a,"main_multiphoto_send.js");
+                    readProfileScript(a,"main_multiphoto_send.js")+";"+chatListBadgeAsset(a)+";"+navCountGuardAsset(a)+";"+readProfileScript(a,"main_group_members_swipe.js")+";"+mainChatTabBackAsset(a)+";"+
+                    readProfileScript(a,"main_feed_intent.js");
             }
             boolean startsWithDocument=false;
             if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
@@ -595,6 +596,22 @@ public final class VoicePlayerStyler {
                 web.addOnAttachStateChangeListener(legacy);
             }
         }catch(java.io.IOException|RuntimeException ignored){}
+    }
+    private static String navCountGuardJs;
+    private static String navCountGuardAsset(Activity a){
+        if(navCountGuardJs==null){
+            try{navCountGuardJs=readProfileScript(a,"main_nav_count_guard.js");}
+            catch(java.io.IOException ignored){navCountGuardJs="";}
+        }
+        return navCountGuardJs;
+    }
+    private static String chatListBadgeJs;
+    private static String chatListBadgeAsset(Activity a){
+        if(chatListBadgeJs==null){
+            try{chatListBadgeJs=readProfileScript(a,"main_chat_list_badge.js");}
+            catch(java.io.IOException ignored){chatListBadgeJs="";}
+        }
+        return chatListBadgeJs;
     }
     private static String readProfileScript(Activity a,String name)throws java.io.IOException{
         try(InputStream stream=a.getApplicationContext().getAssets().open(name)){
@@ -807,9 +824,16 @@ public final class VoicePlayerStyler {
                     a.onBackPressed();
                     return;
                 }
-                web.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-                web.loadUrl(MAIN_HOME);
-                clearSocialTabHistory(a,web,url,ticket);
+                web.evaluateJavascript(mainChatTabBackAsset(a)+";!!(window.__p72ChatTabBack&&window.__p72ChatTabBack.showChats())",done->{
+                    if(!Long.valueOf(ticket).equals(SOCIAL_BACK.get(a)))return;
+                    if("true".equals(done)){SOCIAL_BACK.remove(a);return;}
+                    if(a.isDestroyed()||a.isFinishing()||!url.equals(web.getUrl())||savedScreen(a)!=null){
+                        SOCIAL_BACK.remove(a);return;
+                    }
+                    web.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    web.loadUrl(MAIN_HOME);
+                    clearSocialTabHistory(a,web,url,ticket);
+                });
             });
         }catch(RuntimeException e){
             SOCIAL_BACK.remove(a);
@@ -917,6 +941,39 @@ public final class VoicePlayerStyler {
     }
 
 
+    private static final String GROUP_INFO_BACK=
+        "const group=document.getElementById('groupInfoModal');"+
+        "if(group&&group.classList.contains('active')){"+
+        "if(document.querySelector('.member-action-sheet-overlay')&&typeof closeMemberActionSheet==='function'){closeMemberActionSheet();return true;}"+
+        "if(document.querySelector('.all-members-sheet-overlay')&&typeof closeAllMembersSheet==='function'){closeAllMembersSheet();return true;}"+
+        "if(document.querySelector('#addMemberModal.active')&&typeof closeAddMemberModal==='function'){closeAddMemberModal();return true;}"+
+        "if(typeof closeGroupInfo==='function'){closeGroupInfo();return true;}"+
+        "const close=group.querySelector('.profile-close');if(close){close.click();return true;}"+
+        "}";
+    private static String mainChatTabBackJs;
+    private static String mainChatTabBackAsset(Activity a){
+        if(mainChatTabBackJs==null){
+            try{mainChatTabBackJs=readProfileScript(a,"main_chat_tab_back.js");}
+            catch(java.io.IOException ignored){mainChatTabBackJs="";}
+        }
+        return mainChatTabBackJs;
+    }
+    private static String feedChildBackJs;
+    private static String feedChildBackAsset(Activity a){
+        if(feedChildBackJs==null){
+            try{feedChildBackJs=readProfileScript(a,"main_feed_child_back.js").trim();}
+            catch(java.io.IOException ignored){feedChildBackJs="false";}
+        }
+        return feedChildBackJs.isEmpty()?"false":feedChildBackJs;
+    }
+    private static String individualPopupBackJs;
+    private static String individualPopupBackAsset(Activity a){
+        if(individualPopupBackJs==null){
+            try{individualPopupBackJs=readProfileScript(a,"main_individual_popup_back.js").trim();}
+            catch(java.io.IOException ignored){individualPopupBackJs="false";}
+        }
+        return individualPopupBackJs.isEmpty()?"false":individualPopupBackJs;
+    }
     private static boolean returnToChats(Activity a){
         if(dismissBakedFullscreen(a))return true;
         OfflineScreen stored=savedScreen(a);
@@ -931,7 +988,7 @@ public final class VoicePlayerStyler {
                     java.util.Objects.equals(expected,main.getUrl())&&savedScreen(a)==stored)goBackFromCurrentSurface(a);
             };
             try{
-                main.evaluateJavascript("(function(){\n if(window.__p72ClosePhotoViewer&&window.__p72ClosePhotoViewer())return true;\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin))return false;\n const sidebar=document.getElementById('settingsSidebar');\n if(!sidebar||!sidebar.classList.contains('active'))return false;\n if(typeof window.closeSettings==='function'){window.closeSettings();return true;}\n const button=sidebar.querySelector('.close-btn,[aria-label=\"Close Settings\"]');\n if(button){button.click();return true;}\n return false;\n})()",closed->{
+                main.evaluateJavascript("(function(){\n if(window.__p72ClosePhotoViewer&&window.__p72ClosePhotoViewer())return true;\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin))return false;\n if(("+feedChildBackAsset(a)+")===true)return true;\n if(("+individualPopupBackAsset(a)+")===true)return true;\n"+GROUP_INFO_BACK+"\n const sidebar=document.getElementById('settingsSidebar');\n if(!sidebar||!sidebar.classList.contains('active'))return false;\n if(typeof window.closeSettings==='function'){window.closeSettings();return true;}\n const button=sidebar.querySelector('.close-btn,[aria-label=\"Close Settings\"]');\n if(button){button.click();return true;}\n return false;\n})()",closed->{
                     if("true".equals(closed))complete[0]=true;else fallback.run();
                 });
                 MAIN.postDelayed(fallback,830L);
@@ -954,7 +1011,9 @@ public final class VoicePlayerStyler {
         }
         if(handleOnlineSocialBack(a,web))return true;
         if(!inOnlineChat(web))return false;
-        web.evaluateJavascript("(function(){if(typeof closeChat==='function')closeChat();else location.replace('/');})()",null);
+        web.evaluateJavascript(mainChatTabBackAsset(a)+
+            ";(function(){if(window.__p72ChatTabBack&&window.__p72ChatTabBack.closeThread())return;"+
+            "if(typeof closeChat==='function')closeChat();else location.replace('/');})()",null);
         return true;
     }
     private static void installBackHook(Activity a){
@@ -1092,7 +1151,7 @@ public final class VoicePlayerStyler {
         "body.dark-mode .chat-container{background-color:#1e1e1e}";
 
     private static final String OFFLINE_SINGLE_CHAT_SHORTCUT="(function(){\n const root=document.querySelector('#chatListPanel .chat-list-header .header-actions');\n if(!root)return;\n const slots=[...root.querySelectorAll('.article-header-btn')];\n const keep=slots.find(n=>n.hasAttribute('data-p72-ai-shortcut'))||slots.find(n=>/^(chat|open salaamgpt)$/i.test(n.title||n.getAttribute('aria-label')||''));if(!keep)return;\n for(const n of slots)if(n!==keep)n.remove();\n keep.hidden=false;keep.style.setProperty('color','#fff','important');\n keep.style.setProperty('background','rgba(255,255,255,.1)','important');\n})()";
-    private static String originalDocument(String css,String markup,boolean dark,String outboxChat,String tab,String tabHeading,String recentInbox,org.json.JSONObject recentThread){
+    private static String originalDocument(String css,String markup,boolean dark,String outboxChat,String tab,String tabHeading,String recentInbox,org.json.JSONObject recentThread,String badgeScript,String countGuard){
         if(css.isEmpty()||markup.isEmpty())return "";
         String nonce=java.util.UUID.randomUUID().toString().replace("-","");
         boolean compose=OfflineOutbox.chatOk(outboxChat);
@@ -1101,6 +1160,8 @@ public final class VoicePlayerStyler {
             +"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: https://offline.72virgin.invalid; media-src https://offline.72virgin.invalid; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'nonce-"+nonce+"'\">"
             +"<style>"+css+(compose?OFFLINE_VOICE_CSS+CHAT_COMPOSER_CENTER:"")+OFFLINE_TABS_CSS+OFFLINE_DARK_PALETTE+("settings".equals(tab)?OFFLINE_SETTINGS_CSS:"")+"\n[data-static-icon]::before{content:none!important}.verified-badge-small i.fa-check:not([data-static-icon])::before,.verified-badge-large i.fa-check:not([data-static-icon])::before{content:'✓'!important;font-family:Arial,sans-serif!important;font-weight:900;color:#fff}.verified-badge-small [data-static-icon],.verified-badge-large [data-static-icon]{color:#fff!important}img[data-offline-avatar]:not([src]),img.v29-voice-avatar:not([src]){background:#edf1f4;color:transparent;font-size:0}</style></head><body"+(dark?" class=\"dark-mode\"":"")+(isOfflinePane(tab)?" data-p72-offline-tab=\""+tab+"\"":"")+(compose?" data-p72-outbox-chat=\""+outboxChat+"\"":"")+"><div class=\"container\"><div class=\"app-body\">"
             +restoreOriginalAttachIcon(markup)+"</div></div>"+("settings".equals(tab)?offlineSettingsPane():isOfflineTab(tab)?offlineTabPane(tab,tabHeading):"")
+            +(!countGuard.isEmpty()?"<script nonce=\""+nonce+"\">"+countGuard+"</script>":"")
+            +(!compose&&!badgeScript.isEmpty()?"<script nonce=\""+nonce+"\">"+badgeScript+"</script>":"")
             +(compose?OUTBOX_CHROME:"")+"<script nonce=\""+nonce+"\">"+OFFLINE_TABS_SCRIPT+";\n"+OFFLINE_SINGLE_CHAT_SHORTCUT+";\n"+RECENT_CONFIRMED_RENDER+localScriptValue(recentInbox)+","+localScriptValue(recentThread==null?"null":recentThread.toString())+");</script>"+(compose?"<script nonce=\""+nonce+"\">"+OUTBOX_ROWS+"\n"+OUTBOX_COMPOSER+";\n"+OFFLINE_PLAYED_MEDIA+";\n"+CHAT_PHOTO_VIEWER+"</script>":"")
             +(compose?"<script nonce=\""+nonce+"\">(function(){var sc=document.querySelector('#chatWindow #chatContainer,#chatWindow .chat-container');"+
                 "if(!sc)return;try{sc.scrollTo({top:sc.scrollHeight,behavior:'instant'});}catch(e){sc.scrollTop=sc.scrollHeight;}})();</script>":"")
@@ -1386,7 +1447,7 @@ public final class VoicePlayerStyler {
             offline.setBackgroundColor(dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
             paintWindowCanvas(activity,dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
             String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),dark,key,tab,tabHeading,
-                "chats".equals(tab)&&key.isEmpty()?RecentChatJournal.list(activity,owner):"[]",recent);
+                "chats".equals(tab)&&key.isEmpty()?RecentChatJournal.list(activity,owner):"[]",recent,chatListBadgeAsset(activity),navCountGuardAsset(activity));
             if(html.isEmpty())return false;
             offline.loadDataWithBaseURL(OFFLINE_SITE+"/",html,"text/html","UTF-8",null);
             inThread=name.startsWith("thread-");
@@ -2052,7 +2113,7 @@ public final class VoicePlayerStyler {
             try{coldInboxUi=readProfileScript(a,"inbox_steady.js");}
             catch(java.io.IOException ignored){coldInboxUi="";}
         }
-        return "(function(){if(!"+LAUNCH_PAGE_READY+")return false;"+coldInboxUi+
+        return "(function(){"+navCountGuardAsset(a)+";"+chatListBadgeAsset(a)+";if(!"+LAUNCH_PAGE_READY+")return false;"+coldInboxUi+
             ";if(!("+coldMainUi.trim()+"))return false;return !window.__p72InboxSteady||window.__p72InboxSteady.firstFrameReady();})()";
     }
     private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
@@ -2507,6 +2568,7 @@ public final class VoicePlayerStyler {
         if(a instanceof NotificationSettingsActivity)return;
         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
         installBackHook(a);
+        updateChatBack(a);
         ensureSpeech(a);
         active=new WeakReference<>(a);
         OfflineOutbox.setForeground(cacheOwner(a));
