@@ -746,6 +746,9 @@ public final class VoicePlayerStyler {
             }
             return;
         }
+        // Android task continuity owns the first authenticated route; the default
+        // AI landing preference must not replace a just-restored conversation.
+        if(TASK_RETURNS.containsKey(a)&&!AiOfflineArchive.hasPanel(a))return;
         if(AiOfflineArchive.reconnect(a,web)){
             AI_PENDING.remove(a);
             AI_LOAD_ISSUED.remove(a);
@@ -2166,7 +2169,7 @@ public final class VoicePlayerStyler {
             !hasConnection(a) || LAUNCH_COVERS.containsKey(a) || Boolean.TRUE.equals(LAUNCH_SEEN.get(a)))return;
         // Activity state already identifies this as a saved Android task.
         // A task return is not a first launch; don't insert a second bird splash.
-        if(TASK_CHATS.containsKey(a)){LAUNCH_SEEN.put(a,Boolean.TRUE);return;}
+        if(TASK_RETURNS.containsKey(a)){LAUNCH_SEEN.put(a,Boolean.TRUE);return;}
         android.view.View decor=a.getWindow().getDecorView();
         if(!(decor instanceof android.widget.FrameLayout))return;
         android.widget.FrameLayout cover=new android.widget.FrameLayout(a);
@@ -2269,6 +2272,7 @@ public final class VoicePlayerStyler {
     }
     // A warm return can keep its URL while the WebView document is empty.
     // Only retry a confirmed unrendered screen; never refresh a healthy draft.
+    private static final String REOPEN_SURFACE_READY="(function(){\n 'use strict';\n try{\n   const body=document.body,root=document.documentElement,path=location.pathname,host=location.hostname;\n   if(!body||!root)return 'blank';\n   if(!/^(?:www\\.)?72virgin\\.com$/.test(host)&&host!=='chat.72virgin.com')return 'unknown';\n   const one=q=>document.querySelector(q);\n   function occupied(el){\n     if(!el)return false;\n     const b=el.getBoundingClientRect();\n     if(Math.min(b.bottom,innerHeight)-Math.max(b.top,0)<6||Math.min(b.right,innerWidth)-Math.max(b.left,0)<6)return false;\n     for(let n=el;n&&n.nodeType===1;n=n.parentElement){\n       const c=getComputedStyle(n);\n       if(c.display==='none'||c.visibility!=='visible'||Number(c.opacity)===0||n.hidden)return false;\n     }\n     return true;\n   }\n   function paints(el){\n     if(!occupied(el))return false;\n     const b=el.getBoundingClientRect();\n     const x1=Math.max(1,b.left),x2=Math.min(innerWidth-1,b.right);\n     const y1=Math.max(1,b.top),y2=Math.min(innerHeight-1,b.bottom);\n     for(const [fx,fy] of [[.5,.3],[.5,.55],[.5,.8],[.25,.5],[.75,.5]]){\n       const hit=document.elementFromPoint(x1+(x2-x1)*fx,y1+(y2-y1)*fy);\n       if(hit&&(hit===el||el.contains(hit)))return true;\n     }\n     return false;\n   }\n   const test=(...queries)=>queries.some(q=>paints(one(q)));\n   if(test('#challenge-form','#cf-challenge-running'))return 'protect';\n   if((typeof isGeneratingResponse!=='undefined'&&isGeneratingResponse)||\n      (typeof cgGroupBusy!=='undefined'&&cgGroupBusy)||\n      (typeof isTemporary!=='undefined'&&isTemporary)||path==='/temporary')return 'protect';\n   for(const f of document.querySelectorAll('#userInput,#promptInput,#loginForm input:not([type=hidden]),#feedPostInputModal,#cgEditName,#cgEditBio,textarea[placeholder],[contenteditable=true]')){\n     if(occupied(f)&&String(('value' in f?f.value:f.textContent)||'').trim())return 'protect';\n   }\n   if(document.readyState==='loading')return 'loading';\n   if(test('#loginForm','#loginModal.active form'))return 'ready';\n   const ai=host==='chat.72virgin.com'||path==='/chat';\n   if(ai){\n     if(/^\\/(?:settings|profile)(?:\\/|$)/.test(path))return test('#cgFull:not([hidden])')?'ready':'blank';\n     if(/^\\/notebook(?:\\/|$)/.test(path))return test('#noticePopup.cg-notes.show')?'ready':'blank';\n     if(root.classList.contains('cg-restoring-chat'))return 'loading';\n     const composer=test('#mainContainer .input-box','#mainContainer #userInput','#mainContainer #promptInput');\n     const chat=test('#mainContainer #chatContainer','#mainContainer #cgGroups','#mainContainer .cg-welcome');\n     return composer&&chat?'ready':'blank';\n   }\n   const feed=/^\\/feed\\/?$/.test(path)||body.classList.contains('feed-mode')||new URLSearchParams(location.search).get('tab')==='feed';\n   if(feed){\n     if(test('#mobileFollowOverlayFeed.active .mobile-follow-modal','#feedModalOverlay.active .feed-modal','#editPostModalOverlay.active .edit-post-modal'))return 'ready';\n     if(!paints(one('#feedContainer.active #feedBody')))return 'blank';\n     if(test('#feedContainer #feedPostsContainer .feed-loading'))return 'loading';\n     return test('#feedContainer #feedPostsContainer','#feedContainer #feedBody .feed-empty')?'ready':'blank';\n   }\n   const chat=new URLSearchParams(location.search).get('chat');\n   if(chat&&chat!=='0')return test('#groupInfoModal.active','#chatWindow.active #chatContainer','#chatWindow.active #messagesContainer')?'ready':'blank';\n   if(/^\\/(?:profile|me)(?:\\/|$)/.test(path))return test('#profile-page','#profileHeader','.profile-container','.profile-main')?'ready':'unknown';\n   for(const tab of ['calls','notifications','status']){\n     if(path.replace(/\\/$/,'')==='/'+tab||one('#'+tab+'TabPage.active'))\n       return test('#'+tab+'TabPage.active .tab-body')?'ready':'blank';\n   }\n   return test('#chatListPanel #chatList','#chatListPanel .chat-list','.welcome-container')?'ready':'blank';\n }catch(_){return 'unknown';}\n})()";
     private static final java.util.WeakHashMap<Activity,WarmPage> WARM_PAGES=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,WarmPage> WARM_CHECKS=new java.util.WeakHashMap<>();
     private static final String WARM_READY="(function(){\n try{\n   if(typeof isTemporary!=='undefined'&&isTemporary)return 'protect';\n   if(!document.body||document.readyState==='loading')return 'blank';\n   if((typeof isGeneratingResponse!=='undefined'&&isGeneratingResponse)||(typeof cgGroupBusy!=='undefined'&&cgGroupBusy))return 'protect';\n   for(var f of document.querySelectorAll('#userInput,#promptInput,#loginEmail,#loginPassword,#loginForm input:not([type=hidden]),form[action*=login] input:not([type=hidden]),textarea[placeholder],[contenteditable=true]')){\n     if(f.getClientRects().length&&String(('value' in f?f.value:f.textContent)||'').trim())return 'protect';\n   }\n   if(location.hostname==='chat.72virgin.com'&&/^\\/c\\//.test(location.pathname)&&document.getElementById('cgHeader')){\n     if(document.documentElement.classList.contains('cg-restoring-chat'))return 'blank';\n     var composer=document.querySelector('.input-box textarea,#userInput'),chat=document.getElementById('chatContainer');\n     if(!composer||!chat||!composer.getClientRects().length||!chat.getClientRects().length||getComputedStyle(composer).visibility==='hidden'||getComputedStyle(chat).visibility==='hidden')return 'blank';\n   }\n   var b=document.body,st=getComputedStyle(b);\n   if(st.visibility==='hidden'||st.display==='none'||Number(st.opacity)===0)return 'blank';\n   if((b.innerText||'').trim().length>3)return 'ready';\n   for(var i=0,e=b.querySelectorAll('textarea,input:not([type=hidden]),button,a[href],img,video,canvas,[contenteditable=true]');i<e.length;i++){\n     var n=e[i],r=n.getBoundingClientRect(),cs=getComputedStyle(n);\n     if(r.width>1&&r.height>1&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth&&cs.visibility==='visible'&&Number(cs.opacity)!==0)return 'ready';\n   }\n }catch(_){}\n return 'blank';\n})()";
@@ -2280,6 +2284,7 @@ public final class VoicePlayerStyler {
         int ticket;
         boolean retried;
         int drawFailures,focusWaits,unknowns;
+        boolean layerReset;
         final WeakReference<WebView> web;
         final String owner;
         final long pausedAt=android.os.SystemClock.elapsedRealtime();
@@ -2367,6 +2372,10 @@ public final class VoicePlayerStyler {
                     return;
                 }
                 p.focusWaits=0;
+                if(ReturnFrame.visible(a)){
+                    // Window PixelCopy would sample our retained overlay, not the WebView.
+                    done[0]=true;scheduleWarmProbe(a,w,p,510);return;
+                }
                 if(!w.isShown()||w.getWidth()<80||w.getHeight()<100){unknown.run();return;}
                 if((a.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0){unknown.run();return;}
                 final int[] xy=new int[2];w.getLocationInWindow(xy);
@@ -2393,8 +2402,16 @@ public final class VoicePlayerStyler {
                         // A non-flat frame verifies the compositor already recovered.
                         if(colored>=26||substantial>=14){p.drawFailures=0;finishWarmHealthy(a,w,p,true);return;}
                         if(++p.drawFailures==1){nudgeWarmSurface(a,w,p);scheduleWarmProbe(a,w,p,650);return;}
-                        // A flat GPU sample isn't proof that this document is lost.
-                        // Do not discard a live conversation or AI response because of it.
+                        // A flat GPU sample alone does not authorize a reload. Drop only the
+                        // baked per-View hardware layer once (the window still accelerates).
+                        if(!p.layerReset&&a.hasWindowFocus()&&w.getLayerType()==View.LAYER_TYPE_HARDWARE){
+                            p.layerReset=true;
+                            w.setLayerType(View.LAYER_TYPE_NONE,null);
+                            android.util.Log.d("72VirginReturn","warm flat layer refreshed");
+                            nudgeWarmSurface(a,w,p);
+                            scheduleWarmProbe(a,w,p,430);
+                            return;
+                        }
                         nudgeWarmSurface(a,w,p);
                         finishWarmHealthy(a,w,p,true);
                     },MAIN);
@@ -2468,6 +2485,12 @@ public final class VoicePlayerStyler {
             try{
                 String chat=onlineThreadId(page.url);
                 String check=WARM_READY;
+                final android.net.Uri scope=android.net.Uri.parse(page.url);
+                final String path=scope.getPath(), tab=scope.getQueryParameter("tab");
+                if(!aiSurface(page.url).isEmpty()||"feed".equals(page.tab)||"feed".equals(tab)||
+                   "/feed".equals(path)||"/feed/".equals(path))
+                    check="(function(){var q="+REOPEN_SURFACE_READY+";if(q==='ready'||q==='protect')return q;"+
+                          "if(q==='loading'||q==='blank')return 'blank';return "+WARM_READY+";})()";
                 if(!chat.isEmpty())check="(function(){var base="+WARM_READY+";if(base!=='ready')return base;"+
                     "var pane=document.getElementById('chatWindow'),header=document.getElementById('chatWindowHeader');"+
                     "return new URL(location.href).searchParams.get('chat')==="+org.json.JSONObject.quote(chat)+
@@ -2485,43 +2508,212 @@ public final class VoicePlayerStyler {
         scheduleWarmProbe(a,w,page,delayed?115L:450L);
     }
 
-    private static final class TaskChat {
+    private static final class TaskReturn {
         final String route,owner;
-        TaskChat(String route,String owner){this.route=route;this.owner=owner;}
+        View guard;
+        long epoch;
+        int sequence,blank;
+        boolean loaded;
+        TaskReturn(String route,String owner){this.route=route;this.owner=owner;}
     }
-    private static final java.util.WeakHashMap<Activity,TaskChat> TASK_CHATS=new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Activity,TaskReturn> TASK_RETURNS=new java.util.WeakHashMap<>();
     private static boolean userDeepLink(Activity a){
         android.content.Intent i=a.getIntent();
         return i!=null&&(android.content.Intent.ACTION_VIEW.equals(i.getAction())||i.getData()!=null);
+    }
+    private static boolean restorableTaskUrl(String route){
+        if(route==null)return false;
+        android.net.Uri u=android.net.Uri.parse(route);
+        String path=u.getPath();
+        if(!warmSafeUrl(route)){
+            if(!"https".equals(u.getScheme())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443)||u.getEncodedQuery()!=null||path==null)return false;
+            String host=u.getHost();
+            if("chat.72virgin.com".equals(host)){
+                if(!path.matches("/(?:groups|profile(?:/edit)?|work)/?"))return false;
+            }else if(("72virgin.com".equals(host)||"www.72virgin.com".equals(host))){
+                if(!path.matches("/(?:me|feed/[A-Za-z0-9_-]{1,100})/?"))return false;
+            }else return false;
+        }
+        if(u.getEncodedFragment()!=null||u.getQueryParameter("login")!=null||u.getQueryParameter("signin")!=null)return false;
+        return !"/login".equals(path)&&!"/login/".equals(path)&&!"/signin".equals(path)&&!"/signin/".equals(path);
     }
     static void rememberTaskState(Activity a,android.os.Bundle b){
         if(!mainActivity(a)||b==null||a.isFinishing()||userDeepLink(a))return;
         WebView w=findWebView(a.getWindow().getDecorView());
         String route=w==null?null:w.getUrl(),owner=cacheOwner(a);
-        if(!OfflineOutbox.ownerOk(owner)||onlineThreadId(route).isEmpty()||savedScreen(a)!=null)return;
-        b.putString("p72.task.chat",route);
+        TaskReturn prior=TASK_RETURNS.get(a);
+        if(!restorableTaskUrl(route)&&prior!=null&&java.util.Objects.equals(owner,prior.owner))route=prior.route;
+        if(!OfflineOutbox.ownerOk(owner)||!restorableTaskUrl(route)||savedScreen(a)!=null)return;
+        b.putString("p72.task.route",route);
         b.putString("p72.task.owner",owner);
     }
     static void restoreTaskState(Activity a,android.os.Bundle b){
         if(!mainActivity(a)||b==null||userDeepLink(a))return;
-        String route=b.getString("p72.task.chat"),owner=b.getString("p72.task.owner");
-        if(!onlineThreadId(route).isEmpty()&&OfflineOutbox.ownerOk(owner)&&owner.equals(cacheOwner(a)))
-            TASK_CHATS.put(a,new TaskChat(route,owner));
+        String route=b.getString("p72.task.route"),owner=b.getString("p72.task.owner");
+        if(route==null)route=b.getString("p72.task.chat");
+        if(!OfflineOutbox.ownerOk(owner)||!restorableTaskUrl(route)){route=null;owner=null;}
+        TaskReturn task=new TaskReturn(route,owner);
+        TASK_RETURNS.put(a,task);
+        android.util.Log.d("72VirginReturn","saved-task window guard installed");
+        showTaskGuard(a,task);
     }
-    private static void restoreMissingTaskThread(Activity a,WebView w){
-        final TaskChat task=TASK_CHATS.remove(a);
-        if(task==null||w==null)return;
-        final long epoch=resumedAt;
+    private static void showTaskGuard(Activity a,TaskReturn task){
+        if(task.guard!=null||a.isDestroyed()||a.isFinishing()||!hasConnection(a)||
+           savedScreen(a)!=null||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
+        View d=a.getWindow().getDecorView();
+        if(!(d instanceof android.widget.FrameLayout))return;
+        android.widget.TextView guard=offlineText(a,"Restoring your screen…",15);
+        guard.setGravity(android.view.Gravity.CENTER);
+        int color=selectedCanvas(a,task.route==null?"main":canvasSurface(task.route));
+        guard.setBackgroundColor(color);
+        guard.setTextColor(color==LIGHT_CANVAS?0xff323a42:0xffeeeeee);
+        guard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        task.guard=guard;
+        ((android.widget.FrameLayout)d).addView(guard,new android.widget.FrameLayout.LayoutParams(-1,-1));
+    }
+    private static void hideTaskGuard(TaskReturn task){
+        View guard=task.guard;task.guard=null;
+        if(guard!=null&&guard.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)guard.getParent()).removeView(guard);
+    }
+    private static void finishTaskReturn(Activity a,TaskReturn task){
+        if(TASK_RETURNS.get(a)!=task)return;
+        TASK_RETURNS.remove(a);
+        ++task.sequence;
+        if(hasConnection(a)){
+            AI_PENDING.remove(a);
+            AI_LOAD_ISSUED.remove(a);
+        }
+        hideTaskGuard(task);
+    }
+    private static void prepareReturnLayer(Activity a,WebView w){
+        if(!mainActivity(a)||w==null||w.getLayerType()!=View.LAYER_TYPE_HARDWARE||
+           !(TASK_RETURNS.containsKey(a)||WARM_PAGES.containsKey(a))||
+           bakedFullscreen(a)||OfflineOutboxVoice.active())return;
+        // Baked setupWebView forces a separate hardware layer. Let the existing
+        // hardware-accelerated window own the layer on the first actual return.
+        w.setLayerType(View.LAYER_TYPE_NONE,null);
+        w.postInvalidateOnAnimation();
+        android.util.Log.d("72VirginReturn","return forced WebView layer cleared");
+    }
+    private static void pauseTaskReturn(Activity a){
+        TaskReturn task=TASK_RETURNS.get(a);
+        if(task!=null){++task.sequence;hideTaskGuard(task);}
+    }
+    private static void restoreMissingTaskScreen(Activity a){
+        TaskReturn task=TASK_RETURNS.get(a);
+        if(task==null)return;
+        task.epoch=resumedAt;task.blank=0;
+        final int seq=++task.sequence;
+        showTaskGuard(a,task);
+        MAIN.post(()->pollTaskReturn(a,task,seq,90));
+    }
+    private static boolean taskActive(Activity a,TaskReturn task,int seq){
+        return TASK_RETURNS.get(a)==task&&task.sequence==seq&&resumedAt==task.epoch&&active.get()==a&&
+            !a.isDestroyed()&&!a.isFinishing()&&!userDeepLink(a);
+    }
+    private static String defaultTaskHome(Activity a){
+        String mode=landingPrefs(a).getString("surface","");
+        return "ai".equals(mode)?AI_HOME:"legacy".equals(mode)?LEGACY_AI_HOME:MAIN_HOME;
+    }
+    private static void pollTaskReturn(Activity a,TaskReturn task,int seq,long delay){
         MAIN.postDelayed(()->{
-            if(!sameForeground(a,w,epoch)||!task.owner.equals(cacheOwner(a))||userDeepLink(a)||savedScreen(a)!=null)return;
-            String current=w.getUrl();
-            if(task.route.equals(current))return; // Stock WebView restore worked.
-            if(current!=null&&!"about:blank".equals(current)&&!MAIN_HOME.equals(current)&&!"https://www.72virgin.com/".equals(current))return;
-            if(!hasConnection(a))return; // Do not replace existing offline navigation with a network request.
-            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
-            w.loadUrl(task.route);
-        },300L);
+            if(!taskActive(a,task,seq))return;
+            if(savedScreen(a)!=null||OFFLINE_VIEWS.containsKey(a)||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a)){
+                finishTaskReturn(a,task);return;
+            }
+            if(!hasConnection(a)){
+                finishTaskReturn(a,task);showOfflineAtLaunch(a);return;
+            }
+            final long elapsed=android.os.SystemClock.elapsedRealtime()-task.epoch;
+            WebView w=findWebView(a.getWindow().getDecorView());
+            final String reported=w==null?null:w.getUrl();
+            final boolean noNativeRoute=reported==null||reported.isEmpty()||"about:blank".equals(reported);
+            if(elapsed>=7300){
+                final boolean provenEmpty=noNativeRoute||task.blank>=3;
+                finishTaskReturn(a,task);
+                if(provenEmpty)showStartupFailure(a);
+                android.util.Log.d("72VirginReturn",provenEmpty?"saved-task confirmed empty deadline":"saved-task unclassified deadline");
+                return;
+            }
+            if(w==null){pollTaskReturn(a,task,seq,180);return;}
+            final String owned=task.route!=null&&task.owner!=null&&task.owner.equals(cacheOwner(a))?task.route:null;
+            if(!task.loaded&&noNativeRoute&&elapsed>=330){
+                task.loaded=true;task.blank=0;
+                try{
+                    w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                    w.loadUrl(owned==null?defaultTaskHome(a):owned);
+                    android.util.Log.d("72VirginReturn",owned==null?"saved-task missing-history default":"saved-task missing-history scoped");
+                }catch(RuntimeException ignored){}
+                pollTaskReturn(a,task,seq,200);return;
+            }
+            // A real restore with another live page (redirect/user route) is not ours to replace.
+            if(!noNativeRoute&&!restorableTaskUrl(reported)&&!warmSafeUrl(reported)){finishTaskReturn(a,task);return;}
+            final boolean[] responded={false};
+            MAIN.postDelayed(()->{
+                if(responded[0]||!taskActive(a,task,seq))return;
+                responded[0]=true;task.blank=0;pollTaskReturn(a,task,seq,180);
+            },520);
+            try{
+                final String taskCheck="(function(){var q="+REOPEN_SURFACE_READY+";"+
+                    "if(q==='unknown'){var b="+WARM_READY+";return b==='ready'||b==='protect'?b:'unknown';}return q;})()";
+                w.evaluateJavascript(taskCheck,value->{
+                    if(responded[0]||!taskActive(a,task,seq))return;
+                    responded[0]=true;
+                    if(!java.util.Objects.equals(reported,w.getUrl())||findWebView(a.getWindow().getDecorView())!=w){
+                        pollTaskReturn(a,task,seq,100);return;
+                    }
+                    task.blank="\"blank\"".equals(value)?task.blank+1:0;
+                    if("\"protect\"".equals(value)){
+                        // Never reload over a draft, auth challenge or active AI response.
+                        finishTaskReturn(a,task);
+                        w.postInvalidateOnAnimation();
+                        return;
+                    }
+                    if("\"ready\"".equals(value)){
+                        final boolean[] composed={false};
+                        try{
+                            if(android.os.Build.VERSION.SDK_INT>=23){
+                                w.postVisualStateCallback(seq,new WebView.VisualStateCallback(){
+                                    @Override public void onComplete(long ignored){
+                                        if(!taskActive(a,task,seq)||composed[0])return;
+                                        w.postOnAnimation(()->w.postOnAnimation(()->{
+                                            if(!taskActive(a,task,seq)||composed[0])return;
+                                            composed[0]=true;
+                                            if(java.util.Objects.equals(reported,w.getUrl())){
+                                                finishTaskReturn(a,task);
+                                                android.util.Log.d("72VirginReturn","saved-task native view ready");
+                                            }else pollTaskReturn(a,task,seq,95);
+                                        }));
+                                    }
+                                });
+                                w.postInvalidateOnAnimation();
+                            }else{composed[0]=true;finishTaskReturn(a,task);}
+                        }catch(RuntimeException ignored){}
+                        MAIN.postDelayed(()->{
+                            if(composed[0]||!taskActive(a,task,seq))return;
+                            composed[0]=true;pollTaskReturn(a,task,seq,100);
+                        },350);
+                        return;
+                    }
+                    if("\"blank\"".equals(value)&&elapsed>=900&&!task.loaded&&task.blank>=2&&
+                       owned!=null&&(owned.equals(reported)||MAIN_HOME.equals(reported)||
+                           "https://www.72virgin.com/".equals(reported))){
+                        task.loaded=true;
+                        try{
+                            w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                            w.loadUrl(owned);
+                            android.util.Log.d("72VirginReturn","saved-task confirmed blank route refreshed");
+                        }catch(RuntimeException ignored){}
+                    }
+                    pollTaskReturn(a,task,seq,170);
+                });
+            }catch(RuntimeException ignored){
+                responded[0]=true;task.blank=0;pollTaskReturn(a,task,seq,180);
+            }
+        },delay);
     }
+
     // Match the native blank canvas to the Web surface; do not reload or cover a warm page.
     private static final int MAIN_DARK_CANVAS=0xff1a1a1a,AI_DARK_CANVAS=0xff212121,LIGHT_CANVAS=0xffffffff;
     private static final java.util.WeakHashMap<Activity,Integer> WINDOW_CANVAS=new java.util.WeakHashMap<>();
@@ -2691,6 +2883,10 @@ public final class VoicePlayerStyler {
                 },MAIN);
             }catch(RuntimeException ignored){flat.recycle();clear(a,f);}
         }
+        static boolean visible(Activity a){
+            ReturnFrame frame=FRAMES.get(a);
+            return frame!=null&&frame.layer!=null;
+        }
         static void reveal(Activity a,WebView w){
             ReturnFrame f=FRAMES.get(a);
             if(f==null)return;
@@ -2749,12 +2945,13 @@ public final class VoicePlayerStyler {
         OfflineOutbox.setForeground(cacheOwner(a));
         resumedAt=android.os.SystemClock.elapsedRealtime();
         WebView live=findWebView(a.getWindow().getDecorView());
+        prepareReturnLayer(a,live);
         prepareResumeCanvas(a,live);
         if(mainActivity(a))MainPhotoPicker.install(a,live);
         updateAiLanding(a,live);
         showLaunchCover(a);
         installProfileCoverRenderer(a,live);
-        restoreMissingTaskThread(a,live);
+        restoreMissingTaskScreen(a);
         if(!isAiLanding(a,live)&&!validationGrace(a,live)&&!keepFirstThreadBeforeOffline(a,live)&&!showMainArchive(a))showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
@@ -2765,6 +2962,7 @@ public final class VoicePlayerStyler {
         if(active.get()==a)queueCookieSync(true);
         if(android.os.Build.VERSION.SDK_INT>=33)GestureBack33.update(a,false);
         if(active.get()==a){
+            pauseTaskReturn(a);
             WebView paused=findWebView(a.getWindow().getDecorView());
             if(paused!=null)CHECKING_READY.remove(paused);
             sampleLiveCanvas(a,paused);
