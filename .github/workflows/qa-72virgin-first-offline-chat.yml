@@ -936,6 +936,18 @@ jobs:
                               const b=document.createElement('button');b.type='button';b.textContent='AI settings '+name;
                               b.onclick=()=>cgFullOpen(name);qaFull.append(b);
                             }
+                            if(title==='Account'||title==='General'){
+                              const b=document.createElement('button');b.type='button';b.textContent=title==='Account'?'Subscription':'Appearance';
+                              b.onclick=()=>cgFullOpen(title==='Account'?'Billing':'Appearance');qaFull.append(b);
+                            }
+                            if(title==='General'){
+                              const b=document.createElement('button');b.type='button';b.textContent='AI Settings Notebook';
+                              b.setAttribute('onclick','cgFullClose();cgOpenNotebook()');qaFull.append(b);
+                            }
+                            if(title==='Data controls'){
+                              const b=document.createElement('button');b.type='button';b.textContent='Open safe Clear dialog';
+                              b.setAttribute('onclick','cgFullClose();clearHistory()');qaFull.append(b);
+                            }
                             if(title==='Account'||title==='Profile'){
                               const b=document.createElement('button');b.textContent='AI fixture edit profile';b.type='button';
                               b.onclick=()=>{history.pushState({p72Settings:title,cgView:'Edit profile'},'','/profile/edit');
@@ -944,6 +956,13 @@ jobs:
                             }
                           };
                           window.cgFullClose=()=>{if(!cgRouteRestoring)history.pushState({},'','/');qaFull.hidden=true;};
+                          window.cgOpenNotebook=()=>{history.pushState({},'','/notebook');const n=document.createElement('div');
+                            n.id='noticePopup';n.className='cg-notes show';n.textContent='AI fixture Notebook open';document.body.append(n);};
+                          window.p72ConfirmClear=()=>true;
+                          window.clearHistory=()=>{const d=document.createElement('div');d.setAttribute('role','alertdialog');
+                            d.setAttribute('aria-label','Clear chat history');d.innerHTML='<p>Clear fixture dialog open</p><button>Cancel</button>';
+                            d.style.cssText='position:fixed;top:130px;left:10px;background:white;z-index:18000';
+                            d.querySelector('button').onclick=()=>d.remove();document.body.append(d);};
                           </script>"""
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1230,12 +1249,10 @@ jobs:
               screenshot('preview-resume-settings-failure')
               print('FAIL resume/settings: '+str(e)[:700],flush=True)
           # Every Settings section must have only the two intended Back steps.
-          stop()
-          start()
-          expect('Live same inbox fixture',seconds=50,button=True)
           try:
-              tap('Open AI chat fixture',button=True,seconds=20)
-              expect('AI saved prompt and answer',seconds=25)
+              if not marker_visible('AI saved prompt and answer'):
+                  tap('Open AI chat fixture',button=True,seconds=20)
+                  expect('AI saved prompt and answer',seconds=25)
               tap('Set unsent draft',button=True,seconds=14)
               ai_route_baseline=len(ai_all_routes)
               for section in ['Account','Billing','Personalization','General','Appearance','Usage','Voice','Keyboard','Security and login','Data controls','Profile']:
@@ -1248,6 +1265,22 @@ jobs:
                       adb('shell','input','keyevent','KEYCODE_BACK')
                       expect('AI section '+section,seconds=12)
                       wait_until(lambda:not marker_visible('Cancel'),'Edit is closed',seconds=10)
+                  if section in ('Account','General'):
+                      tap('Subscription' if section=='Account' else 'Appearance',button=True,seconds=14)
+                      expect('AI section '+('Billing' if section=='Account' else 'Appearance'),seconds=12)
+                      adb('shell','input','keyevent','KEYCODE_BACK')
+                      expect('AI section '+section,seconds=15)
+                  if section=='General':
+                      tap('AI Settings Notebook',button=True,seconds=14)
+                      expect('AI fixture Notebook open',seconds=12)
+                      adb('shell','input','keyevent','KEYCODE_BACK')
+                      expect('AI section General',seconds=15)
+                  if section=='Data controls':
+                      tap('Open safe Clear dialog',button=True,seconds=14)
+                      expect('Clear fixture dialog open',seconds=12)
+                      adb('shell','input','keyevent','KEYCODE_BACK')
+                      wait_until(lambda:not marker_visible('Clear fixture dialog open'),'Clear is safely dismissed',seconds=12)
+                      expect('AI section Data controls',seconds=12)
                   adb('shell','input','keyevent','KEYCODE_BACK')
                   expect('AI section Settings',seconds=12)
                   adb('shell','input','keyevent','KEYCODE_BACK')
@@ -1259,10 +1292,13 @@ jobs:
               qa_failures.append('AI settings navigation: '+str(e)[:300])
               screenshot('preview-all-ai-settings-failure')
               print('FAIL AI settings navigation: '+str(e)[:700],flush=True)
-          # Preserve the earlier media tests even when an independent resume probe fails.
-          stop()
-          start()
-          expect('Live same inbox fixture',seconds=50,button=True)
+          # Leave the AI surface explicitly before testing main-app media.
+          if not marker_visible('Live same inbox fixture'):
+              for _ in range(5):
+                  adb('shell','input','keyevent','KEYCODE_BACK')
+                  try:expect('Live same inbox fixture',seconds=5,button=True);break
+                  except AssertionError:pass
+          expect('Live same inbox fixture',seconds=20,button=True)
           tap('Open main chat fixture',button=True)
           expect('Live same thread fixture',seconds=25,button=True)
           expect('Online media geometry measured',seconds=35,button=True)
@@ -1503,10 +1539,21 @@ jobs:
               else:
                   x,y=x2-18,y2-35
               adb('shell','input','tap',str(x),str(y))
-              target=expect('Download',seconds=10)
-              assert target.get('text','').strip()=='Download' or target.get('content-desc','').strip()=='Download',target.attrib
-              button=list(map(int,re.findall(r'\d+',target.get('bounds',''))))
-              assert len(button)==4 and button[2]>button[0]
+              def locate_download():
+                  adb('shell','uiautomator','dump','/sdcard/qa-exact-download.xml')
+                  root=ET.fromstring(adb('exec-out','cat','/sdcard/qa-exact-download.xml'))
+                  for node in root.iter('node'):
+                      if 'download' in (node.get('text','').strip().lower(),node.get('content-desc','').strip().lower()):
+                          box=list(map(int,re.findall(r'\d+',node.get('bounds',''))))
+                          if len(box)==4 and box[2]>box[0] and box[3]>box[1]:return box
+                  return None
+              button=locate_download()
+              if not button:
+                  for off in (48,26,39):
+                      adb('shell','input','tap',str(x2-21),str(y2-off))
+                      button=locate_download()
+                      if button:break
+              assert button,'Native Chromium Download menu item was not selected'
               adb('shell','input','tap',str((button[0]+button[2])//2),str((button[1]+button[3])//2))
           video_album='content://media/external_primary/video/media'
           before_video=gallery_ids(video_album)

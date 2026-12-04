@@ -56,7 +56,7 @@ final class AiOfflineArchive {
         final WebView original;
         final int oldA11y;
         android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
-        String beforeSettings="/", beforeEdit="/profile";
+        String beforeSettings="/", beforeEdit="/profile", beforeBilling="/settings", beforeAppearance="/settings";
         JSONObject settingsChrome,aiChrome;
         String aiRoute="/",beforeTemporary="/";
         volatile boolean imageOpen;
@@ -747,7 +747,8 @@ final class AiOfflineArchive {
         }
         if(!settingsRoute(p.route))return false;
         boolean toAi="/settings".equals(p.route);
-        String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?p.beforeEdit:"/settings";
+        String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?p.beforeEdit:
+            "/settings/billing".equals(p.route)?p.beforeBilling:"/settings/appearance".equals(p.route)?p.beforeAppearance:"/settings";
         JSONObject data=replay(a,p.owner,next,p.settingsChrome);
         if(toAi&&data==null&&p.aiChrome!=null&&next.equals(p.aiRoute))data=p.aiChrome;
         if(toAi&&data==null&&"/".equals(next)&&p.aiChrome!=null&&"/".equals(p.aiRoute))data=p.aiChrome;
@@ -765,6 +766,10 @@ final class AiOfflineArchive {
         else Toast.makeText(a,"Open AI chat online once to save it",Toast.LENGTH_SHORT).show();
     }
     private static void showPage(Activity a,Panel panel,String route,JSONObject j){
+        if("/settings/billing".equals(route)&&!route.equals(panel.route))
+            panel.beforeBilling="/settings/account".equals(panel.route)?"/settings/account":"/settings";
+        if("/settings/appearance".equals(route)&&!route.equals(panel.route))
+            panel.beforeAppearance="/settings/general".equals(panel.route)?"/settings/general":"/settings";
         if("/profile/edit".equals(route)){
             if("/settings/account".equals(panel.route)||"/profile".equals(panel.route))panel.beforeEdit=panel.route;
             else if(panel.route==null)panel.beforeEdit="/profile";
