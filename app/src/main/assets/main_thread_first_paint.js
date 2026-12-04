@@ -187,7 +187,11 @@
    posters.set(v,src);
    const probe=new Image();
    const measured=()=>{
-     if(!v.isConnected||!v.matches(selector)||v.getAttribute('poster')!==src||v.videoWidth)return;
+     if(!v.isConnected||!v.matches(selector)||v.getAttribute('poster')!==src||!probe.naturalWidth)return;
+     // The stock watcher only marks a poster found at initialization. A decoded
+     // late thumbnail is already visible content, including during first Play.
+     if(v.dataset.p72Visual!=='1')v.dataset.p72Visual='1';
+     if(v.videoWidth)return;
      const original=rowRatio(v)||local.get(mediaKey(v));
      if(original)shellSize(v,original.w,original.h);
      else shellSize(v,probe.naturalWidth,probe.naturalHeight);
@@ -248,9 +252,9 @@
      return;
    }
    if(!image){
+     readPoster(n);
      const own=rowRatio(n)||local.get(key);
      if(own){wrap();shellSize(n,own.w,own.h);return;}
-     readPoster(n);
    }
    const cached=sizes.get(key);
    if(!cached){if(image)clearPhoto(n);return;}
@@ -396,7 +400,8 @@
    const shell='#messagesContainer .message>.video-wrapper[data-p72-play-shell]';
    tag.textContent=shell+':not([data-p72-ready]){display:flex!important;width:min(100%,320px);aspect-ratio:16/9;min-height:0!important}'+
     shell+':not([data-p72-ready])>video{width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;object-fit:contain}'+
-    idle+'>video{visibility:visible!important;opacity:1!important}';
+    idle+'>video,'+
+    '#messagesContainer .message>.video-wrapper>video[data-p72-starting-play]{visibility:visible!important;opacity:1!important}';
    (document.head||document.documentElement).append(tag);
  }
  let current=null, observer=null;
@@ -419,7 +424,16 @@
  }
  document.addEventListener('play',e=>{
    const v=e.target,s=v&&states.get(v);
-   if(s&&s.key===file(v))clear(v,s);
+   if(!s||s.key!==file(v))return;
+   if(!s.interacted&&v.readyState<2){
+     v.setAttribute('data-p72-starting-play','');
+     const clearStart=()=>{
+       v.removeAttribute('data-p72-starting-play');
+       for(const type of ['loadeddata','playing','pause','error','emptied'])v.removeEventListener(type,clearStart);
+     };
+     for(const type of ['loadeddata','playing','pause','error','emptied'])v.addEventListener(type,clearStart,{once:true});
+   }
+   clear(v,s);
  },true);
  if(document.readyState==='loading'){
    const root=new MutationObserver(()=>{mount();if(current)root.disconnect();});
