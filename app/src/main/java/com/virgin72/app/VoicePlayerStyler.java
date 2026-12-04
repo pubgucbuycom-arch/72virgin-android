@@ -1872,6 +1872,16 @@ public final class VoicePlayerStyler {
         if(!sameWarmChats(a,w,page))return;
         CHATS_RESUME.put(a,page);
         final long epoch=resumedAt;
+        // Touch can make a live but stale WebView repaint. Request that same
+        // drawing work when the warm window returns, without dispatching input,
+        // changing layout, or navigating the page.
+        Runnable redraw=()->{
+            if(active.get()!=a||CHATS_RESUME.get(a)!=page||epoch!=resumedAt||!sameWarmChats(a,w,page))return;
+            w.postInvalidateOnAnimation();
+            if(w.getParent() instanceof View)((View)w.getParent()).postInvalidateOnAnimation();
+        };
+        w.postOnAnimation(redraw);
+        MAIN.postDelayed(redraw,110L);
         MAIN.postDelayed(()->{
             if(active.get()!=a||CHATS_RESUME.get(a)!=page||epoch!=resumedAt)return;
             CHATS_RESUME.remove(a);
