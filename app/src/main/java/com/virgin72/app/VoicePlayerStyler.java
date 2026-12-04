@@ -523,6 +523,13 @@ public final class VoicePlayerStyler {
         String chat=android.net.Uri.parse(url).getQueryParameter("chat");
         return chat!=null&&!"0".equals(chat)&&chat.matches("[A-Za-z0-9_-]{1,100}");
     }
+    private static boolean isProfileRoute(WebView web){
+        if(web==null||web.getUrl()==null)return false;
+        android.net.Uri uri=android.net.Uri.parse(web.getUrl());
+        String p=uri.getPath();
+        return "https".equals(uri.getScheme())&&("72virgin.com".equals(uri.getHost())||"www.72virgin.com".equals(uri.getHost()))&&
+            p!=null&&p.matches("/(?:me|profile/[A-Za-z0-9_-]{1,100})/?");
+    }
     private static boolean inOwnProfile(Activity a,WebView web){
         if(web==null||!hasSavedLogin(a))return false;
         String url=web.getUrl();
@@ -547,17 +554,8 @@ public final class VoicePlayerStyler {
         if(web==null||PROFILE_COVER_RENDERERS.containsKey(web))return;
         try{
             if(profileCoverScript==null){
-                try(InputStream stream=a.getApplicationContext().getAssets().open("profile_bird_cover.js")){
-                    ByteArrayOutputStream out=new ByteArrayOutputStream();
-                    byte[] bytes=new byte[2048];
-                    for(int n;(n=stream.read(bytes))!=-1;){
-                        if(out.size()+n>12000)throw new java.io.IOException("Profile cover renderer too large");
-                        out.write(bytes,0,n);
-                    }
-                    profileCoverScript=new String(out.toByteArray(),StandardCharsets.UTF_8);
-                }
+                profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js");
             }
-            
             boolean startsWithDocument=false;
             if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
                 try{
@@ -568,7 +566,7 @@ public final class VoicePlayerStyler {
             }
             // The existing document predates the registration; older WebViews use the
             // first render callback on each profile navigation instead of the idle poll.
-            if(inOwnProfile(a,web))web.evaluateJavascript(profileCoverScript,null);
+            if(inOwnProfile(a,web)||ownsMainDocument(web.getUrl()))web.evaluateJavascript(profileCoverScript,null);
             PROFILE_COVER_RENDERERS.put(web,startsWithDocument);
             if(!startsWithDocument){
                 final android.view.ViewTreeObserver observer=web.getViewTreeObserver();
@@ -578,7 +576,7 @@ public final class VoicePlayerStyler {
                         String current=web.getUrl();
                         if(!java.util.Objects.equals(previous,current)){
                             previous=current;
-                            if(inOwnProfile(a,web))web.evaluateJavascript(profileCoverScript,null);
+                            if(inOwnProfile(a,web)||ownsMainDocument(web.getUrl()))web.evaluateJavascript(profileCoverScript,null);
                         }
                         return true;
                     }
@@ -595,13 +593,33 @@ public final class VoicePlayerStyler {
             }
         }catch(java.io.IOException|RuntimeException ignored){}
     }
-    private static final String OWN_PROFILE_BACK=
-        "(function(){if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||"+
-        "!/^\\/profile\\/[A-Za-z0-9_-]+\\/?$/.test(location.pathname))return;"+
-        "var b=document.querySelector('.profile-container .profile-header .back-btn');"+
-        "if(!b||b.hasAttribute('data-p72-chats-back'))return;"+
-        "b.setAttribute('data-p72-chats-back','1');b.setAttribute('aria-label','Back to Chats');"+
-        "b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();location.replace('/');},true);})()";
+    private static String readProfileScript(Activity a,String name)throws java.io.IOException{
+        try(InputStream stream=a.getApplicationContext().getAssets().open(name)){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            byte[] bytes=new byte[2048];
+            for(int n;(n=stream.read(bytes))!=-1;){
+                if(out.size()+n>24000)throw new java.io.IOException("Profile script too large");
+                out.write(bytes,0,n);
+            }
+            return new String(out.toByteArray(),StandardCharsets.UTF_8);
+        }
+    }
+    private static boolean socialHistoryUrl(String url){
+        if(!ownsMainDocument(url))return false;
+        String path=android.net.Uri.parse(url).getPath();
+        return path!=null&&path.matches("/(?:index\.php|feed|notifications|status|calls)?/?");
+    }
+    private static final String CLOSE_PROFILE_PANE="(function(){return !!(window.__p72ProfilePane&&window.__p72ProfilePane.dismiss());})()";
+    private static void leaveProfile(Activity a,WebView web){
+        String here=web.getUrl();
+        web.evaluateJavascript(CLOSE_PROFILE_PANE,closed->{
+            if("true".equals(closed)||a.isDestroyed()||a.isFinishing()||!java.util.Objects.equals(here,web.getUrl()))return;
+            android.webkit.WebBackForwardList history=web.copyBackForwardList();
+            int i=history.getCurrentIndex();
+            if(i>0&&socialHistoryUrl(history.getItemAtIndex(i-1).getUrl()))web.goBack();
+            else web.loadUrl(MAIN_HOME);
+        });
+    }
 
     private static final String AI_HOME="https://chat.72virgin.com/";
     private static final String LEGACY_AI_HOME="https://72virgin.com/chat";
@@ -923,8 +941,8 @@ public final class VoicePlayerStyler {
         OfflineScreen stored=savedScreen(a);
         if(stored!=null)return (stored.inThread||isOfflinePane(stored.activeTab))&&stored.open("inbox.html");
         WebView web=findWebView(a.getWindow().getDecorView());
-        if(inOwnProfile(a,web)){
-            web.loadUrl("https://72virgin.com/");
+        if(inOwnProfile(a,web)||(isProfileRoute(web)&&android.net.Uri.parse(web.getUrl()).getPath().matches("/me/?"))){
+            leaveProfile(a,web);
             return true;
         }
         if(handleOnlineSocialBack(a,web))return true;
@@ -1910,7 +1928,7 @@ public final class VoicePlayerStyler {
                             queueCookieSync(false);
                         }
                         installProfileCoverRenderer(a,w);
-                        if(inOwnProfile(a,w)){w.evaluateJavascript(OWN_PROFILE_BACK,null);if(Boolean.FALSE.equals(PROFILE_COVER_RENDERERS.get(w)))w.evaluateJavascript(profileCoverScript,null);}
+                        if(Boolean.FALSE.equals(PROFILE_COVER_RENDERERS.get(w))&&(inOwnProfile(a,w)||ownsMainDocument(w.getUrl())))w.evaluateJavascript(profileCoverScript,null);
                         captureVisibleContent(a,w);
                     }
                 }
@@ -1926,6 +1944,14 @@ public final class VoicePlayerStyler {
     private static final String LAUNCH_PAGE_READY=STARTUP_READY.replace(
         "document.readyState!=='complete'||!document.body||\n     (document.fonts&&document.fonts.status==='loading')",
         "document.readyState==='loading'||!document.body");
+    private static String coldMainUi;
+    private static String launchProbe(Activity a){
+        if(coldMainUi==null){
+            try{coldMainUi=readProfileScript(a,"cold_main_prepare.js");}
+            catch(java.io.IOException ignored){coldMainUi="true";}
+        }
+        return "(function(){if(!"+LAUNCH_PAGE_READY+")return false;return "+coldMainUi.trim()+";})()";
+    }
     private static final java.util.WeakHashMap<Activity,android.view.View> LAUNCH_COVERS=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,Boolean> LAUNCH_SEEN=new java.util.WeakHashMap<>();
     private static void removeLaunchCover(Activity a){
@@ -2001,6 +2027,7 @@ public final class VoicePlayerStyler {
         pinLaunchArtwork(a,cover,welcome);
         LAUNCH_COVERS.put(a,cover);
         android.util.Log.d("72VirginLaunch","cover shown");
+        final String firstFrameProbe=launchProbe(a);
         MAIN.post(new Runnable(){
             private long last=android.os.SystemClock.elapsedRealtime();
             private long elapsed=0L;
@@ -2053,7 +2080,7 @@ public final class VoicePlayerStyler {
                 int operation=++ticket;
                 pendingUntil=now+850L;
                 try{
-                    web.evaluateJavascript(LAUNCH_PAGE_READY,result->{
+                    web.evaluateJavascript(firstFrameProbe,result->{
                         if(operation!=ticket)return;
                         pendingUntil=0L;
                         if(!"true".equals(result)||!live(web,url,operation))return;

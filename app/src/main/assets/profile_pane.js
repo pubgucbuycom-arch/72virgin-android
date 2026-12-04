@@ -1,0 +1,135 @@
+(function(){
+ 'use strict';
+ if(window.top!==window||location.protocol!=='https:'||
+    !/^(?:www\.)?72virgin\.com$/.test(location.hostname)||window.__p72ProfilePane)return;
+ const main=/^\/(?:index\.php|feed|notifications|status|calls)?\/?$/;
+ if(!main.test(location.pathname))return;
+ let panel,frame,own='',rootAccessible=false,loadTimer,closeTimer,opened=false,leaving=false,trigger=null;
+ const marker='p72ProfilePane';
+ const tabPath={'/':'chats','/feed':'feed','/notifications':'notifications','/status':'status','/calls':'calls'};
+ const navSelector='.nav-item[data-tab="profile"],.side-nav-item[data-tab="profile"],.settings-menu-item';
+ function route(el){
+   const href=el.getAttribute('href')||'';
+   const code=el.getAttribute('onclick')||'';
+   return /^\/profile\/[A-Za-z0-9_-]{1,100}\/?$/.test(href)?href.replace(/\/$/,''):
+          ((code.match(/^\s*navigateTo\(['"](\/profile\/[A-Za-z0-9_-]{1,100})['"]\)\s*;?\s*$/)||[])[1]||'');
+ }
+ function ownerRoute(){
+   const el=document.querySelector('.nav-item[data-tab="profile"],.side-nav-item[data-tab="profile"]');
+   return el?route(el):'';
+ }
+ function attach(frameDocument){
+   if(!frameDocument||!frameDocument.querySelector('.profile-container #coverPhotoInput,.profile-container .profile-header'))return false;
+   if(window.__p72ProfileCoverMount)window.__p72ProfileCoverMount(frameDocument);
+   if(frameDocument.__p72PaneBound)return true;
+   frameDocument.__p72PaneBound=true;
+   frameDocument.addEventListener('click',e=>{
+     if(!e.isTrusted||!e.target.closest)return;
+     if(e.target.closest('.profile-container .profile-header .back-btn')){
+       e.preventDefault();e.stopImmediatePropagation();dismiss();return;
+     }
+     const n=e.target.closest('.nav-item,.side-nav-item');
+     if(!n)return;
+     const href=n.getAttribute('href')||
+        ((n.getAttribute('onclick')||'').match(/^\s*navigateTo\(['"](\/[a-z]*)['"]\)\s*;?\s*$/)||[])[1];
+     let next=tabPath[href];
+     const ownTab=route(n)===own;
+     if(!next&&!ownTab)return;
+     e.preventDefault();e.stopImmediatePropagation();
+     if(ownTab)return;
+     if(!dismiss())return;
+     const change=()=>{if(typeof window.switchTab==='function')window.switchTab(next);};
+     window.addEventListener('popstate',()=>setTimeout(change,0),{once:true});
+   },true);
+   return true;
+ }
+ function setStatus(state){
+   if(!panel)return;
+   panel.dataset.p72State=state;
+   panel.querySelector('.p72-me-wait').setAttribute('aria-hidden',String(state==='ready'));
+   frame.style.visibility=state==='ready'?'visible':'hidden';
+ }
+ function consider(){
+   if(!frame)return false;
+   try{
+     const current=frame.contentWindow.location;
+     if(current.origin===location.origin&&current.pathname.replace(/\/$/,'')===own&&attach(frame.contentDocument)){
+       rootAccessible=true;clearTimeout(loadTimer);setStatus('ready');return true;
+     }
+     if(rootAccessible&&current.origin===location.origin){setStatus('ready');return true;}
+   }catch(_){}
+   return false;
+ }
+ function prepare(path){
+   if(panel)return own===path;
+   if(!document.body)return false;
+   own=path;
+   const style=document.createElement('style');
+   style.textContent='#p72MePane{position:fixed!important;inset:0;top:0;right:0;bottom:0;left:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;margin:0;border:0;padding:0;background:var(--bg-container,#fff);color:var(--text-primary,#161827);z-index:2147483600;overflow:hidden;overscroll-behavior:contain}#p72MePane:not([open]){display:none!important}#p72MePane::backdrop{background:transparent}#p72MePane iframe{position:absolute;inset:0;top:0;left:0;width:100%;height:100%;border:0}#p72MePane[data-p72-state=ready] .p72-me-wait{display:none}#p72MePane .p72-me-wait{padding:16px;font:inherit}#p72MePane .p72-me-wait button{font:inherit;border:0;background:none;color:inherit;min-height:44px;cursor:pointer}#p72MePane .p72-me-error{display:none}#p72MePane[data-p72-state=error] .p72-me-error{display:block}#p72MePane[data-p72-state=error] .p72-me-status{display:none}#p72MePane .p72-me-skeleton{border-radius:16px;background:rgba(127,127,127,.13);height:140px;margin:18px 0}';
+   (document.head||document.documentElement).appendChild(style);
+   panel=document.createElement('dialog');panel.id='p72MePane';panel.setAttribute('aria-label','My profile');
+   const wait=document.createElement('div');wait.className='p72-me-wait';
+   wait.innerHTML='<button type="button" aria-label="Back to previous screen">←</button> <strong>Profile</strong><div class="p72-me-status" role="status"><div class="p72-me-skeleton" aria-hidden="true"></div>Loading profile…</div><p class="p72-me-error">Could not load profile here. <button type="button">Retry</button> <button type="button">Open separate page</button></p>';
+   wait.querySelector('button').addEventListener('click',dismiss);
+   wait.querySelector('.p72-me-error button').addEventListener('click',()=>{
+      setStatus('loading');
+      frame.contentWindow.location.replace(own);
+      arm();
+   });
+   wait.querySelector('.p72-me-error button:last-child').addEventListener('click',()=>location.replace(own));
+   panel.appendChild(wait);
+   frame=document.createElement('iframe');
+   frame.title='My profile';frame.dataset.p72OwnProfile='1';frame.src=own;
+   frame.style.visibility='hidden';
+   frame.addEventListener('load',()=>{consider();});
+   panel.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+   panel.appendChild(frame);document.body.appendChild(panel);
+   setStatus('loading');
+   return true;
+ }
+ function arm(){clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(!consider()&&opened)setStatus('error');},12000);}
+ function show(){
+   if(opened)return;
+   opened=true;
+   try{panel.showModal();}catch(_){panel.setAttribute('open','');}
+   if(!consider())arm();
+ }
+ function hide(){
+   if(!opened)return;
+   opened=false;leaving=false;clearTimeout(closeTimer);
+   if(panel.open&&typeof panel.close==='function')panel.close();else panel.removeAttribute('open');
+   if(trigger&&trigger.isConnected)try{trigger.focus({preventScroll:true});}catch(_){}
+ }
+ function dismiss(){
+   if(!opened)return false;
+   if(leaving)return true;
+   if(!history.state||history.state[marker]!==own){hide();return true;}
+   leaving=true;
+   history.back();
+   closeTimer=setTimeout(()=>{if(leaving){leaving=false;if(!history.state||history.state[marker]!==own)hide();}},500);
+   return true;
+ }
+ window.__p72ProfilePane={dismiss,active:()=>opened};
+ window.addEventListener('popstate',e=>{
+   const entry=e.state&&e.state[marker];
+   if(entry&&entry===own){e.stopImmediatePropagation();show();return;}
+   if(opened){e.stopImmediatePropagation();hide();}
+ },true);
+ document.addEventListener('click',e=>{
+   if(!e.isTrusted||e.defaultPrevented||!e.target.closest)return;
+   const n=e.target.closest(navSelector);
+   if(!n||!main.test(location.pathname))return;
+   const path=ownerRoute();
+   if(!path||route(n)!==path||!prepare(path))return;
+   e.preventDefault();e.stopImmediatePropagation();
+   trigger=n;
+   history.pushState({[marker]:own},'',own);
+   show();
+ },true);
+ function preload(){
+   if(!main.test(location.pathname)||navigator.onLine===false)return;
+   const path=ownerRoute();if(path)prepare(path);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(preload,650),{once:true});
+ else setTimeout(preload,650);
+})();

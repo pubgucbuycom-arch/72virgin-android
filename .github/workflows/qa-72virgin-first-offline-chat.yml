@@ -1061,7 +1061,8 @@ jobs:
                       </section>
                       <button type="button" style="position:fixed;right:4px;top:190px;z-index:1300" onclick="openSettings()">Open original Settings</button>
                       <button type="button" style="position:fixed;right:4px;top:224px;z-index:1300" onclick="document.getElementById('callsTabPage').hidden=false">Open Calls toolbar fixture</button>
-                      <button type="button" style="position:fixed;right:4px;top:256px;z-index:1300" onclick="location.href='/profile/4242'">Open own cover fixture</button>
+                      <button type="button" class="nav-item" data-tab="profile" style="position:fixed;right:4px;top:256px;z-index:1300" onclick="navigateTo('/profile/4242')">Open own cover fixture</button>
+                      <button type="button" style="position:fixed;right:4px;top:286px;z-index:1300" onclick="this.textContent='Profile kept parent state'">Set profile test state</button>
                       <section id="callsTabPage" hidden style="position:fixed;left:0;top:145px;bottom:0;width:305px;background:white;z-index:13100;overflow:auto">
                       <header><button type="button" onclick="document.getElementById('callsTabPage').hidden=true">Close Calls fixture</button></header>
                       <div class="tab-body"><div><button><i class="fas fa-phone"></i> New Call</button></div><div>
@@ -1252,6 +1253,8 @@ jobs:
           expect('Live same inbox fixture',seconds=50,button=True)
           try:
               original_pid=adb('shell','pidof','com.virgin72.app')
+              tap('Set profile test state',button=True,seconds=12)
+              same_document_count=routes.count('')
               tap('Open own cover fixture',button=True,seconds=18)
               expect('Full width bird cover rendered',seconds=20)
               screenshot('preview-sage-bird-cover')
@@ -1261,6 +1264,14 @@ jobs:
               expect('Full width bird cover rendered',seconds=15)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect('Live same inbox fixture',seconds=21,button=True)
+              expect('Profile kept parent state',seconds=15,button=True)
+              assert routes.count('')==same_document_count,'Android Back requested the parent document again'
+              tap('Open own cover fixture',button=True,seconds=18)
+              expect('Full width bird cover rendered',seconds=15)
+              tap('Profile back',button=True,seconds=15)
+              expect('Profile kept parent state',seconds=15,button=True)
+              assert routes.count('')==same_document_count,'Profile header Back requested the parent document again'
+              print('PASS Android and profile header Back retain the exact live main document, state and cover',flush=True)
               print('PASS full-width vector bird cover renders, custom cover remains untouched, default returns when removed',flush=True)
               expect('Open SalaamGPT',seconds=15)
               header_dump=adb('exec-out','cat','/sdcard/offline-smoke.xml')
