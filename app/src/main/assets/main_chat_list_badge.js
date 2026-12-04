@@ -80,6 +80,10 @@
     '#chatList .chat-info .name:has(>.group-badge)>.time{flex:0 0 max(80px,8.1em);white-space:nowrap;text-align:end;font-variant-numeric:tabular-nums}'+
     '#chatList .chat-info .name:has(>.group-badge)>.group-badge{flex:none;white-space:nowrap}'+
     '#chatList .group-badge>i.fa-users{display:inline-block;width:1.25em;height:1em;line-height:1}'+
+    // The stock selected row inserts a 3px border, and tap scales the whole row.
+    // Use the same accent without shifting the group's label or avatar.
+    '#chatList>.chat-item.active:has(>.chat-info>.name>.group-badge){border-left-width:0;box-shadow:inset 3px 0 0 var(--focus-border,#20b2aa)}'+
+    '#chatList>.chat-item:active:has(>.chat-info>.name>.group-badge){transform:translateZ(0)}'+
     '#chatWindowHeader i[data-p72-main-group-action]::before{content:none!important}'+
     '#chatWindowHeader i[data-p72-main-group-action]>svg{height:1em;width:1em;display:inline-block;vertical-align:-.125em;pointer-events:none}'+
     '#chatWindowHeader button[data-p72-group-action-placeholder]{pointer-events:none}';
