@@ -135,7 +135,7 @@ if(cancel){cancel.title='Dismiss';cancel.setAttribute('aria-label','Dismiss');}
 unlock(j);schedule();
 }
 function prime(j){
-if(owned(j)&&j.result?.video&&j.size)window.__p72PrimeVideoRatio?.(j.result.video,...j.size);
+if(owned(j)&&j.result?.video&&j.size)window.__p72PrimeVideoRatio?.(j.result.video,...j.size,j.owner,j.chat,j.result.id);
 }
 function accepted(j,raw,video){
 if(j.cancelled||!owned(j))return false;
