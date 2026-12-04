@@ -1851,7 +1851,36 @@ public final class VoicePlayerStyler {
         }
         if(!showMainArchive(a))showOfflineFallback(a,null);
     }
+    // Android can temporarily withdraw VALIDATED while restoring a warm task.
+    // Keep a verified, visible Chats list until validation settles instead of
+    // mounting an offline WebView and reloading the live document a frame later.
+    private static final long CHATS_RESUME_GRACE=1250L;
+    private static final java.util.WeakHashMap<Activity,WarmPage> CHATS_RESUME=new java.util.WeakHashMap<>();
+    private static boolean sameWarmChats(Activity a,WebView w,WarmPage page){
+        if(page==null||w==null||page.web.get()!=w||!page.onlineAtPause||!"chats".equals(page.tab)||
+           !mainActivity(a)||a.isDestroyed()||a.isFinishing()||!w.isShown()||w.getProgress()!=100||
+           TASK_RETURNS.containsKey(a)||LAUNCH_COVERS.containsKey(a)||OFFLINE_VIEWS.containsKey(a)||
+           savedScreen(a)!=null||!page.url.equals(w.getUrl())||!OfflineOutbox.ownerOk(page.owner)||
+           !page.owner.equals(cacheOwner(a)))return false;
+        android.net.Uri uri=android.net.Uri.parse(page.url);
+        return ownsMainDocument(page.url)&&"/".equals(uri.getPath())&&uri.getEncodedFragment()==null&&
+            (uri.getEncodedQuery()==null||uri.getEncodedQuery().matches("(?:tab|page)=chats"));
+    }
+    private static void armWarmChats(Activity a,WebView w){
+        CHATS_RESUME.remove(a);
+        final WarmPage page=WARM_PAGES.get(a);
+        if(!sameWarmChats(a,w,page))return;
+        CHATS_RESUME.put(a,page);
+        final long epoch=resumedAt;
+        MAIN.postDelayed(()->{
+            if(active.get()!=a||CHATS_RESUME.get(a)!=page||epoch!=resumedAt)return;
+            CHATS_RESUME.remove(a);
+            if(!hasConnection(a)&&sameWarmChats(a,w,page))updateOfflineFallback(a,w);
+        },CHATS_RESUME_GRACE+25L);
+    }
     private static boolean validationGrace(Activity a,WebView w){
+        if(android.os.SystemClock.elapsedRealtime()-resumedAt<CHATS_RESUME_GRACE&&
+           sameWarmChats(a,w,CHATS_RESUME.get(a)))return true;
         if(!inOnlineChat(w)||!OfflineOutbox.ownerOk(cacheOwner(a))||savedScreen(a)!=null||!w.isShown())return false;
         WarmPage p=WARM_PAGES.get(a);
         if(p==null)p=WARM_CHECKS.get(a);
@@ -2284,7 +2313,7 @@ public final class VoicePlayerStyler {
         int ticket;
         boolean retried;
         int drawFailures,focusWaits,unknowns;
-        boolean layerReset;
+        boolean layerReset,onlineAtPause;
         final WeakReference<WebView> web;
         final String owner;
         final long pausedAt=android.os.SystemClock.elapsedRealtime();
@@ -2326,13 +2355,15 @@ public final class VoicePlayerStyler {
             else return;
         }
         WarmPage page=new WarmPage(url,w,owner);
+        page.onlineAtPause=hasConnection(a);
         if(previous!=null&&previous.web.get()==w&&previous.url.equals(url)){page.tab=previous.tab;page.retried=previous.retried;}
         WARM_PAGES.put(a,page);
         android.net.Uri u=android.net.Uri.parse(url);
-        if(url.equals(current)&&aiSurface(url).isEmpty()&&"/".equals(u.getPath())&&u.getQuery()==null)
+        if(url.equals(current)&&aiSurface(url).isEmpty()&&"/".equals(u.getPath())&&
+           (u.getEncodedQuery()==null||u.getEncodedQuery().matches("(?:tab|page)=chats")))
             try{
                 w.evaluateJavascript(WARM_TAB,result->{
-                    if(result!=null&&result.matches("\"(?:feed|notifications|calls|status)\""))
+                    if(result!=null&&result.matches("\"(?:chats|feed|notifications|calls|status)\""))
                         page.tab=result.substring(1,result.length()-1);
                 });
             }catch(RuntimeException ignored){}
@@ -2341,7 +2372,7 @@ public final class VoicePlayerStyler {
         if(!sameWarmPage(a,w,page))return;
         WARM_CHECKS.remove(a);
         if(page.retried)w.invalidate();
-        if(page.retried&&ready&&!page.tab.isEmpty()&&page.url.equals(w.getUrl())){
+        if(page.retried&&ready&&!page.tab.isEmpty()&&!"chats".equals(page.tab)&&page.url.equals(w.getUrl())){
             String tab=org.json.JSONObject.quote(page.tab);
             try{w.evaluateJavascript("(function(t){var n=document.querySelector('#bottomNav [data-tab=\\\"'+t+'\\\"]');if(n)n.click();})("+tab+");",null);}
             catch(RuntimeException ignored){}
@@ -2590,8 +2621,10 @@ public final class VoicePlayerStyler {
         if(!mainActivity(a)||w==null||w.getLayerType()!=View.LAYER_TYPE_HARDWARE||
            !(TASK_RETURNS.containsKey(a)||WARM_PAGES.containsKey(a))||
            bakedFullscreen(a)||OfflineOutboxVoice.active())return;
-        // Baked setupWebView forces a separate hardware layer. Let the existing
-        // hardware-accelerated window own the layer on the first actual return.
+        // A known, fully rendered Chats list should keep using its current layer.
+        // A genuinely flat surface still goes through WarmSurface26 recovery.
+        if(sameWarmChats(a,w,CHATS_RESUME.get(a)))return;
+        // For a restored task, use the hardware-accelerated window's shared layer.
         w.setLayerType(View.LAYER_TYPE_NONE,null);
         w.postInvalidateOnAnimation();
         android.util.Log.d("72VirginReturn","return forced WebView layer cleared");
@@ -2945,6 +2978,7 @@ public final class VoicePlayerStyler {
         OfflineOutbox.setForeground(cacheOwner(a));
         resumedAt=android.os.SystemClock.elapsedRealtime();
         WebView live=findWebView(a.getWindow().getDecorView());
+        armWarmChats(a,live);
         prepareReturnLayer(a,live);
         prepareResumeCanvas(a,live);
         if(mainActivity(a))MainPhotoPicker.install(a,live);
@@ -2962,6 +2996,7 @@ public final class VoicePlayerStyler {
         if(active.get()==a)queueCookieSync(true);
         if(android.os.Build.VERSION.SDK_INT>=33)GestureBack33.update(a,false);
         if(active.get()==a){
+            CHATS_RESUME.remove(a);
             pauseTaskReturn(a);
             WebView paused=findWebView(a.getWindow().getDecorView());
             if(paused!=null)CHECKING_READY.remove(paused);
