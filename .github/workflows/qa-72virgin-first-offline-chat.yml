@@ -1,4 +1,5 @@
 name: Build and test 72Virgin sender media and profile
+# Runs signed regression coverage for the default cover, Calls toolbar, and stationary main header.
 # Rebuild requested for v29 WebView login persistence fix.
 on:
   push:
