@@ -3,51 +3,34 @@
  if(window!==window.top||!/^https:\/\/(?:www\.)?72virgin\.com$/.test(location.origin)||
     !/^\/(?:index\.php|feed|notifications|status|calls)?\/?$/.test(location.pathname)||window.__p72InboxSteady)return;
  const born=Number(window.performance&&performance.timeOrigin)||Date.now();
- let last=new Map();
- let native=null;
+ let native=null, spent=false;
  const normalize=t=>{const n=Number(t)||0;return n>=100000000000?n:n*1000;};
- const rows=list=>Array.from(list.querySelectorAll(':scope > .chat-item[data-id]'));
- const visibleRow=(list,items)=>{
-   const top=list.getBoundingClientRect().top;
-   for(const r of items){const b=r.getBoundingClientRect();if(b.bottom>top+0.5)return {id:r.dataset.id,offset:b.top-top};}
-   return null;
- };
  function wrap(original){
-   return function(contacts){
+   return function firstContactRefresh(contacts){
+     // Only the startup pass is different. Restore the site's handler before
+     // calling it, so every subsequent poll, message, and scroll stays native.
+     spent=true;
+     if(window.refreshChatList===native)window.refreshChatList=original;
      const list=document.getElementById('chatList');
-     if(!list||!Array.isArray(contacts)||!contacts.length)return original.apply(this,arguments);
-     const actual=rows(list), order=actual.map(r=>String(r.dataset.id)), oldSet=new Set(order);
-     const data=new Map(contacts.map(c=>[String(c.id),normalize(c.last_msg_time)]));
-     const same=order.length===contacts.length&&data.size===contacts.length&&order.every(id=>data.has(id));
-     const fresh=contacts.some(c=>{
-       const id=String(c.id),value=data.get(id);
-       return last.has(id)?value>last.get(id):value>=born;
-     });
-     const hold=same&&!fresh;
-     const oldScroll=list.scrollTop;
-     const anchor=oldScroll>1?visibleRow(list,actual):null;
-     last=data;
-     let input=contacts;
-     if(hold){
-       // The server's first rendered order wins over locale/presence tie changes.
-       // Keep the site's normal in-place status/avatar/preview updates and handlers.
-       const rank=new Map(order.map((id,i)=>[id,i]));
-       input=Array.prototype.slice.call(contacts);
-       Object.defineProperty(input,'slice',{value:function(){
-         const batch=Array.prototype.slice.apply(this,arguments);
-         Object.defineProperty(batch,'sort',{value:function(){
-           return Array.prototype.sort.call(this,(a,b)=>rank.get(String(a.id))-rank.get(String(b.id)));
-         }});
-         return batch;
+     if(!list||!Array.isArray(contacts)||!contacts.length||Date.now()-born>12000)
+       return original.apply(this,arguments);
+     const order=Array.from(list.querySelectorAll(':scope > .chat-item[data-id]'),r=>String(r.dataset.id));
+     const incoming=new Set(contacts.map(c=>String(c.id)));
+     const same=order.length===contacts.length&&incoming.size===contacts.length&&order.every(id=>incoming.has(id));
+     const activity=contacts.some(c=>normalize(c.last_msg_time)>=born);
+     if(!same||activity)return original.apply(this,arguments);
+     // Same friends, no new message: retain the server-rendered row positions
+     // once, while applying the site's existing status/avatar/preview updates.
+     const rank=new Map(order.map((id,i)=>[id,i]));
+     const input=Array.prototype.slice.call(contacts);
+     Object.defineProperty(input,'slice',{value:function(){
+       const batch=Array.prototype.slice.apply(this,arguments);
+       Object.defineProperty(batch,'sort',{value:function(){
+         return Array.prototype.sort.call(this,(a,b)=>rank.get(String(a.id))-rank.get(String(b.id)));
        }});
-     }
-     const result=original.call(this,input);
-     if(oldScroll>1&&!hold){
-       const row=anchor&&rows(list).find(r=>r.dataset.id===anchor.id&&oldSet.has(r.dataset.id));
-       if(row){const shift=row.getBoundingClientRect().top-list.getBoundingClientRect().top-anchor.offset;list.scrollTop=list.scrollTop+shift;}
-       else list.scrollTop=oldScroll;
-     }
-     return result;
+       return batch;
+     }});
+     return original.call(this,input);
    };
  }
  function install(){
@@ -60,10 +43,12 @@
      (document.head||document.documentElement).append(style);
    }
    const fn=window.refreshChatList;
-   if(typeof fn!=='function'||native===fn)return;
+   if(spent||typeof fn!=='function'||native===fn)return;
    const source=Function.prototype.toString.call(fn);
    if(!/contacts\s*\.slice\(\)\s*\.sort\(/.test(source)||!source.includes('existingItems')||!source.includes('chatList'))return;
    native=wrap(fn);window.refreshChatList=native;
+   const pinned=native;
+   setTimeout(()=>{if(window.refreshChatList===pinned){window.refreshChatList=fn;spent=true;}},Math.max(0,12000-(Date.now()-born)));
  }
  let settleAt=0,lastGeometry=null,steady=false,scheduled=false;
  install.firstFrameReady=function(){
