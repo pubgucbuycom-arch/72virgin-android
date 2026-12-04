@@ -37,7 +37,9 @@
    heading.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between';
    const count=document.createElement('strong');
    count.textContent=draft.parts.length+' photo'+(draft.parts.length===1?'':'s')+(draft.failed?' not sent':' selected');
-   const clear=document.createElement('button');clear.type='button';clear.title='Clear selected photos';clear.textContent='Cancel';clear.onclick=dismiss;
+   const clear=document.createElement('button');clear.type='button';clear.className='p72-multiphoto-cancel';
+   clear.title='Clear selected photos';clear.textContent='Cancel';clear.onclick=dismiss;
+   clear.style.cssText='-webkit-appearance:none;appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 12px;border:0;border-radius:999px;box-shadow:none;background:rgba(32,178,170,.15);color:var(--text-primary,#205d58);font:600 13px/1 system-ui;white-space:nowrap;cursor:pointer;touch-action:manipulation';
    heading.append(count,clear);area.append(heading);
    const strip=document.createElement('div');
    strip.style.cssText='display:flex;gap:8px;max-width:100%;overflow-x:auto;align-items:start';
@@ -47,7 +49,7 @@
      thumb.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:8px';
      const remove=document.createElement('button');remove.type='button';remove.textContent='×';
      remove.setAttribute('aria-label','Remove photo '+(n+1));
-     remove.style.cssText='position:absolute;top:2px;right:2px;border:0;border-radius:50%;color:white;background:#333c;width:23px;height:23px';
+     remove.style.cssText='-webkit-appearance:none;appearance:none;position:absolute;top:2px;right:2px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;box-shadow:none;color:white;background:#222b;width:25px;height:25px;font:600 17px/1 system-ui;cursor:pointer;touch-action:manipulation';
      remove.onclick=()=>{
        if(!draft)return;
        const i=draft.parts.indexOf(part);if(i<0)return;

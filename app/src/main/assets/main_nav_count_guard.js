@@ -1,6 +1,9 @@
 (function(){
  'use strict';
- if(window.top!==window||window.__p72MainNavCountGuard||
+ // Feed opens /feed/<post> in an original-site frame. Apply the same zero
+ // guard there before the frame is shown, without changing other frame behavior.
+ const singlePost=/^\/feed\/[^/?#]+\/?$/.test(location.pathname);
+ if((window.top!==window&&!singlePost)||window.__p72MainNavCountGuard||
     !/^https:\/\/(?:offline\.72virgin\.invalid|(?:www\.)?72virgin\.com)$/.test(location.origin)||
     /^\/chat\/?$/.test(location.pathname))return;
  window.__p72MainNavCountGuard=true;
