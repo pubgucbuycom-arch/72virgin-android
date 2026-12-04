@@ -541,34 +541,60 @@ public final class VoicePlayerStyler {
 
     private static final String MAIN_CLEAR_CALLS="(function(owner){\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||!/^[a-f0-9]{64}$/.test(owner))return;\n if(window.__p72CallsVisibility){window.__p72CallsVisibility.use(owner);return;}\n const css=document.createElement('style');css.id='p72CallsVisibilityCss';\n css.textContent='#callsTabPage .p72-call-hidden{display:none!important}#callsTabPage .p72-call-undo[hidden]{display:none!important}#callsTabPage .p72-call-undo{margin-inline-start:8px;border:0;background:none;color:var(--focus-border,#168780);font-weight:600}#callsTabPage button[data-p72-clear-calls]:disabled{opacity:.48}';\n (document.head||document.documentElement).append(css);\n let scope='',marks={},undo=null,timer=0,lastBox=null,watch=null;\n const bound=new WeakSet();\n const key=()=> 'p72-call-list-visibility-v1-'+scope;\n function clean(raw){\n   const out=Object.create(null);\n   if(raw&&typeof raw==='object')Object.keys(raw).slice(0,80).forEach(k=>{\n     if(/^[a-f\\d:]{3,100}$/.test(k)&&Number.isInteger(raw[k])&&raw[k]>0&&raw[k]<=50)out[k]=raw[k];\n   });\n   return out;\n }\n function persist(){try{localStorage.setItem(key(),JSON.stringify(marks));}catch(_){}}\n function readKey(){\n   try{return clean(JSON.parse(localStorage.getItem(key())||'{}'));}catch(_){return {};}\n }\n function signature(row){\n   const real=row.getAttribute('data-call-id');\n   const link=row.querySelector('.call-btn');\n   const id=(link?.getAttribute('onclick')||'').match(/\\/?\\?chat=(\\d+)/)?.[1]||'';\n   const detail=(row.querySelector('.call-detail')?.textContent||'').trim().replace(/\\s+/g,' ');\n   const direction=row.querySelector('.call-type i')?.className||'';\n   const input=real?'entry:'+real:id+'|'+detail+'|'+direction;\n   let h=2166136261,g=0x1234abcd;\n   for(let i=0;i<input.length;i++){const x=input.charCodeAt(i);h=Math.imul(h^x,16777619);g=Math.imul((g+x)^g>>>13,1597334677);}\n   return (h>>>0).toString(16)+':'+(g>>>0).toString(16)+':'+input.length.toString(16);\n }\n function render(){\n   const page=document.getElementById('callsTabPage'),body=page&&page.querySelector('.tab-body');\n   const bar=body?.children[0],list=body?.children[1];\n   const button=bar&&Array.from(bar.children).find(n=>n.tagName==='BUTTON'&&(n.hasAttribute('data-p72-clear-calls')||n.textContent.trim()==='New Call'));\n   if(!button||!list)return;\n   if(lastBox!==list){\n     if(watch)watch.disconnect();lastBox=list;\n     if(typeof MutationObserver==='function'){\n       watch=new MutationObserver(render);\n       watch.observe(list,{childList:true,subtree:true});\n     }\n   }\n   if(!bound.has(button)){\n     bound.add(button);\n     button.type='button';button.setAttribute('data-p72-clear-calls','1');\n     const icon=button.querySelector('i');button.textContent='';\n     if(icon)button.append(icon);\n     button.append(document.createTextNode(' Clear Calls'));button.setAttribute('aria-label','Clear Calls');\n     button.addEventListener('click',e=>{\n       if(!e.isTrusted||button.disabled)return;\n       const one=scope,current=lastBox;const existing=current?[...current.querySelectorAll('.call-item')]:[];\n       if(!one||!existing.length)return;\n       undo={owner:one,prior:marks};const all={};\n       for(const item of existing){const k=signature(item);all[k]=(all[k]||0)+1;}\n       marks=clean(all);persist();render();clearTimeout(timer);\n       timer=setTimeout(()=>{undo=null;render();},6000);\n     });\n   }\n   let redo=bar.querySelector('.p72-call-undo');\n   if(!redo){\n     redo=document.createElement('button');redo.type='button';redo.className='p72-call-undo';redo.textContent='Undo';\n     redo.addEventListener('click',e=>{\n       if(!e.isTrusted||!undo||undo.owner!==scope)return;\n       marks=undo.prior;undo=null;persist();clearTimeout(timer);render();\n     });bar.append(redo);\n   }\n   redo.hidden=!undo||undo.owner!==scope;\n   const seen=Object.create(null),rows=[...list.querySelectorAll('.call-item')];let visible=0;\n   for(let i=rows.length-1;i>=0;i--){\n     const row=rows[i],k=signature(row),rank=(seen[k]||0)+1;seen[k]=rank;\n     const hidden=rank<=(marks[k]||0);\n     row.classList.toggle('p72-call-hidden',hidden);\n     if(!hidden)visible++;\n   }\n   button.disabled=visible===0;\n   let empty=list.querySelector('.p72-call-empty');\n   if(rows.length&&!visible){\n     if(!empty){\n       empty=document.createElement('div');empty.className='no-calls p72-call-empty';\n       empty.innerHTML='<i class=\"fas fa-phone\" aria-hidden=\"true\"></i><p>No call history</p><small>New calls will appear here.</small>';\n       list.append(empty);\n     }\n   }else if(empty)empty.remove();\n }\n function use(next){\n   if(scope!==next){scope=next;undo=null;clearTimeout(timer);marks=readKey();}\n   render();\n }\n window.__p72CallsVisibility={use};\n use(owner);\n})(";
     private static final String STEADY_MAIN_SETTINGS_DRAWER="(function(){\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||!document.getElementById('settingsSidebar')||!document.getElementById('settingsSidebarOverlay')||document.getElementById('p72SteadySettingsDrawer'))return;\n const sheet=document.createElement('style');sheet.id='p72SteadySettingsDrawer';\n sheet.textContent='html #settingsSidebar{right:0!important;transform:translate3d(102%,0,0);backface-visibility:hidden;will-change:transform;visibility:hidden;pointer-events:none;transition:transform .35s cubic-bezier(.4,0,.2,1),visibility 0s linear .35s!important;}'+\n 'html #settingsSidebar.active{right:0!important;transform:translate3d(0,0,0);visibility:visible;pointer-events:auto;transition:transform .35s cubic-bezier(.4,0,.2,1),visibility 0s!important;}'+\n 'html #settingsSidebarOverlay{display:block!important;animation:none!important;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .26s ease,visibility 0s linear .26s!important;}'+\n 'html #settingsSidebarOverlay.active{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .26s ease,visibility 0s!important;}'+\n 'html:not(.p72SettingsDrawerReady) #settingsSidebar,html:not(.p72SettingsDrawerReady) #settingsSidebarOverlay{transition:none!important;}'+\n '@media (prefers-reduced-motion:reduce){html #settingsSidebar,html #settingsSidebar.active,html #settingsSidebarOverlay,html #settingsSidebarOverlay.active{transition:none!important;}}';\n (document.head||document.documentElement).appendChild(sheet);\n // Commit the initial offscreen layer before enabling its first transition.\n getComputedStyle(document.getElementById('settingsSidebar')).transform;\n document.documentElement.classList.add('p72SettingsDrawerReady');\n})()";
-    private static volatile String OWN_BIRD_DATA;
-    private static final java.util.concurrent.atomic.AtomicBoolean OWN_BIRD_PREPARING=new java.util.concurrent.atomic.AtomicBoolean();
-    private static void installOwnBirdCover(Activity a,WebView w){
-        final String page=w.getUrl();
-        if(page==null)return;
+    private static String profileCoverScript;
+    private static final java.util.WeakHashMap<WebView,Boolean> PROFILE_COVER_RENDERERS=new java.util.WeakHashMap<>();
+    private static void installProfileCoverRenderer(Activity a,WebView web){
+        if(web==null||PROFILE_COVER_RENDERERS.containsKey(web))return;
         try{
-            w.evaluateJavascript("!!(document.getElementById('profileCover')&&document.getElementById('coverPhotoInput')&&!window.__p72BrandCover)",yes->{
-                if(!"true".equals(yes)||active.get()!=a||!page.equals(w.getUrl())||!inOwnProfile(a,w))return;
-                String data=OWN_BIRD_DATA;
-                if(data!=null&&!data.isEmpty()){w.evaluateJavascript(OWN_BIRD_COVER+org.json.JSONObject.quote(data)+")",null);return;}
-                if(data!=null||!OWN_BIRD_PREPARING.compareAndSet(false,true))return;
-                new Thread(()->{
-                    try(InputStream in=a.getApplicationContext().getAssets().open("p72_brand_bird_hd.jpg")){
-                        ByteArrayOutputStream buffer=new ByteArrayOutputStream();
-                        byte[] chunk=new byte[16384];
-                        for(int n;(n=in.read(chunk))!=-1;){
-                            if(buffer.size()+n>320000)throw new java.io.IOException("Logo asset is too large");
-                            buffer.write(chunk,0,n);
+            if(profileCoverScript==null){
+                try(InputStream stream=a.getApplicationContext().getAssets().open("profile_bird_cover.js")){
+                    ByteArrayOutputStream out=new ByteArrayOutputStream();
+                    byte[] bytes=new byte[2048];
+                    for(int n;(n=stream.read(bytes))!=-1;){
+                        if(out.size()+n>12000)throw new java.io.IOException("Profile cover renderer too large");
+                        out.write(bytes,0,n);
+                    }
+                    profileCoverScript=new String(out.toByteArray(),StandardCharsets.UTF_8);
+                }
+            }
+            
+            boolean startsWithDocument=false;
+            if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
+                try{
+                    androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web,profileCoverScript,
+                        new java.util.HashSet<>(java.util.Arrays.asList("https://72virgin.com","https://www.72virgin.com")));
+                    startsWithDocument=true;
+                }catch(RuntimeException ignored){}
+            }
+            // The existing document predates the registration; older WebViews use the
+            // first render callback on each profile navigation instead of the idle poll.
+            if(inOwnProfile(a,web))web.evaluateJavascript(profileCoverScript,null);
+            PROFILE_COVER_RENDERERS.put(web,startsWithDocument);
+            if(!startsWithDocument){
+                final android.view.ViewTreeObserver observer=web.getViewTreeObserver();
+                final class LegacyCover implements android.view.ViewTreeObserver.OnPreDrawListener,android.view.View.OnAttachStateChangeListener{
+                    private String previous;
+                    @Override public boolean onPreDraw(){
+                        String current=web.getUrl();
+                        if(!java.util.Objects.equals(previous,current)){
+                            previous=current;
+                            if(inOwnProfile(a,web))web.evaluateJavascript(profileCoverScript,null);
                         }
-                        OWN_BIRD_DATA="data:image/jpeg;base64,"+android.util.Base64.encodeToString(buffer.toByteArray(),android.util.Base64.NO_WRAP);
-                    }catch(Exception ignored){OWN_BIRD_DATA="";}
-                    finally{OWN_BIRD_PREPARING.set(false);}
-                    MAIN.post(()->{if(active.get()==a&&page.equals(w.getUrl())&&inOwnProfile(a,w))installOwnBirdCover(a,w);});
-                },"72VirginCoverAssets").start();
-            });
-        }catch(RuntimeException ignored){}
+                        return true;
+                    }
+                    @Override public void onViewAttachedToWindow(View view){}
+                    @Override public void onViewDetachedFromWindow(View view){
+                        if(observer.isAlive())observer.removeOnPreDrawListener(this);
+                        web.removeOnAttachStateChangeListener(this);
+                        PROFILE_COVER_RENDERERS.remove(web);
+                    }
+                }
+                LegacyCover legacy=new LegacyCover();
+                observer.addOnPreDrawListener(legacy);
+                web.addOnAttachStateChangeListener(legacy);
+            }
+        }catch(java.io.IOException|RuntimeException ignored){}
     }
-    private static final String OWN_BIRD_COVER="(function(data){\n if(window.__p72BrandCover||!data)return;\n const cover=document.getElementById('profileCover');if(!cover||!document.getElementById('coverPhotoInput'))return;\n window.__p72BrandCover=true;\n const st=document.createElement('style');\n st.textContent='#profileCover>.p72-brand-cover{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;display:flex;align-items:center;justify-content:center;background:linear-gradient(115deg,#12397d 0%,#4e2dac 49%,#ba2b81 100%);pointer-events:none}'+\n '#profileCover>.p72-brand-cover>.p72-brand-bird{height:86%;width:auto;max-width:75%;object-fit:contain;border-radius:20%;display:block;margin:0;filter:drop-shadow(0 5px 15px #14093969)}'+\n '#profileCover>.p72-brand-cover>i,#profileCover>.p72-brand-cover>span{display:none!important}';\n (document.head||document.documentElement).append(st);\n function sync(){\n   const inline=cover.style.backgroundImage;\n   const custom=!!inline&&inline!=='none';\n   const holder=Array.from(cover.children).find(n=>n.classList.contains('cover-placeholder'));\n   if(!holder)return;\n   let bird=holder.querySelector('.p72-brand-bird');\n   if(custom){holder.classList.remove('p72-brand-cover');if(bird)bird.remove();return;}\n   if(!bird){\n     bird=document.createElement('img');bird.className='p72-brand-bird';bird.alt='';bird.decoding='async';bird.draggable=false;bird.src=data;holder.append(bird);\n   }\n   holder.classList.add('p72-brand-cover');\n }\n sync();\n if(typeof MutationObserver==='function')new MutationObserver(sync).observe(cover,{childList:true,attributes:true,attributeFilter:['style']});\n})(";
     private static final String OWN_PROFILE_BACK=
         "(function(){if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin)||"+
         "!/^\\/profile\\/[A-Za-z0-9_-]+\\/?$/.test(location.pathname))return;"+
@@ -1883,7 +1909,8 @@ public final class VoicePlayerStyler {
                             checkPlayedMedia(a,w,sendOwner);
                             queueCookieSync(false);
                         }
-                        if(inOwnProfile(a,w)){w.evaluateJavascript(OWN_PROFILE_BACK,null);installOwnBirdCover(a,w);}
+                        installProfileCoverRenderer(a,w);
+                        if(inOwnProfile(a,w)){w.evaluateJavascript(OWN_PROFILE_BACK,null);if(Boolean.FALSE.equals(PROFILE_COVER_RENDERERS.get(w)))w.evaluateJavascript(profileCoverScript,null);}
                         captureVisibleContent(a,w);
                     }
                 }
@@ -2237,6 +2264,7 @@ public final class VoicePlayerStyler {
         updateAiLanding(a,findWebView(a.getWindow().getDecorView()));
         showLaunchCover(a);
         WebView live=findWebView(a.getWindow().getDecorView());
+        installProfileCoverRenderer(a,live);
         if(!isAiLanding(a,live)&&!keepFirstThreadBeforeOffline(a,live)&&!showMainArchive(a))showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);

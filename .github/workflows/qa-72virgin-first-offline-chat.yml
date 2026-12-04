@@ -997,9 +997,10 @@ jobs:
                         <button id="custom" onclick="document.getElementById('profileCover').style.backgroundImage='url(/uploads/qa-owned.png)'">Use fixture custom cover</button>
                         <button onclick="document.getElementById('profileCover').style.backgroundImage=''">Remove fixture custom cover</button>
                         <p id="proof"></p></main>
-                        <script>setInterval(function(){const cover=document.getElementById('profileCover'),bird=cover.querySelector('img.p72-brand-bird'),out=document.getElementById('proof');
-                        if(cover.style.backgroundImage&&cover.style.backgroundImage.includes('qa-owned.png')&&!bird)out.textContent='User cover preserved';
-                        else if(bird&&bird.naturalWidth===1254&&bird.getBoundingClientRect().height<185)out.textContent='HD bird fitted to cover';},100);</script>""")
+                        <script>setInterval(function(){const cover=document.getElementById('profileCover'),bird=cover.querySelector('.cover-placeholder'),out=document.getElementById('proof');
+                        const shown=cover.classList.contains('p72-default-bird')&&bird&&Math.abs(cover.offsetWidth-bird.offsetWidth)<=1&&getComputedStyle(bird,':before').backgroundImage.includes('svg');
+                        if(cover.style.backgroundImage&&cover.style.backgroundImage.includes('qa-owned.png')&&!shown)out.textContent='User cover preserved';
+                        else if(shown)out.textContent='Full width bird cover rendered';},100);</script>""")
                   if path!='/':return self.send_error(404)
                   routes.append(key)
                   # Acknowledgements are delayed enough for the WebView to leave the cached
@@ -1275,11 +1276,11 @@ jobs:
               tap('Close Calls fixture',button=True,seconds=12)
               print('PASS Clear Calls immediately removes both rows and Undo restores them',flush=True)
               tap('Open own cover fixture',button=True,seconds=18)
-              expect('HD bird fitted to cover',seconds=20)
+              expect('Full width bird cover rendered',seconds=20)
               tap('Use fixture custom cover',button=True,seconds=15)
               expect('User cover preserved',seconds=15)
               tap('Remove fixture custom cover',button=True,seconds=13)
-              expect('HD bird fitted to cover',seconds=15)
+              expect('Full width bird cover rendered',seconds=15)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect('Live same inbox fixture',seconds=21,button=True)
               print('PASS 1254-pixel default cover fits, custom cover remains untouched, default returns when removed',flush=True)
