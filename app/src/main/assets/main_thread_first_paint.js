@@ -142,6 +142,30 @@
  const scope='#messagesContainer .message:not(.p72-local-pending):not(.uploading)';
  const selector=scope+'>img.image-attachment,'+scope+'>img[alt="Image"],'+scope+'>.video-wrapper>video';
  const sizes=new Map(), limit=160;
+ const local=new Map();
+ let hook=null;
+ function remember(map,key,w,h){
+   map.delete(key);map.set(key,{w,h});
+   if(map.size>limit)map.delete(map.keys().next().value);
+ }
+ function wrap(){
+   const stock=window.p72SizeChatVideo;
+   if(typeof stock!=='function'||stock===hook)return;
+   hook=function(v,w,h){
+     const original=v&&local.get(mediaKey(v));
+     if(original&&!v.videoWidth)return stock.call(this,v,original.w,original.h);
+     return stock.apply(this,arguments);
+   };
+   window.p72SizeChatVideo=hook;
+ }
+ window.__p72PrimeVideoRatio=(src,w,h)=>{
+   if(!usable(w,h)||typeof src!=='string'||!/^\/uploads\/[A-Za-z0-9_./-]+$/.test(src)||src.includes('..'))return;
+   const key='VIDEO:'+src;
+   remember(local,key,w,h);remember(sizes,key,w,h);wrap();
+   document.getElementById('messagesContainer')?.querySelectorAll('.video-wrapper>video').forEach(v=>{
+     if(mediaKey(v)===key&&!v.videoWidth&&typeof hook==='function')hook(v,w,h);
+   });
+ };
  const stamped=new WeakMap();
  function mediaKey(n){
    const src=n.currentSrc||n.getAttribute('src')||n.querySelector('source')?.getAttribute('src');
@@ -164,10 +188,7 @@
    const w=image?n.naturalWidth:n.videoWidth,h=image?n.naturalHeight:n.videoHeight;
    if(usable(w,h)){
      const before=sizes.get(key);
-     if(!before||before.w!==w||before.h!==h){
-       sizes.delete(key);sizes.set(key,{w,h});
-       if(sizes.size>limit)sizes.delete(sizes.keys().next().value);
-     }
+     if(!before||before.w!==w||before.h!==h)remember(sizes,key,w,h);
      // Once decoded, hand sizing back to the original stylesheet; the source is ready.
      if(image)clearPhoto(n);
      stamped.delete(n);
