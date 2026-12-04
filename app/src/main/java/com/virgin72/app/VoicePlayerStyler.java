@@ -244,7 +244,7 @@ public final class VoicePlayerStyler {
     // Cache only already-visible text, never cookies, tokens, forms or hidden elements.
     // Keep data per signed-in account in application-private storage. This is a
     // limited, read-only offline snapshot, not message sync or background delivery.
-    private static String cacheOwner(android.content.Context a){
+    static String cacheOwner(android.content.Context a){
         try{
             String cookies=android.webkit.CookieManager.getInstance().getCookie("https://72virgin.com/");
             if(cookies==null||!hasSavedLogin(a))return null;
@@ -556,7 +556,8 @@ public final class VoicePlayerStyler {
             if(profileCoverScript==null){
                 profileCoverScript=readProfileScript(a,"profile_bird_cover.js")+";"+readProfileScript(a,"profile_pane.js")+";"+readProfileScript(a,"inbox_steady.js")+";"+
                     readProfileScript(a,"main_thread_reactions.js")+";"+readProfileScript(a,"main_thread_first_paint.js")+";"+
-                    readProfileScript(a,"main_human_send.js");
+                    readProfileScript(a,"main_human_send.js")+";"+readProfileScript(a,"main_chat_photo_album.js")+";"+
+                    readProfileScript(a,"main_multiphoto_send.js");
             }
             boolean startsWithDocument=false;
             if(androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)){
@@ -1981,6 +1982,7 @@ public final class VoicePlayerStyler {
                     WebView w=findWebView(a.getWindow().getDecorView());
                     updateAiLanding(a,w);
                     sampleLiveCanvas(a,w);
+                    if(mainActivity(a))MainPhotoPicker.install(a,w);
                     updateOfflineFallback(a,w);
                     updateChatBack(a);
                     String sendOwner=cacheOwner(a);
@@ -2511,6 +2513,7 @@ public final class VoicePlayerStyler {
         resumedAt=android.os.SystemClock.elapsedRealtime();
         WebView live=findWebView(a.getWindow().getDecorView());
         prepareResumeCanvas(a,live);
+        if(mainActivity(a))MainPhotoPicker.install(a,live);
         updateAiLanding(a,live);
         showLaunchCover(a);
         installProfileCoverRenderer(a,live);

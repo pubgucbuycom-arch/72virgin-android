@@ -10,10 +10,25 @@ import android.widget.Toast;
 
 /** Explicit document selection and preview in the original chat composer; never exported. */
 public final class OfflineOutboxPickerActivity extends Activity {
-    private static final int PICK=8101;
+    private static final int PICK=8101, ONLINE_PICK=8102;
+    private String onlineToken;
     private String owner,chat;
     @Override protected void onCreate(Bundle old){
         super.onCreate(old);
+        onlineToken=getIntent().getStringExtra(MainPhotoPicker.TOKEN);
+        if(onlineToken!=null){
+            if(!MainPhotoPicker.waiting(onlineToken)){finish();return;}
+            if(old==null){
+                try{
+                    if(android.os.Build.VERSION.SDK_INT<33)throw new android.content.ActivityNotFoundException();
+                    startActivityForResult(MainPhotoPicker.photoIntent(),ONLINE_PICK);
+                }catch(RuntimeException unavailable){
+                    try{startActivityForResult(MainPhotoPicker.legacyIntent(),ONLINE_PICK);}
+                    catch(RuntimeException e){MainPhotoPicker.complete(onlineToken,null);finish();}
+                }
+            }
+            return;
+        }
         owner=getIntent().getStringExtra("owner");
         chat=getIntent().getStringExtra("chat");
         if(!OfflineOutbox.accountMatches(this,owner)||!OfflineOutbox.chatOk(chat)){finish();return;}
@@ -31,6 +46,10 @@ public final class OfflineOutboxPickerActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(onlineToken!=null){
+            MainPhotoPicker.complete(onlineToken,code==ONLINE_PICK&&result==RESULT_OK?MainPhotoPicker.results(data):null);
+            finish();return;
+        }
         if(code!=PICK||result!=RESULT_OK||data==null||data.getData()==null){finish();return;}
         Uri key=data.getData();
         String filename="attachment";

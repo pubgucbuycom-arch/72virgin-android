@@ -1,0 +1,119 @@
+--- a/72Virgin_offline_chat_updated.php
++++ b/72Virgin_offline_chat_updated.php
+@@ -36606,7 +36606,34 @@
+     }
+     
+     $skipSave = isset($_POST['skip_save']) && $_POST['skip_save'] == 1;
+-    
++
++    // Optional exact album metadata; legacy clients and unsupported media remain unchanged.
++    $p72AlbumId = $_POST['album_id'] ?? '';
++    $p72AlbumIndex = $_POST['album_index'] ?? '';
++    $p72AlbumTotal = $_POST['album_total'] ?? '';
++    if (!$skipSave && $savedImagePath && !$savedVideoPath && !$savedVoicePath && !$isVoiceCall
++        && empty($newMsg['reply_to']) && is_string($p72AlbumId)
++        && preg_match('/^[A-Za-z0-9_-]{16,100}$/D', $p72AlbumId)
++        && is_string($p72AlbumIndex) && preg_match('/^(0|[1-9][0-9]?)$/D', $p72AlbumIndex)
++        && is_string($p72AlbumTotal) && preg_match('/^[1-9][0-9]?$/D', $p72AlbumTotal)) {
++        $p72AlbumIndex = (int)$p72AlbumIndex;
++        $p72AlbumTotal = (int)$p72AlbumTotal;
++        if ($p72AlbumTotal >= 2 && $p72AlbumTotal <= 30 && $p72AlbumIndex < $p72AlbumTotal
++            && ($p72AlbumIndex === 0 || $message === '')) {
++            $p72AlbumOk = true;
++            foreach ($messages as $p72Previous) {
++                if ((string)($p72Previous['sender_id'] ?? '') !== (string)$senderId
++                    || ($p72Previous['photo_album']['id'] ?? '') !== $p72AlbumId) continue;
++                if (($p72Previous['photo_album']['total'] ?? -1) !== $p72AlbumTotal
++                    || ($p72Previous['photo_album']['index'] ?? -1) === $p72AlbumIndex) {
++                    $p72AlbumOk = false;
++                    break;
++                }
++            }
++            if ($p72AlbumOk) $newMsg['photo_album'] = ['id'=>$p72AlbumId,'index'=>$p72AlbumIndex,'total'=>$p72AlbumTotal];
++        }
++    }
++
+     if (!$skipSave) {
+         $messages[] = $newMsg;
+         writeJsonFile($messagesFile, $messages);
+@@ -36623,6 +36650,7 @@
+     
+         $response['success'] = true;
+     $response['msg_id'] = $newMsg['id'];
++    if (isset($newMsg['photo_album'])) $response['photo_album'] = $newMsg['photo_album'];
+     $response['image_url'] = $savedImagePath;
+     $response['video_url'] = $savedVideoPath;
+     $response['video_thumbnail'] = $videoThumbnailPath;
+@@ -59463,7 +59491,7 @@
+     </div>
+     
+     <div class="chat-container" id="chatContainer">
+-        <div id="messagesContainer">
++        <div id="messagesContainer" data-p72-chat="<?= htmlspecialchars((string)$selected_chat_id, ENT_QUOTES, 'UTF-8') ?>">
+             <?php if (!$selected_chat_id || $selected_chat_id === '0' || !$selected_contact): ?>
+                 <div class="welcome-container" id="welcomeContainer">
+                     <div class="welcome-icon"><i class="fas fa-comment-dots"></i></div>
+@@ -59617,7 +59645,7 @@
+                         if (isset($msg['deleted_by_ai']) && $msg['deleted_by_ai'] === true) $dotColor = 'reported';
+                     }
+                 ?>
+-                              <div class="message <?php echo $msg_type; ?>" data-msg-id="<?php echo $msgId; ?>" data-sender-id="<?php echo $msg['sender_id']; ?>" data-receiver-id="<?php echo $msg['receiver_id']; ?>" onclick="handleMessageClick(event, this)">
++                              <div class="message <?php echo $msg_type; ?>" data-msg-id="<?php echo $msgId; ?>" data-sender-id="<?php echo $msg['sender_id']; ?>" data-receiver-id="<?php echo $msg['receiver_id']; ?>"<?php if (!empty($msg['photo_album']['id'])): ?> data-p72-album-id="<?= htmlspecialchars((string)$msg['photo_album']['id'], ENT_QUOTES, 'UTF-8') ?>" data-p72-album-index="<?= (int)$msg['photo_album']['index'] ?>" data-p72-album-total="<?= (int)$msg['photo_album']['total'] ?>"<?php endif; ?> onclick="handleMessageClick(event, this)">
+                     <?php if (isset($selected_contact['is_group']) && $selected_contact['is_group'] && $msg_type == 'received' && !$isSystemMessage): ?>
+                         <div class="msg-sender"><?php echo $msg['sender'] ?? 'Unknown'; ?></div>
+                     <?php endif; ?>
+@@ -62029,6 +62057,12 @@
+ if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', p72WatchChatVideos, {once:true});
+ else p72WatchChatVideos();
+ const p72ReactionCache = new Map();
++function p72PhotoAlbumAttrs(a) {
++    if (!a || typeof a.id !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(a.id) ||
++        !Number.isInteger(a.index) || !Number.isInteger(a.total) ||
++        a.total < 2 || a.total > 30 || a.index < 0 || a.index >= a.total) return '';
++    return ' data-p72-album-id="' + a.id + '" data-p72-album-index="' + a.index + '" data-p72-album-total="' + a.total + '"';
++}
+ function renderChatMessages(messages, chatId, chat, authoritativeReactions) {
+     const container = document.getElementById('messagesContainer');
+     if (!container) return;
+@@ -62262,7 +62296,7 @@
+             if (msg.deleted_by_ai === true) dotColor = 'reported';
+         }
+ 
+-        html += '<div class="message ' + msg_type + '" data-msg-id="' + msgId + '" data-sender-id="' + (msg.sender_id || '') + '" data-receiver-id="' + (msg.receiver_id || '') + '" onclick="handleMessageClick(event, this)">';
++        html += '<div class="message ' + msg_type + '" data-msg-id="' + msgId + '" data-sender-id="' + (msg.sender_id || '') + '" data-receiver-id="' + (msg.receiver_id || '') + '"' + p72PhotoAlbumAttrs(msg.photo_album) + ' onclick="handleMessageClick(event, this)">';
+         if (is_group_chat && msg_type === 'received' && !isSystemMessage) {
+             html += '<div class="msg-sender">' + escapeHtml(msg.sender || 'Unknown') + '</div>';
+         }
+@@ -71343,7 +71377,7 @@
+ 
+ }
+ 
+-function appendReceivedMessage(text, time, msgId, imageUrl, videoUrl, videoThumb, replyInfo, supportTyping = false) {
++function appendReceivedMessage(text, time, msgId, imageUrl, videoUrl, videoThumb, replyInfo, supportTyping = false, album = null, actualSender = null) {
+ 
+     if (selectedChatId && isChatCleared(selectedChatId)) {
+         unmarkChatAsCleared(selectedChatId);
+@@ -71355,8 +71389,13 @@
+     msgDiv.className = 'message received';
+     const finalMsgId = msgId || Date.now();
+     msgDiv.dataset.msgId = finalMsgId;
+-    msgDiv.dataset.senderId = selectedChatId;
++    msgDiv.dataset.senderId = actualSender || selectedChatId;
+     msgDiv.dataset.receiverId = currentUserId;
++    if (p72PhotoAlbumAttrs(album)) {
++        msgDiv.dataset.p72AlbumId = album.id;
++        msgDiv.dataset.p72AlbumIndex = album.index;
++        msgDiv.dataset.p72AlbumTotal = album.total;
++    }
+ 
+     msgDiv.setAttribute('onclick', 'handleMessageClick(event, this)');
+ 
+@@ -71629,7 +71668,7 @@
+                             msg.image_url,
+                             msg.video_url,
+                             msg.video_thumbnail,
+-                            msg.reply_to ? { msg_id: msg.reply_to.msg_id, sender_name: msg.reply_to.sender_name, text: msg.reply_to.text } : null, Boolean(msg.p72_support_source)
++                            msg.reply_to ? { msg_id: msg.reply_to.msg_id, sender_name: msg.reply_to.sender_name, text: msg.reply_to.text } : null, Boolean(msg.p72_support_source), msg.photo_album || null, msg.sender_id || null
+                         );
+                         scrollToBottom();
+                         
