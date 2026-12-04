@@ -44,6 +44,7 @@ public final class PushApplication extends Application implements Application.Ac
     }
     @Override public void onActivityCreated(Activity a,Bundle b){
         if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
+        VoicePlayerStyler.restoreTaskState(a,b);
         // Install the combined bird and title before the activity can draw.
         VoicePlayerStyler.showLaunchCover(a);
         // The legacy overlay can finish underneath this single branded cover.
@@ -79,6 +80,6 @@ public final class PushApplication extends Application implements Application.Ac
     }
     @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
     @Override public void onActivityStopped(Activity a){}
-    @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
+    @Override public void onActivitySaveInstanceState(Activity a,Bundle b){VoicePlayerStyler.rememberTaskState(a,b);}
     @Override public void onActivityDestroyed(Activity a){AiOfflineArchive.release(a);}
 }
