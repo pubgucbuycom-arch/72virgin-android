@@ -772,6 +772,7 @@ jobs:
           capability_probes=[]
           blank_seen=[]
           resumed_routes=[]
+          ai_all_routes=[]
           decoration_started=threading.Event()
           decoration_finished=threading.Event()
           decoration_served=[]
@@ -780,19 +781,35 @@ jobs:
               return """<aside id="qaResumeControls" style="position:fixed;left:8px;top:115px;z-index:10000;background:white;padding:4px;color:black">
                 <button id="qaEphemeral" onclick="this.textContent='Changed in memory'">Initial in-memory value</button>
                 <button id="qaArmBlank">Arm delayed blank</button>
+                <button id="qaArmCovered">Arm delayed covered view</button>
               </aside><script>
                 (function() {
                   var armed=false, hiddenAt=null;
-                  var arm=document.getElementById('qaArmBlank');
-                  arm.onclick=function(){armed=true;arm.textContent='Blank armed';};
+                  var arm=document.getElementById('qaArmBlank'),coverArm=document.getElementById('qaArmCovered');
+                  arm.onclick=function(){armed='clear';arm.textContent='Blank armed';};
+                  coverArm.onclick=function(){armed='cover';coverArm.textContent='Covered view armed';};
                   document.addEventListener('visibilitychange',function(){
                     if(!armed)return;
                     if(document.hidden){hiddenAt=Date.now();return;}
                     if(hiddenAt===null||Date.now()-hiddenAt<6000)return;
+                    var which=armed,kind="""+key+""";
                     armed=false;
-                    document.body.textContent='';
-                    document.body.style.cssText='background:white!important;color:white!important;display:block!important';
-                    fetch('/qa-delay-blank?surface='+encodeURIComponent("""+key+"""),{cache:'no-store',keepalive:true}).catch(function(){});
+                    if(which==='cover'){
+                      if(kind==='ai'){
+                        document.documentElement.classList.add('cg-restoring-chat');
+                        const css=document.createElement('style');
+                        css.textContent='html.cg-restoring-chat #mainContainer #chatContainer,html.cg-restoring-chat #mainContainer>.input-box{visibility:hidden!important}html.cg-restoring-chat #mainContainer{background:#d4d4d4!important}';
+                        document.head.append(css);
+                      }else{
+                        const mask=document.createElement('div');mask.id='qaGrayCompositor';
+                        mask.style.cssText='position:fixed;top:0;left:0;bottom:0;right:0;z-index:2147483645;background:#eef0f3';
+                        document.body.append(mask);
+                      }
+                    }else{
+                      document.body.textContent='';
+                      document.body.style.cssText='background:white!important;color:white!important;display:block!important';
+                    }
+                    fetch('/qa-delay-blank?surface='+encodeURIComponent(kind+(which==='cover'?'-covered':'')),{cache:'no-store',keepalive:true}).catch(function(){});
                   });
                 })();
               </script>"""
@@ -860,6 +877,7 @@ jobs:
                       return self.reply('text/plain','blank confirmed')
                   if host=='chat.72virgin.com':
                       path=urllib.parse.urlparse(self.path).path
+                      ai_all_routes.append(path)
                       messages={
                           '/':'AI home fixture online',
                           '/c/qa-conversation':'AI saved prompt and answer',
@@ -967,6 +985,18 @@ jobs:
                   if key=='77':
                       script+='<script>'+online_media_script+'</script>'+measure_online
                       script+='<button style="position:fixed;top:115px;right:7px;z-index:1001" onclick="location.href=\'/?chat=88\'">Open played media fixture</button>'
+                  if not key:
+                      script+="""
+                      <div id="settingsSidebarOverlay" hidden></div>
+                      <section id="settingsSidebar" hidden style="position:fixed;left:0;top:50px;bottom:0;width:210px;background:#eee;z-index:13000">
+                        <button type="button" class="close-btn" onclick="closeSettings()">Close original Settings</button><p>Main Settings drawer fixture</p>
+                      </section>
+                      <button type="button" style="position:fixed;right:4px;top:190px;z-index:1300" onclick="openSettings()">Open original Settings</button>
+                      <script>
+                        function openSettings(){for(const n of [document.getElementById('settingsSidebar'),document.getElementById('settingsSidebarOverlay')]){n.hidden=false;n.classList.add('active');}}
+                        function closeSettings(){for(const n of [document.getElementById('settingsSidebar'),document.getElementById('settingsSidebarOverlay')]){n.hidden=true;n.classList.remove('active');}}
+                      </script>"""
+                      script+=resume_controls('main')
                   if not key and not decoration_served:
                       decoration_served.append(True)
                       script+='<img width="1" height="1" style="position:fixed;bottom:0;right:0" src="/qa-launch-decoration" alt="">'
@@ -1134,6 +1164,47 @@ jobs:
               xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
               return any(marker in n.get('text','') for n in ET.fromstring(xml).iter('node'))
 
+          qa_failures=[]
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          try:
+              original_pid=adb('shell','pidof','com.virgin72.app')
+              tap('Open original Settings',button=True,seconds=18)
+              expect('Main Settings drawer fixture',seconds=15)
+              adb('shell','input','keyevent','KEYCODE_BACK')
+              expect('Live same inbox fixture',seconds=15,button=True)
+              wait_until(lambda:not marker_visible('Main Settings drawer fixture'),'Settings sidebar becomes hidden',seconds=12)
+              assert adb('shell','pidof','com.virgin72.app')==original_pid
+              print('PASS Android Back closes original Main Settings sidebar and keeps Chats open',flush=True)
+              old_routes=routes.count('')
+              tap('Arm delayed covered view',button=True,seconds=20)
+              minimize_and_resume(8)
+              wait_until(lambda:'main-covered' in blank_seen,'Main warm gray cover reproduced',seconds=14)
+              wait_until(lambda:routes.count('')==old_routes+1,'same Main Chats restored after actual flat frame',seconds=20)
+              expect('Live same inbox fixture',seconds=15,button=True)
+              tap('Initial in-memory value',button=True,seconds=14)
+              expect('Changed in memory',seconds=13,button=True)
+              assert adb('shell','pidof','com.virgin72.app')==original_pid
+              print('PASS actual gray Main Chats pixels recovered after delay without changing route or process',flush=True)
+              tap('Open AI chat fixture',button=True,seconds=20)
+              expect('AI saved prompt and answer',seconds=28)
+              prior=ai_all_routes.count('/c/qa-conversation');home=ai_all_routes.count('/')
+              tap('Arm delayed covered view',button=True,seconds=20)
+              minimize_and_resume(8)
+              wait_until(lambda:'ai-covered' in blank_seen,'SalaamGPT stalled restoring state reproduced',seconds=15)
+              wait_until(lambda:ai_all_routes.count('/c/qa-conversation')==prior+1,'same SalaamGPT restored',seconds=26)
+              assert ai_all_routes.count('/')==home
+              expect('AI saved prompt and answer',seconds=15)
+              tap('Initial in-memory value',button=True,seconds=14)
+              expect('Changed in memory',seconds=13,button=True)
+              assert adb('shell','pidof','com.virgin72.app')==original_pid
+              print('PASS stalled SalaamGPT restores the same conversation, not the AI home',flush=True)
+          except (AssertionError,subprocess.SubprocessError) as e:
+              qa_failures.append('resume/settings: '+str(e)[:300])
+              screenshot('preview-resume-settings-failure')
+              print('FAIL resume/settings: '+str(e)[:700],flush=True)
+          # Preserve the earlier media tests even when an independent resume probe fails.
+          stop()
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open main chat fixture',button=True)
@@ -1237,7 +1308,6 @@ jobs:
               print('PASS Android Back closed '+who+' fullscreen only, same chat retained',flush=True)
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Live same inbox fixture',seconds=25,button=True)
-          qa_failures=[]
           def chooser_open():
               report=adb('shell','dumpsys','activity','activities')
               return any('ChooserActivity' in line or 'IntentResolver' in line for line in report.splitlines() if 'ResumedActivity' in line or 'topResumedActivity' in line)

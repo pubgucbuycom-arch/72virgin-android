@@ -838,7 +838,8 @@ public final class VoicePlayerStyler {
         if(dismissBakedFullscreen(a))return true;
         OfflineScreen stored=savedScreen(a);
         WebView main=stored!=null&&stored.inThread?stored.offline:findWebView(a.getWindow().getDecorView());
-        if(main!=null&&((stored!=null&&stored.inThread&&stored.authorised())||inOnlineChat(main))){
+        if(main!=null&&((stored!=null&&stored.inThread&&stored.authorised())||
+                (stored==null&&(inOnlineChat(main)||socialBackScope(a,main))))){
             String expected=main.getUrl();
             final boolean[] complete={false};
             Runnable fallback=()->{
@@ -847,7 +848,7 @@ public final class VoicePlayerStyler {
                     java.util.Objects.equals(expected,main.getUrl())&&savedScreen(a)==stored)goBackFromCurrentSurface(a);
             };
             try{
-                main.evaluateJavascript("!!(window.__p72ClosePhotoViewer&&window.__p72ClosePhotoViewer())",closed->{
+                main.evaluateJavascript("(function(){\n if(window.__p72ClosePhotoViewer&&window.__p72ClosePhotoViewer())return true;\n if(!/^https:\\/\\/(?:www\\.)?72virgin\\.com$/.test(location.origin))return false;\n const sidebar=document.getElementById('settingsSidebar');\n if(!sidebar||!sidebar.classList.contains('active'))return false;\n if(typeof window.closeSettings==='function'){window.closeSettings();return true;}\n const button=sidebar.querySelector('.close-btn,[aria-label=\"Close Settings\"]');\n if(button){button.click();return true;}\n return false;\n})()",closed->{
                     if("true".equals(closed))complete[0]=true;else fallback.run();
                 });
                 MAIN.postDelayed(fallback,830L);
@@ -2006,7 +2007,7 @@ public final class VoicePlayerStyler {
     // Only retry a confirmed unrendered screen; never refresh a healthy draft.
     private static final java.util.WeakHashMap<Activity,WarmPage> WARM_PAGES=new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Activity,WarmPage> WARM_CHECKS=new java.util.WeakHashMap<>();
-    private static final String WARM_READY="(function(){\n try{\n   if(typeof isTemporary!=='undefined'&&isTemporary)return 'protect';\n   if(!document.body||document.readyState==='loading')return 'blank';\n   var b=document.body,st=getComputedStyle(b);\n   if(st.visibility==='hidden'||st.display==='none'||Number(st.opacity)===0)return 'blank';\n   if((b.innerText||'').trim().length>3)return 'ready';\n   for(var i=0,e=b.querySelectorAll('textarea,input:not([type=hidden]),button,a[href],img,video,canvas,[contenteditable=true]');i<e.length;i++){\n     var n=e[i],r=n.getBoundingClientRect(),cs=getComputedStyle(n);\n     if(r.width>1&&r.height>1&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth&&cs.visibility==='visible'&&Number(cs.opacity)!==0)return 'ready';\n   }\n }catch(_){}\n return 'blank';\n})()";
+    private static final String WARM_READY="(function(){\n try{\n   if(typeof isTemporary!=='undefined'&&isTemporary)return 'protect';\n   if(!document.body||document.readyState==='loading')return 'blank';\n   if((typeof isGeneratingResponse!=='undefined'&&isGeneratingResponse)||(typeof cgGroupBusy!=='undefined'&&cgGroupBusy))return 'protect';\n   for(var f of document.querySelectorAll('#userInput,#promptInput,textarea[placeholder],[contenteditable=true]')){\n     if(f.getClientRects().length&&String(('value' in f?f.value:f.textContent)||'').trim())return 'protect';\n   }\n   if(location.hostname==='chat.72virgin.com'&&/^\\/c\\//.test(location.pathname)&&document.getElementById('cgHeader')){\n     if(document.documentElement.classList.contains('cg-restoring-chat'))return 'blank';\n     var composer=document.querySelector('.input-box textarea,#userInput'),chat=document.getElementById('chatContainer');\n     if(!composer||!chat||!composer.getClientRects().length||!chat.getClientRects().length||getComputedStyle(composer).visibility==='hidden'||getComputedStyle(chat).visibility==='hidden')return 'blank';\n   }\n   var b=document.body,st=getComputedStyle(b);\n   if(st.visibility==='hidden'||st.display==='none'||Number(st.opacity)===0)return 'blank';\n   if((b.innerText||'').trim().length>3)return 'ready';\n   for(var i=0,e=b.querySelectorAll('textarea,input:not([type=hidden]),button,a[href],img,video,canvas,[contenteditable=true]');i<e.length;i++){\n     var n=e[i],r=n.getBoundingClientRect(),cs=getComputedStyle(n);\n     if(r.width>1&&r.height>1&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth&&cs.visibility==='visible'&&Number(cs.opacity)!==0)return 'ready';\n   }\n }catch(_){}\n return 'blank';\n})()";
     private static final String WARM_TAB="(function(){\n var e=document.querySelector('#bottomNav [data-tab].active,#bottomNav .active [data-tab],#bottomNav [data-tab][aria-selected=\"true\"],#bottomNav [data-tab][aria-current=\"page\"]');\n if(document.body&&document.body.classList.contains('feed-mode'))return 'feed';\n return e&&e.getAttribute('data-tab')||'';\n})()";
     private static final class WarmPage {
         final String url;
@@ -2014,6 +2015,8 @@ public final class VoicePlayerStyler {
         int failures;
         int ticket;
         boolean retried;
+        int drawFailures;
+        final long pausedAt=android.os.SystemClock.elapsedRealtime();
         WarmPage(String u){url=u;}
     }
     private static boolean warmSafeUrl(String url){
@@ -2034,14 +2037,15 @@ public final class VoicePlayerStyler {
     private static boolean sameWarmPage(Activity a,WebView w,WarmPage page){
         if(WARM_CHECKS.get(a)!=page||active.get()!=a||a.isDestroyed()||a.isFinishing()||!hasConnection(a)||
             savedScreen(a)!=null||OFFLINE_VIEWS.containsKey(a)||AI_OFFLINE.containsKey(a)||AiOfflineArchive.hasPanel(a)||
-            OfflineOutboxVoice.active()||findWebView(a.getWindow().getDecorView())!=w)return false;
+            OfflineOutboxVoice.active()||bakedFullscreen(a)||LAUNCH_COVERS.containsKey(a)||
+            findWebView(a.getWindow().getDecorView())!=w)return false;
         String url=w.getUrl();
         return page.url.equals(url)||url==null||"about:blank".equals(url);
     }
     private static void rememberWarmPage(Activity a,WebView w){
         WARM_CHECKS.remove(a);
         WARM_PAGES.remove(a);
-        if(!mainActivity(a)||w==null||!Boolean.TRUE.equals(LAUNCH_SEEN.get(a))||
+        if(!mainActivity(a)||w==null||!w.isAttachedToWindow()||
             LAUNCH_COVERS.containsKey(a)||savedScreen(a)!=null||AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
         String url=w.getUrl();
         if(!warmSafeUrl(url))return;
@@ -2056,6 +2060,73 @@ public final class VoicePlayerStyler {
                 });
             }catch(RuntimeException ignored){}
     }
+    private static void finishWarmHealthy(Activity a,WebView w,WarmPage page,boolean ready){
+        if(!sameWarmPage(a,w,page))return;
+        WARM_CHECKS.remove(a);
+        if(page.retried)w.invalidate();
+        if(page.retried&&ready&&!page.tab.isEmpty()&&page.url.equals(w.getUrl())){
+            String tab=org.json.JSONObject.quote(page.tab);
+            try{w.evaluateJavascript("(function(t){var n=document.querySelector('#bottomNav [data-tab=\\\"'+t+'\\\"]');if(n)n.click();})("+tab+");",null);}
+            catch(RuntimeException ignored){}
+        }
+    }
+    private static void nudgeWarmSurface(Activity a,WebView w,WarmPage page){
+        if(!sameWarmPage(a,w,page))return;
+        if(w.getVisibility()!=View.VISIBLE)w.setVisibility(View.VISIBLE);
+        w.requestLayout();w.postInvalidateOnAnimation();
+        if(w.getParent() instanceof View)((View)w.getParent()).postInvalidateOnAnimation();
+    }
+    @android.annotation.TargetApi(26)
+    private static final class WarmSurface26 {
+        static void inspect(Activity a,WebView w,WarmPage p,int ticket){
+            if(ticket!=p.ticket||!sameWarmPage(a,w,p))return;
+            final boolean[] done={false}, requested={false};
+            Runnable unknown=()->{
+                if(done[0])return;done[0]=true;
+                if(ticket==p.ticket&&sameWarmPage(a,w,p))finishWarmHealthy(a,w,p,true);
+            };
+            Runnable sample=()->{
+                if(requested[0]||done[0]||ticket!=p.ticket||!sameWarmPage(a,w,p))return;
+                requested[0]=true;
+                if(!a.hasWindowFocus()||!w.isShown()||w.getWidth()<80||w.getHeight()<100){unknown.run();return;}
+                if((a.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0){unknown.run();return;}
+                final int[] xy=new int[2];w.getLocationInWindow(xy);
+                View bounds=a.getWindow().getDecorView();
+                android.graphics.Rect r=new android.graphics.Rect(Math.max(0,xy[0]+2),Math.max(0,xy[1]+2),
+                    Math.min(bounds.getWidth(),xy[0]+w.getWidth()-2),Math.min(bounds.getHeight(),xy[1]+w.getHeight()-2));
+                if(r.width()<70||r.height()<90){unknown.run();return;}
+                final android.graphics.Bitmap pixels;
+                try{pixels=android.graphics.Bitmap.createBitmap(24,48,android.graphics.Bitmap.Config.ARGB_8888);}
+                catch(RuntimeException|OutOfMemoryError e){unknown.run();return;}
+                try{
+                    android.view.PixelCopy.request(a.getWindow(),r,pixels,result->{
+                        if(done[0]||ticket!=p.ticket||!sameWarmPage(a,w,p)){pixels.recycle();return;}
+                        if(result!=android.view.PixelCopy.SUCCESS){pixels.recycle();unknown.run();return;}
+                        int w0=pixels.getWidth(),h0=pixels.getHeight();
+                        int base=pixels.getPixel(w0/2,h0/2),colored=0,substantial=0;
+                        int br=android.graphics.Color.red(base),bg=android.graphics.Color.green(base),bb=android.graphics.Color.blue(base);
+                        for(int yy=0;yy<h0;yy++)for(int xx=0;xx<w0;xx++){
+                            int c=pixels.getPixel(xx,yy),d=Math.max(Math.abs(br-android.graphics.Color.red(c)),
+                                Math.max(Math.abs(bg-android.graphics.Color.green(c)),Math.abs(bb-android.graphics.Color.blue(c))));
+                            if(d>14)colored++;if(d>42)substantial++;
+                        }
+                        pixels.recycle();done[0]=true;
+                        // Only an almost completely flat actual frame counts as blank.
+                        if(colored>=26||substantial>=14){p.drawFailures=0;finishWarmHealthy(a,w,p,true);return;}
+                        if(++p.drawFailures==1){nudgeWarmSurface(a,w,p);scheduleWarmProbe(a,w,p,650);return;}
+                        warmResult(a,w,p,ticket,"\"blank\"");
+                    },MAIN);
+                    MAIN.postDelayed(unknown,1350);
+                }catch(RuntimeException e){pixels.recycle();unknown.run();}
+            };
+            try{
+                w.postVisualStateCallback(ticket,new WebView.VisualStateCallback(){
+                    @Override public void onComplete(long id){MAIN.postDelayed(sample,110);}
+                });
+            }catch(RuntimeException ignored){}
+            MAIN.postDelayed(sample,850);
+        }
+    }
     private static void warmResult(Activity a,WebView w,WarmPage page,int ticket,String value){
         if(page.ticket!=ticket)return;
         ++page.ticket;
@@ -2063,13 +2134,14 @@ public final class VoicePlayerStyler {
             if(WARM_CHECKS.get(a)==page)WARM_CHECKS.remove(a);
             return;
         }
-        if("\"ready\"".equals(value)||"\"protect\"".equals(value)){
-            WARM_CHECKS.remove(a);
-            if(page.retried)w.invalidate();
-            if(page.retried&&"\"ready\"".equals(value)&&!page.tab.isEmpty()&&page.url.equals(w.getUrl())){
-                String tab=org.json.JSONObject.quote(page.tab);
-                w.evaluateJavascript("(function(t){var n=document.querySelector('#bottomNav [data-tab=\"'+t+'\"]');if(n)n.click();})("+tab+");",null);
-            }
+        boolean ready="\"ready\"".equals(value),protectedDraft="\"protect\"".equals(value);
+        if(ready||protectedDraft){
+            long pausedFor=resumedAt-page.pausedAt;
+            if(pausedFor>=2400&&protectedDraft)nudgeWarmSurface(a,w,page);
+            if(ready&&pausedFor>=2400&&android.os.Build.VERSION.SDK_INT>=26){
+                if(!w.isShown()&&page.drawFailures==0){page.drawFailures++;nudgeWarmSurface(a,w,page);scheduleWarmProbe(a,w,page,550);}
+                else WarmSurface26.inspect(a,w,page,page.ticket);
+            }else finishWarmHealthy(a,w,page,ready);
             return;
         }
         if(++page.failures<(page.retried?4:2)){
