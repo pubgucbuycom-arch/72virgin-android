@@ -56,7 +56,7 @@ final class AiOfflineArchive {
         final WebView original;
         final int oldA11y;
         android.view.ViewTreeObserver.OnGlobalLayoutListener layout;
-        String beforeSettings="/";
+        String beforeSettings="/", beforeEdit="/profile";
         JSONObject settingsChrome,aiChrome;
         String aiRoute="/",beforeTemporary="/";
         volatile boolean imageOpen;
@@ -747,16 +747,10 @@ final class AiOfflineArchive {
         }
         if(!settingsRoute(p.route))return false;
         boolean toAi="/settings".equals(p.route);
-        String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?"/profile":"/settings";
+        String next=toAi?p.beforeSettings:"/profile/edit".equals(p.route)?p.beforeEdit:"/settings";
         JSONObject data=replay(a,p.owner,next,p.settingsChrome);
-        if(data==null&&toAi&&!"/".equals(next)){
-            next="/";
-            data=read(a,p.owner,next);
-        }
-        if(data==null&&toAi&&p.aiChrome!=null){
-            next=p.aiRoute;
-            data=p.aiChrome;
-        }
+        if(toAi&&data==null&&p.aiChrome!=null&&next.equals(p.aiRoute))data=p.aiChrome;
+        if(toAi&&data==null&&"/".equals(next)&&p.aiChrome!=null&&"/".equals(p.aiRoute))data=p.aiChrome;
         if(data!=null)showPage(a,p,next,data);
         else Toast.makeText(a,"Open AI chat online once to save it",Toast.LENGTH_SHORT).show();
         return true;
@@ -771,6 +765,10 @@ final class AiOfflineArchive {
         else Toast.makeText(a,"Open AI chat online once to save it",Toast.LENGTH_SHORT).show();
     }
     private static void showPage(Activity a,Panel panel,String route,JSONObject j){
+        if("/profile/edit".equals(route)){
+            if("/settings/account".equals(panel.route)||"/profile".equals(panel.route))panel.beforeEdit=panel.route;
+            else if(panel.route==null)panel.beforeEdit="/profile";
+        }
         if(settingsRoute(route)&&panel.route!=null&&!settingsRoute(panel.route)&&!"/temporary".equals(panel.route))
             panel.beforeSettings=panel.route;
         else if(settingsRoute(route)&&panel.route==null){

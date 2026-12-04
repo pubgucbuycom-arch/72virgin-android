@@ -785,12 +785,14 @@ public final class VoicePlayerStyler {
         return inOnlineChat(web)||inOwnProfile(a,web)||socialBackScope(a,web);
     }
     private static final java.util.WeakHashMap<Activity,Long> AI_ONLINE_BACK=new java.util.WeakHashMap<>();
+    private static final String STABLE_AI_SETTINGS_BACK="(function(){\n const sub=location.hostname==='chat.72virgin.com';\n if(!sub||location.protocol!=='https:'||window.__p72StableAiSettingsBack)return;\n const p=()=>location.pathname.replace(/\\/+$/,'')||'/';\n const safePath=x=>typeof x==='string'&&/^\\/(?:c\\/[A-Za-z0-9_-]{1,160}|groups(?:\\/[A-Za-z0-9_-]{1,160})?|temporary|work|notebook(?:\\/[A-Za-z0-9_-]{1,160})?|image(?:\\?id=[A-Za-z0-9_-]{1,160})?)?$/.test(x);\n const safeSection=x=>/^\\/settings(?:\\/(?:account|billing|personalization|general|appearance|usage|voice|keyboard|security|data-controls))?$/.test(x)||x==='/profile'||x==='/profile/edit';\n function withoutRouting(action){\n   if(typeof cgRouteRestoring==='undefined')return false;\n   const previous=cgRouteRestoring;\n   cgRouteRestoring=true;\n   try{action();return true;}finally{cgRouteRestoring=previous;}\n }\n function replace(path,tab){\n   const s=Object.assign({},history.state||{});\n   delete s.cgView;delete s.p72WebSettingsEntry;delete s.p72SettingsParent;delete s.p72Settings;\n   if(tab)s.p72Settings=tab;\n   history.replaceState(s,'',path);\n   document.documentElement.classList.toggle('cg-initial-home',path==='/');\n }\n window.__p72StableAiSettingsBack=()=>{\n   const where=p(),full=document.getElementById('cgFull');\n   const dialog=[...document.querySelectorAll('dialog#cgAccountDialog[open],dialog.p72AccountConfirm[open]')].pop();\n   if(dialog&&typeof dialog.close==='function'){dialog.close();return true;}\n   if(!safeSection(where)||!full||full.hidden||full.getClientRects().length===0)return false;\n   if(typeof window.cgFullOpen!=='function'||typeof window.cgFullClose!=='function')return false;\n   const edit=full.querySelector('#cgEditPanel #cgEditCancel');\n   if(where==='/profile/edit'||edit){\n     const declared=(history.state||{}).p72Settings;\n     const title=full.querySelector('.p72AppTop span')?.textContent?.trim();\n     const parent=declared==='Account'||title==='Account'?'Account':'Profile';\n     if(!withoutRouting(()=>{if(edit)edit.click();window.cgFullOpen(parent);}))return false;\n     replace(parent==='Account'?'/settings/account':'/profile',parent);return true;\n   }\n   if(where!=='/settings'){\n     if(!withoutRouting(()=>window.cgFullOpen('Settings')))return false;\n     replace('/settings','Settings');return true;\n   }\n   let previous=typeof window.cgActivePath==='function'?window.cgActivePath():'';\n   if(!safePath(previous))return false;\n   if(!withoutRouting(()=>window.cgFullClose()))return false;\n   replace(previous,'');\n   return true;\n };\n document.addEventListener('click',e=>{\n   if(!e.isTrusted||!e.target||typeof e.target.closest!=='function'||!e.target.closest('#cgFull .p72AppTop > button[aria-label=\"Back\"]'))return;\n   if(window.__p72StableAiSettingsBack()){e.preventDefault();e.stopImmediatePropagation();}\n },true);\n})()";
     private static final String AI_ONLINE_SETTINGS_BACK=
         "(function(){"+
         "try {"+
         "var h=location.hostname,p=location.pathname.replace(/\\/+$/,'')||'/';"+
         "if(location.protocol!=='https:'||(h!=='chat.72virgin.com'&&!((h==='72virgin.com'||h==='www.72virgin.com')&&p==='/chat')))return false;"+
         "if(typeof window.p72HandleViewerBack==='function'&&window.p72HandleViewerBack())return true;"+
+        "if(typeof window.__p72StableAiSettingsBack==='function'&&window.__p72StableAiSettingsBack())return true;"+
         "var full=document.getElementById('cgFull');"+
         "if(!full||full.hidden||full.getClientRects().length===0)return false;"+
         "var edit=full.querySelector('#cgEditPanel #cgEditCancel');"+
@@ -814,7 +816,7 @@ public final class VoicePlayerStyler {
         final long ticket=now+1200L;
         AI_ONLINE_BACK.put(a,ticket);
         try{
-            web.evaluateJavascript(AI_ONLINE_SETTINGS_BACK,result->{
+            web.evaluateJavascript(STABLE_AI_SETTINGS_BACK+";\n"+AI_ONLINE_SETTINGS_BACK,result->{
                 Long current=AI_ONLINE_BACK.get(a);
                 if(current==null||current.longValue()!=ticket)return;
                 AI_ONLINE_BACK.remove(a);
@@ -1826,7 +1828,10 @@ public final class VoicePlayerStyler {
                         String url=w.getUrl();
                         String aiMode=aiSurface(url);
                         if(mainActivity(a)&&hasConnection(a)&&!aiMode.isEmpty()&&!LAUNCH_COVERS.containsKey(a)&&
-                            !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a))AiOfflineArchive.capture(a,w,aiMode);
+                            !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a)){
+                            if(url!=null&&url.startsWith("https://chat.72virgin.com/"))w.evaluateJavascript(STABLE_AI_SETTINGS_BACK,null);
+                            AiOfflineArchive.capture(a,w,aiMode);
+                        }
                         if(injection!=null && url!=null && (url.startsWith("https://72virgin.com/") ||
                                         url.equals("https://72virgin.com") ||
                                         url.startsWith("https://www.72virgin.com/"))){

@@ -919,6 +919,32 @@ jobs:
                       if path=='/c/qa-conversation':
                           resumed_routes.append(('ai',self.path))
                           html+=resume_controls('ai')
+                          html+="""
+                          <button type="button" style="position:fixed;right:5px;top:175px;z-index:12000" onclick="cgFullOpen('Settings')">Open all AI settings</button>
+                          <button type="button" id="qaDraftButton" style="position:fixed;right:5px;top:212px;z-index:12000" onclick="document.getElementById('userInput').value='Unsent AI test draft';this.textContent='Unsent draft set'">Set unsent draft</button>
+                          <script>
+                          let cgRouteRestoring=false;
+                          const qaPaths={'Account':'account','Billing':'billing','Personalization':'personalization','General':'general','Appearance':'appearance','Usage':'usage','Voice':'voice','Keyboard':'keyboard','Security and login':'security','Data controls':'data-controls','Profile':'profile'};
+                          const qaFull=document.getElementById('cgFull');
+                          window.cgActivePath=()=>'/c/qa-conversation';
+                          window.cgFullOpen=function(title){
+                            if(!cgRouteRestoring){const route=title==='Settings'?'/settings':title==='Profile'?'/profile':'/settings/'+qaPaths[title];history.pushState({p72Settings:title},'',route);}
+                            qaFull.hidden=false;
+                            qaFull.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:white;z-index:16000;padding:12px;overflow:auto';
+                            qaFull.innerHTML='<header class="p72AppTop"><button aria-label="Back" type="button">←</button><span>AI section '+title+'</span></header>';
+                            if(title==='Settings')for(const name in qaPaths){
+                              const b=document.createElement('button');b.type='button';b.textContent='AI settings '+name;
+                              b.onclick=()=>cgFullOpen(name);qaFull.append(b);
+                            }
+                            if(title==='Account'||title==='Profile'){
+                              const b=document.createElement('button');b.textContent='AI fixture edit profile';b.type='button';
+                              b.onclick=()=>{history.pushState({p72Settings:title,cgView:'Edit profile'},'','/profile/edit');
+                                const e=document.createElement('aside');e.id='cgEditPanel';e.innerHTML='<button id="cgEditCancel">Cancel</button>';
+                                e.firstChild.onclick=()=>{if(!cgRouteRestoring)history.pushState({},'','/profile');e.remove();};qaFull.append(e);};qaFull.append(b);
+                            }
+                          };
+                          window.cgFullClose=()=>{if(!cgRouteRestoring)history.pushState({},'','/');qaFull.hidden=true;};
+                          </script>"""
                       return self.reply('text/html',html)
                   q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                   if self.path.startswith('/api'):
@@ -1203,6 +1229,36 @@ jobs:
               qa_failures.append('resume/settings: '+str(e)[:300])
               screenshot('preview-resume-settings-failure')
               print('FAIL resume/settings: '+str(e)[:700],flush=True)
+          # Every Settings section must have only the two intended Back steps.
+          stop()
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          try:
+              tap('Open AI chat fixture',button=True,seconds=20)
+              expect('AI saved prompt and answer',seconds=25)
+              tap('Set unsent draft',button=True,seconds=14)
+              ai_route_baseline=len(ai_all_routes)
+              for section in ['Account','Billing','Personalization','General','Appearance','Usage','Voice','Keyboard','Security and login','Data controls','Profile']:
+                  tap('Open all AI settings',button=True,seconds=18)
+                  tap('AI settings '+section,button=True,seconds=15)
+                  expect('AI section '+section,seconds=15)
+                  if section in ('Account','Profile'):
+                      tap('AI fixture edit profile',button=True,seconds=12)
+                      expect('Cancel',seconds=10,button=True)
+                      adb('shell','input','keyevent','KEYCODE_BACK')
+                      expect('AI section '+section,seconds=12)
+                      wait_until(lambda:not marker_visible('Cancel'),'Edit is closed',seconds=10)
+                  adb('shell','input','keyevent','KEYCODE_BACK')
+                  expect('AI section Settings',seconds=12)
+                  adb('shell','input','keyevent','KEYCODE_BACK')
+                  expect('AI saved prompt and answer',seconds=12)
+                  expect('Unsent draft set',button=True,seconds=12)
+                  assert len(ai_all_routes)==ai_route_baseline,(section,ai_all_routes)
+              print('PASS all eleven SalaamGPT Settings Back routes, nested Edit and preserved same live draft/chat',flush=True)
+          except (AssertionError,subprocess.SubprocessError) as e:
+              qa_failures.append('AI settings navigation: '+str(e)[:300])
+              screenshot('preview-all-ai-settings-failure')
+              print('FAIL AI settings navigation: '+str(e)[:700],flush=True)
           # Preserve the earlier media tests even when an independent resume probe fails.
           stop()
           start()
