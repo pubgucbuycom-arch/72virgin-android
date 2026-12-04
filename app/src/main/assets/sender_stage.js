@@ -101,7 +101,7 @@
       e.timer=setTimeout(()=>{if(pending.get(k)===e)pending.delete(k);},330000);
     }
     try{
-      const result=original.apply(this,arguments);
+      const result=(window.__p72MediaSends?.video||original).apply(this,arguments);
       const xhr=e&&window._activeUploads&&window._activeUploads[String(tempId)]&&window._activeUploads[String(tempId)].xhr;
       if(xhr&&typeof xhr.addEventListener==='function')xhr.addEventListener('load',()=>{
         try{
@@ -116,6 +116,7 @@
     catch(err){if(e){pending.delete(String(tempId));clearTimeout(e.timer);}throw err;}
   };
   window.__p72SenderStage={
+    originalVideo:original,
     confirmed(tempId,info){
       const chat=route(), id=String(info&&info.id||''), url=mediaURL(info&&info.url);
       if(!chatOk(chat)||!idOk(id)||!url||!info||info.chat!==chat)return false;
