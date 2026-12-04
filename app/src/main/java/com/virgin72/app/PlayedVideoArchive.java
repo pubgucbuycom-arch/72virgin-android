@@ -40,7 +40,7 @@ final class PlayedVideoArchive {
         final String key;
         volatile boolean gallery;
         volatile int percent=-1;
-        volatile String state="downloading";
+        volatile String state="downloading",path="";
         Job(String k,boolean g){key=k;gallery=g;}
     }
 
@@ -129,7 +129,9 @@ final class PlayedVideoArchive {
                 // A tap can join an in-flight watched-video fetch; export the same private bytes once.
                 synchronized(LOCK){if(!j.gallery){j.state="ready";RUNNING.remove(token);return;}}
                 j.state="saving";
-                j.state=export(ctx,owner,chat,id,kind,saved,k,dest)?"saved":"gallery_unavailable";
+                boolean exported=export(ctx,owner,chat,id,kind,saved,k,dest);
+                if(exported)j.path=linkedGalleryPath(ctx,owner,k);
+                j.state=exported?"saved":"gallery_unavailable";
             }catch(Exception ex){j.state=saved==null?"not_saved":"gallery_unavailable";}
             finally{synchronized(LOCK){
                 if(RUNNING.get(token)==j)RUNNING.remove(token);
@@ -148,7 +150,7 @@ final class PlayedVideoArchive {
                 if(!ID.matcher(id).matches()||(!"image".equals(kind)&&!"video".equals(kind)))continue;
                 Job j=STATUS.get(owner+key(chat,id,kind));
                 if(j!=null)try{
-                    out.put(new JSONObject().put("id",id).put("kind",kind).put("state",j.state).put("percent",j.percent));
+                    out.put(new JSONObject().put("id",id).put("kind",kind).put("state",j.state).put("percent",j.percent).put("path",j.path));
                 }catch(JSONException ignored){}
             }
         }
@@ -208,6 +210,30 @@ final class PlayedVideoArchive {
         }finally{if(temp!=null)temp.delete();h.disconnect();}
     }
 
+    private static String linkedGalleryPath(Context c,String owner,String k){
+        String known=c.getSharedPreferences("p72_gallery_v1",Context.MODE_PRIVATE).getString(owner+k,"");
+        if(known.isEmpty())return "";
+        try(android.database.Cursor cursor=c.getContentResolver().query(Uri.parse(known),new String[]{MediaStore.MediaColumns.RELATIVE_PATH},null,null,null)){
+            if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))return cursor.getString(0).replaceAll("/+$","");
+        }catch(RuntimeException ignored){}
+        return "";
+    }
+    private static boolean verifyGalleryFile(ContentResolver resolver,Uri uri,long expected){
+        if(expected<=0)return false;
+        try(android.database.Cursor c=resolver.query(uri,new String[]{MediaStore.MediaColumns.IS_PENDING,MediaStore.MediaColumns.SIZE},null,null,null)){
+            if(c==null||!c.moveToFirst()||c.getInt(0)!=0)return false;
+            try(android.os.ParcelFileDescriptor f=resolver.openFileDescriptor(uri,"r")){
+                if(f==null)return false;
+                long actual=f.getStatSize();
+                return actual>=0?actual==expected:c.getLong(1)==expected;
+            }
+        }catch(Exception e){return false;}
+    }
+    private static String galleryMessage(Context c,String owner,String k,boolean success){
+        if(!success)return "Could not save to Files";
+        String path=linkedGalleryPath(c,owner,k);
+        return path.isEmpty()?"Saved to Gallery":"Saved to Gallery · "+path;
+    }
     private static boolean export(Context c,String owner,String chat,String id,String kind,File file,String k,URL source){
         if(Build.VERSION.SDK_INT<29||!scope(c,owner,chat,id))return false;
         SharedPreferences p=c.getSharedPreferences("p72_gallery_v1",Context.MODE_PRIVATE);
@@ -217,7 +243,7 @@ final class PlayedVideoArchive {
             Uri known=Uri.parse(prior);
             try(android.database.Cursor cursor=resolver.query(known,new String[]{MediaStore.MediaColumns.IS_PENDING},null,null,null)){
                 if(cursor!=null&&cursor.moveToFirst()){
-                    if(cursor.getInt(0)==0&&scope(c,owner,chat,id))return true;
+                    if(cursor.getInt(0)==0&&verifyGalleryFile(resolver,known,file.length())&&scope(c,owner,chat,id))return true;
                     if(cursor.getInt(0)==1&&resolver.delete(known,null,null)!=1)return false;
                 }
             }catch(Exception ignored){}
@@ -232,7 +258,7 @@ final class PlayedVideoArchive {
             ContentValues values=new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME,part+"-"+k.substring(0,8)+"."+ext);
             values.put(MediaStore.MediaColumns.MIME_TYPE,mime(t));
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH,("video".equals(kind)?Environment.DIRECTORY_MOVIES:Environment.DIRECTORY_PICTURES)+"/72Virgin");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DCIM+"/72Virgin");
             values.put(MediaStore.MediaColumns.IS_PENDING,1);
             Uri album="video".equals(kind)?MediaStore.Video.Media.EXTERNAL_CONTENT_URI:MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
             added=resolver.insert(album,values);if(added==null)return false;
@@ -244,7 +270,7 @@ final class PlayedVideoArchive {
             }
             if(!scope(c,owner,chat,id))return false;
             ContentValues done=new ContentValues();done.put(MediaStore.MediaColumns.IS_PENDING,0);
-            if(resolver.update(added,done,null,null)<1)return false;
+            if(resolver.update(added,done,null,null)<1||!verifyGalleryFile(resolver,added,file.length()))return false;
             added=null;return true;
         }catch(Exception ex){return false;}
         finally{if(added!=null)try{if(resolver.delete(added,null,null)>0)p.edit().remove(pref).apply();}catch(RuntimeException ignored){}}
@@ -283,7 +309,7 @@ final class PlayedVideoArchive {
                 }
                 if(!share&&original!=null){
                     final boolean ok=export(ctx,owner,chat,id,"image",original,k,url);
-                    a.runOnUiThread(()->result.finish(ok?"Saved to Gallery":"Could not save to Files"));return;
+                    a.runOnUiThread(()->result.finish(galleryMessage(ctx,owner,k,ok)));return;
                 }
                 File cache=new File(ctx.getCacheDir(),"uploads");
                 if(!cache.isDirectory()&&!cache.mkdirs())throw new IOException("Photo cache unavailable");
@@ -302,7 +328,7 @@ final class PlayedVideoArchive {
                 }
                 if(!share){
                     boolean ok=export(ctx,owner,chat,id,"image",file,k,url);file.delete();
-                    a.runOnUiThread(()->result.finish(ok?"Saved to Gallery":"Could not save to Files"));return;
+                    a.runOnUiThread(()->result.finish(galleryMessage(ctx,owner,k,ok)));return;
                 }
                 final File granted=file;
                 final Uri uri=Uri.parse("content://"+ctx.getPackageName()+".fileprovider/files/"+Uri.encode(granted.getName()));

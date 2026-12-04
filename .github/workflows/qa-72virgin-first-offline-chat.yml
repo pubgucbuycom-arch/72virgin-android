@@ -608,7 +608,7 @@ jobs:
                   photos+='<div class="message '+side+'" data-msg-id="'+msg+'"><img class="image-attachment" alt="'+name+'" style="width:100px;height:auto;border-radius:9px" src="/uploads/qa-owned.png"></div>'
               seed=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+photos,seed,count=1)
               js="""
-              const selectedChatId='93';document.getElementById('messagesContainer').dataset.p72Chat=selectedChatId;
+              const selectedChatId='93',currentUserId='4242';document.getElementById('messagesContainer').dataset.p72Chat=selectedChatId;
               document.getElementById('chatHeaderName').textContent='Photo viewer chat fixture';
               const reactionBar=document.getElementById('globalReactionBar');let activeReaction=null;
               function startReplyToMessage(row,id){
@@ -622,8 +622,14 @@ jobs:
                 if(!button||!activeReaction)return;
                 const id=activeReaction.dataset.msgId;
                 const body=new URLSearchParams({toggle_reaction:'1',chat_id:selectedChatId,message_id:id,reaction:button.dataset.reaction});
+                const row=activeReaction;
                 fetch('/api?toggle_reaction=1',{method:'POST',body}).then(r=>r.json()).then(j=>{
-                  if(j.success)document.getElementById('qaReplyQuote').textContent='Reaction saved '+id;
+                  if(j.success){
+                    let badge=row.querySelector('.message-reactions');
+                    if(!badge){badge=document.createElement('span');badge.className='message-reactions';row.append(badge);}
+                    badge.dataset.reactions=JSON.stringify([{user_id:'9999',reaction:'🔥'},{user_id:currentUserId,reaction:button.dataset.reaction}]);
+                    document.getElementById('qaReplyQuote').textContent='Reaction saved '+id;
+                  }
                 });
               };
               """
@@ -1253,6 +1259,7 @@ jobs:
                   tap('Show photo controls',seconds=12)
                   tap('React Love' if msg=='9311' else 'React Thanks',seconds=12)
                   wait_until(lambda:(msg,emoji) in viewer_reactions,'real photo reaction on '+msg,seconds=12)
+                  expect('Your reaction: '+('Love' if msg=='9311' else 'Thanks'),seconds=12)
                   tap('Reply to photo',seconds=12)
                   expect('Quoted photo '+msg,seconds=12)
                   tap('Quoted photo '+msg,seconds=12)
@@ -1341,21 +1348,49 @@ jobs:
           wait_until(lambda:len(gallery_ids()-before_gallery)==1,'one published Gallery image',seconds=25)
           image_uri=gallery_root+'/'+next(iter(gallery_ids()-before_gallery))
           assert subprocess.check_output(('adb','exec-out','content','read','--uri',image_uri),timeout=20)==gallery_photo
+          assert 'DCIM/72Virgin/' in adb('shell','content','query','--uri',image_uri,'--projection','relative_path:is_pending'),image_uri
           one_gallery=gallery_ids()
           tap('Download image to Files')
           expect('Saved to Gallery',seconds=20)
           assert gallery_ids()==one_gallery,'Repeat save added duplicate Gallery row'
           print('PASS received image trusted tap, measured progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
           # A trusted tap on received VIDEO, separate from the automatically archived watched sample.
+          def download_through_original_video_menu():
+              video=expect('Fixture video 8804',seconds=22)
+              bounds=list(map(int,re.findall(r'\d+',video.get('bounds',''))))
+              assert len(bounds)==4 and bounds[2]-bounds[0]>55 and bounds[3]-bounds[1]>40,bounds
+              x1,y1,x2,y2=bounds
+              # Original Chromium overlay controls can disappear. Show them in the center,
+              # then tap the native accessible overflow (or the same physical slot on v83).
+              adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2))
+              adb('shell','uiautomator','dump','/sdcard/qa-native-video-menu.xml')
+              doc=ET.fromstring(adb('exec-out','cat','/sdcard/qa-native-video-menu.xml'))
+              overflow=[]
+              for n in doc.iter('node'):
+                  label=(n.get('text','')+' '+n.get('content-desc','')).casefold()
+                  if 'more media controls' in label or 'more options' in label:
+                      box=list(map(int,re.findall(r'\d+',n.get('bounds',''))))
+                      if len(box)==4 and x1<=(box[0]+box[2])//2<=x2 and y1<=(box[1]+box[3])//2<=y2:overflow.append(box)
+              if overflow:
+                  p=overflow[0];x,y=(p[0]+p[2])//2,(p[1]+p[3])//2
+              else:
+                  x,y=x2-18,y2-35
+              adb('shell','input','tap',str(x),str(y))
+              target=expect('Download',seconds=10)
+              assert target.get('text','').strip()=='Download' or target.get('content-desc','').strip()=='Download',target.attrib
+              button=list(map(int,re.findall(r'\d+',target.get('bounds',''))))
+              assert len(button)==4 and button[2]>button[0]
+              adb('shell','input','tap',str((button[0]+button[2])//2),str((button[1]+button[3])//2))
           video_album='content://media/external_primary/video/media'
           before_video=gallery_ids(video_album)
-          tap('Download video to Files',seconds=20)
+          download_through_original_video_menu()
           wait_until(visible_download_percent,'measured received video download percentage',seconds=18)
           wait_until(lambda:len(gallery_ids(video_album)-before_video)==1,'one published Gallery video',seconds=30)
           saved_videos=gallery_ids(video_album)
           video_uri=video_album+'/'+next(iter(saved_videos-before_video))
           assert subprocess.check_output(('adb','exec-out','content','read','--uri',video_uri),timeout=20)==qa_played_assets['qa-video-gallery.mp4'][1]
-          tap('Download video to Files',seconds=20)
+          assert 'DCIM/72Virgin/' in adb('shell','content','query','--uri',video_uri,'--projection','relative_path:is_pending'),video_uri
+          download_through_original_video_menu()
           time.sleep(2)
           assert gallery_ids(video_album)==saved_videos,'Repeat video tap added duplicate Gallery row'
           current=adb('shell','dumpsys','activity','activities')
