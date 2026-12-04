@@ -607,7 +607,7 @@ public final class VoicePlayerStyler {
     private static boolean socialHistoryUrl(String url){
         if(!ownsMainDocument(url))return false;
         String path=android.net.Uri.parse(url).getPath();
-        return path!=null&&path.matches("/(?:index\.php|feed|notifications|status|calls)?/?");
+        return path!=null&&path.matches("/(?:index[.]php|feed|notifications|status|calls)?/?");
     }
     private static final String CLOSE_PROFILE_PANE="(function(){return !!(window.__p72ProfilePane&&window.__p72ProfilePane.dismiss());})()";
     private static void leaveProfile(Activity a,WebView web){
