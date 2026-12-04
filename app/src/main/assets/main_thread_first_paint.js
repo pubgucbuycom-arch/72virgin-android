@@ -334,7 +334,7 @@
  if(proto&&descriptor?.get&&descriptor?.set&&!Object.prototype.hasOwnProperty.call(proto,'preload'))try{
    Object.defineProperty(proto,'preload',{configurable:true,enumerable:descriptor.enumerable,get:descriptor.get,
      set(value){
-       const s=states.get(this),key=this.matches(selector)&&file(this);
+       const s=states.get(this),key=(s||this.matches(selector))&&file(this);
        return descriptor.set.call(this,key&&this.paused&&!this.currentTime&&
            !(s&&s.key===key&&s.interacted)?'none':value);
      }});
@@ -355,11 +355,27 @@
    // Keep the browser's actual native Play, seek, fullscreen and overflow controls.
    // Reopen must not start a metadata download just because a video tile rendered.
    if(v.preload!=='none')v.preload='none';
-   if(v.networkState===2&&v.readyState===0&&!state.reset){
+   if(v.readyState===0&&!state.reset){
       state.reset=true;
-      // Initial server-rendered markup may already have queued metadata.
-      // Cancel it before the next paint; this video has not been activated.
-      try{v.load();}catch(_){}
+      // Chromium can mount its loading panel briefly even for preload=none.
+      // Let native source selection settle before exposing its original controls.
+      // Never call load() here: it would start another idle metadata request.
+      const direct=v.getAttribute('src');
+      v.controls=false;
+      try{
+        if(v.networkState===2){
+          v.setAttribute('src','');
+          if(direct===null)v.removeAttribute('src');else v.setAttribute('src',direct);
+        }
+      }finally{
+        let done=false;
+        const restore=()=>{
+          if(done)return;done=true;
+          v.controls=true;
+        };
+        requestAnimationFrame(()=>requestAnimationFrame(restore));
+        setTimeout(restore,70);
+      }
    }
    if(!v.parentElement.hasAttribute('data-p72-idle-first-play'))
       v.parentElement.setAttribute('data-p72-idle-first-play','');
@@ -403,7 +419,7 @@
  }
  document.addEventListener('play',e=>{
    const v=e.target,s=v&&states.get(v);
-   if(s&&v.matches(selector)&&s.key===file(v))clear(v,s);
+   if(s&&s.key===file(v))clear(v,s);
  },true);
  if(document.readyState==='loading'){
    const root=new MutationObserver(()=>{mount();if(current)root.disconnect();});

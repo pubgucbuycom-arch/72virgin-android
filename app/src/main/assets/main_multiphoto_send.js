@@ -57,7 +57,7 @@ const v=j.result, esc=window.escapeHtml||((s)=>{const el=document.createElement(
 let out='';
 if(j.reply)out='<div class="msg-quoted" onclick="event.stopPropagation();jumpToQuotedMessage(\''+j.reply.msg_id+'\')"><div class="msg-quoted-bar"></div><div class="msg-quoted-body"><span class="msg-quoted-name">'+esc(j.reply.sender_name)+'</span><span class="msg-quoted-text">'+esc(j.reply.text)+'</span></div></div>';
 if(v.image)out+='<img src="'+v.image+'" alt="Image" loading="lazy" onclick="openLightbox(\''+v.image+'\',\'image\')" style="max-width:100%;max-height:400px;width:auto;height:auto;border-radius:12px;display:block;margin:4px 0;object-fit:contain;">';
-if(v.video)out+='<div class="video-wrapper" style="max-width:100%;border-radius:12px;margin:4px 0;overflow:hidden;position:relative;background:#1a1a2e;display:flex;align-items:center;justify-content:center;"><video controls preload="metadata" poster="'+v.thumb+'" style="max-width:100%;max-height:400px;width:auto;height:auto;border-radius:12px;display:block;background:#1a1a2e;"><source src="'+v.video+'" type="'+j.mime+'"></video></div>';
+if(v.video)out+='<div class="video-wrapper" style="max-width:100%;border-radius:12px;margin:4px 0;overflow:hidden;position:relative;background:#1a1a2e;display:flex;align-items:center;justify-content:center;"><video controls preload="none" poster="'+v.thumb+'" style="max-width:100%;max-height:400px;width:auto;height:auto;border-radius:12px;display:block;background:#1a1a2e;"><source src="'+v.video+'" type="'+j.mime+'"></video></div>';
 if(j.caption)out+='<span class="msg-text">'+esc(j.caption)+'</span>';
 return out;
 }
