@@ -4,7 +4,7 @@
     !/^(?:www\.)?72virgin\.com$/.test(location.hostname)||window.__p72ProfilePane)return;
  const main=/^\/(?:index\.php|feed|notifications|status|calls)?\/?$/;
  if(!main.test(location.pathname))return;
- let panel,frame,own='',rootAccessible=false,loadTimer,closeTimer,opened=false,leaving=false,trigger=null,darkBefore=null;
+ let panel,frame,own='',rootAccessible=false,loadTimer,closeTimer,opened=false,leaving=false,trigger=null,darkBefore=null,afterTab=null;
  const marker='p72ProfilePane';
  const tabPath={'/':'chats','/feed':'feed','/notifications':'notifications','/status':'status','/calls':'calls'};
  const navSelector='.nav-item[data-tab="profile"],.side-nav-item[data-tab="profile"],.settings-menu-item';
@@ -57,14 +57,15 @@
      if(!n)return;
      const href=n.getAttribute('href')||
         ((n.getAttribute('onclick')||'').match(/^\s*navigateTo\(['"](\/[a-z]*)['"]\)\s*;?\s*$/)||[])[1];
-     let next=tabPath[href];
+     const inline=n.getAttribute('onclick')||'';
+     const named=(inline.match(/^\s*switchTabProfile\(['"](chats|feed|notifications|status|calls)['"]\)\s*;?\s*$/)||[])[1];
+     const next=tabPath[href]||named;
      const ownTab=route(n)===own;
      if(!next&&!ownTab)return;
      e.preventDefault();e.stopImmediatePropagation();
      if(ownTab)return;
-     if(!dismiss())return;
-     const change=()=>{if(typeof window.switchTab==='function')window.switchTab(next);};
-     window.addEventListener('popstate',()=>setTimeout(change,0),{once:true});
+     afterTab=next;
+     if(!dismiss())afterTab=null;
    },true);
    return true;
  }
@@ -126,6 +127,8 @@
    if(panel.open&&typeof panel.close==='function')panel.close();else panel.removeAttribute('open');
    try{if(darkBefore!==localStorage.getItem('darkMode')&&typeof window.loadDarkModePreference==='function')window.loadDarkModePreference();}catch(_){}
    if(trigger&&trigger.isConnected)try{trigger.focus({preventScroll:true});}catch(_){}
+   const next=afterTab;afterTab=null;
+   if(next&&typeof window.switchTab==='function')setTimeout(()=>window.switchTab(next),0);
  }
  function dismiss(){
    if(!opened)return false;
