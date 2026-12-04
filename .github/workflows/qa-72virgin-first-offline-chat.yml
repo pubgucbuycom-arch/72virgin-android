@@ -1242,8 +1242,9 @@ jobs:
               report=adb('shell','dumpsys','activity','activities')
               return any('ChooserActivity' in line or 'IntentResolver' in line for line in report.splitlines() if 'ResumedActivity' in line or 'topResumedActivity' in line)
           def viewer_gallery_count():
-              rows=adb('shell','content','query','--uri','content://media/external_primary/images/media','--projection','_id')
-              return len(re.findall(r'\b_id=\d+',rows))
+              probe=subprocess.run(('adb','shell','find /sdcard/DCIM/72Virgin /sdcard/Pictures/72Virgin /sdcard/Movies/72Virgin -type f 2>/dev/null'),
+                  capture_output=True,text=True,timeout=20)
+              return len([x for x in probe.stdout.splitlines() if x.startswith('/sdcard/')])
           try:
               tap('Open photo viewer fixture',button=True,seconds=25)
               for name,msg,emoji in [('Sent fixture portrait','9311','❤️'),('Received fixture portrait','9312','🙏')]:
