@@ -522,30 +522,38 @@
 })();
 
 
-// APK-only chat shortcut.
+// APK-only: the Main header has one white shortcut to SalaamGPT.
 (function(){
- if(!['72virgin.com','www.72virgin.com'].includes(location.hostname))return;
- if(window.__virginChatShortcut)return;
+ if(!['72virgin.com','www.72virgin.com'].includes(location.hostname)||window.__virginChatShortcut)return;
  window.__virginChatShortcut=true;
- const shortcutStyle=document.createElement('style');
- shortcutStyle.textContent='button.article-header-btn:not([data-v29-chat-ready]){visibility:hidden!important}';
+ var rootSelector='#chatListPanel .chat-list-header .header-actions';
+ var shortcutStyle=document.createElement('style');shortcutStyle.id='p72SingleChatShortcut';
+ shortcutStyle.textContent=rootSelector+' .article-header-btn:not([data-p72-ai-shortcut]){display:none!important}'+
+   rootSelector+' [data-p72-ai-shortcut]{color:white!important;background:rgba(255,255,255,.1)!important;border-color:transparent!important}';
  (document.head||document.documentElement).appendChild(shortcutStyle);
  function refresh(){
-   document.querySelectorAll('button.article-header-btn').forEach(function(b){
-     b.removeAttribute('onclick');
-     b.type='button';
-     b.title='Chat';b.setAttribute('aria-label','Chat');
-     var i=b.querySelector('i');if(i && i.className!=='fas fa-comment-dots')i.className='fas fa-comment-dots';
-     b.setAttribute('data-v29-chat-ready','1');
+   var root=document.querySelector(rootSelector);if(!root)return;
+   var all=Array.from(root.querySelectorAll('button.article-header-btn'));
+   var keep=all.find(function(b){return b.hasAttribute('data-p72-ai-shortcut')})||
+     all.find(function(b){return /marketplace/i.test((b.title||'')+' '+(b.getAttribute('aria-label')||'')+' '+(b.getAttribute('onclick')||''))})||all[0];
+   if(!keep)return;
+   all.forEach(function(b){
+     if(b!==keep){b.removeAttribute('data-p72-ai-shortcut');b.hidden=true;return;}
+     b.hidden=false;b.removeAttribute('onclick');b.type='button';b.title='Open SalaamGPT';
+     b.setAttribute('aria-label','Open SalaamGPT');b.setAttribute('data-p72-ai-shortcut','1');
+     var i=b.querySelector('i');if(i&&i.className!=='fas fa-comment-dots')i.className='fas fa-comment-dots';
    });
  }
  window.addEventListener('click',function(e){
-   if(!e.target.closest || !e.target.closest('button.article-header-btn'))return;
+   if(!e.target.closest||!e.target.closest(rootSelector+' button[data-p72-ai-shortcut]'))return;
    e.preventDefault();e.stopImmediatePropagation();
    window.location.assign('https://chat.72virgin.com/');
  },true);
  refresh();
- new MutationObserver(refresh).observe(document.documentElement,{childList:true,subtree:true});
+ var queued=false;
+ new MutationObserver(function(){
+   if(queued)return;queued=true;requestAnimationFrame(function(){queued=false;refresh();});
+ }).observe(document.documentElement,{childList:true,subtree:true});
 })();
 
 /* APK-only native Google account chooser. Browser sign-in is unchanged. */

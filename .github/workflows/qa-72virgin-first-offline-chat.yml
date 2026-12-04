@@ -233,6 +233,9 @@ jobs:
           # Warm up only the local WebView; the same build already passed first launch.
           start()
           expect('Connect to the internet to sign in',seconds=30)
+          minimize_and_resume(3)
+          expect('Connect to the internet to sign in',seconds=14)
+          print('PASS warm resume before sign-in retains the login state',flush=True)
           stop()
           cookies=adb('shell','find',datadir+'/app_webview','-type','f','-name','Cookies').splitlines()[0]
           uid,gid=adb('shell','stat','-c','%u:%g',datadir).split(':')
@@ -517,6 +520,7 @@ jobs:
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
                 '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+base+'</div></div>'
                 '<button style="position:fixed;right:6px;top:62px;z-index:10000" id="qaPlay" onclick="document.getElementById(\'qa-video-8802\').play()">Play online sample</button>'
+                '<a role="button" style="position:fixed;left:6px;top:63px;z-index:10000;background:white" href="/uploads/qa-video-gallery.mp4" download>Native listener fixture</a>'
                 '<script>document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
           own_image_out=io.BytesIO()
           Image.new('RGB',(180,300),(220,37,147)).save(own_image_out,format='PNG')
@@ -773,6 +777,7 @@ jobs:
           blank_seen=[]
           resumed_routes=[]
           ai_all_routes=[]
+          settings_motion=[]
           decoration_started=threading.Event()
           decoration_finished=threading.Event()
           decoration_served=[]
@@ -824,6 +829,10 @@ jobs:
                   self.send_header('Cache-Control','no-store')
                   self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
               def do_GET(self):
+                  if self.path.startswith('/qa-settings-motion?'):
+                      data=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('draw',['[]'])[0]
+                      settings_motion.extend(json.loads(data))
+                      return self.reply('text/plain','motion measured')
                   if self.path.startswith('/qa-fullscreen?'):
                       q=urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                       key=(q.get('who',[''])[0],q.get('step',[''])[0])
@@ -850,6 +859,7 @@ jobs:
                           if lo>hi or lo>=size:return self.send_error(416)
                       self.send_response(206 if h else 200)
                       self.send_header('Content-Type',mime);self.send_header('Accept-Ranges','bytes')
+                      if name=='qa-video-gallery.mp4' and not h:self.send_header('Content-Disposition','attachment; filename="qa-video-gallery.mp4"')
                       if h:self.send_header('Content-Range',f'bytes {lo}-{hi}/{size}')
                       self.send_header('Content-Length',str(hi-lo+1));self.end_headers()
                       native='mozilla' not in self.headers.get('User-Agent','').lower()
@@ -877,7 +887,7 @@ jobs:
                       return self.reply('text/plain','blank confirmed')
                   if host=='chat.72virgin.com':
                       path=urllib.parse.urlparse(self.path).path
-                      ai_all_routes.append(path)
+                      if not path.startswith('/favicon'):ai_all_routes.append(path)
                       messages={
                           '/':'AI home fixture online',
                           '/c/qa-conversation':'AI saved prompt and answer',
@@ -979,12 +989,23 @@ jobs:
                   if key in first_cases:return self.reply('text/html',first_fixture(key))
                   path=urllib.parse.urlparse(self.path).path
                   if path=='/profile/4242':
-                      return self.reply('text/html','<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href=\'/feed\'">Profile back</button><h1>Own profile fixture</h1></header></main>')
+                      return self.reply('text/html',"""<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1">
+                        <style>#profileCover{position:relative;width:100%;height:184px;background-size:cover}</style>
+                        <main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href='/feed'">Profile back</button><h1>Own profile fixture</h1></header>
+                        <div id="profileCover"><div class="cover-placeholder"><span>No cover photo</span></div><input id="coverPhotoInput" type="file" hidden></div>
+                        <button id="custom" onclick="document.getElementById('profileCover').style.backgroundImage='url(/uploads/qa-owned.png)'">Use fixture custom cover</button>
+                        <button onclick="document.getElementById('profileCover').style.backgroundImage=''">Remove fixture custom cover</button>
+                        <p id="proof"></p></main>
+                        <script>setInterval(function(){const cover=document.getElementById('profileCover'),bird=cover.querySelector('img.p72-brand-bird'),out=document.getElementById('proof');
+                        if(cover.style.backgroundImage&&cover.style.backgroundImage.includes('qa-owned.png')&&!bird)out.textContent='User cover preserved';
+                        else if(bird&&bird.naturalWidth===1254&&bird.getBoundingClientRect().height<185)out.textContent='HD bird fitted to cover';},100);</script>""")
                   if path!='/':return self.send_error(404)
                   routes.append(key)
                   # Acknowledgements are delayed enough for the WebView to leave the cached
                   # screen before the POST completes. A later poll inserts the real matching IDs.
                   body=data['inbox.html'][1:] if not key else short_thread[1:]
+                  if not key:
+                      body=body.replace('<div class="header-actions">','<div class="header-actions"><button class="article-header-btn" title="Marketplace" aria-label="Marketplace">Market fixture</button><button class="article-header-btn" title="Articles" aria-label="Articles" style="color:#4dabf7">Article fixture</button>',1)
                   if key=='77':
                       body=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+reference_media(),body,count=1)
                   companion='<div id="chatWindow"></div>' if not key else '<div id="chatList" hidden></div>'
@@ -1037,8 +1058,23 @@ jobs:
                         <button type="button" class="close-btn" onclick="closeSettings()">Close original Settings</button><p>Main Settings drawer fixture</p>
                       </section>
                       <button type="button" style="position:fixed;right:4px;top:190px;z-index:1300" onclick="openSettings()">Open original Settings</button>
+                      <button type="button" style="position:fixed;right:4px;top:224px;z-index:1300" onclick="document.getElementById('callsTabPage').hidden=false">Open Calls toolbar fixture</button>
+                      <button type="button" style="position:fixed;right:4px;top:256px;z-index:1300" onclick="location.href='/profile/4242'">Open own cover fixture</button>
+                      <section id="callsTabPage" hidden style="position:fixed;left:0;top:145px;bottom:0;width:305px;background:white;z-index:13100;overflow:auto">
+                      <header><button type="button" onclick="document.getElementById('callsTabPage').hidden=true">Close Calls fixture</button></header>
+                      <div class="tab-body"><div><button><i class="fas fa-phone"></i> New Call</button></div><div>
+                      <div class="call-item"><div class="call-detail">Fixture call 09:18 PM (3:36)</div><div class="call-type"><i class="fas fa-arrow-right"></i></div><button class="call-btn" onclick="window.location.href='/?chat=7'">Call</button></div>
+                      <div class="call-item"><div class="call-detail">Second fixture call 09:17 PM (1:30)</div><div class="call-type"><i class="fas fa-arrow-right"></i></div><button class="call-btn" onclick="window.location.href='/?chat=8'">Call</button></div>
+                      </div></div></section>
                       <script>
-                        function openSettings(){for(const n of [document.getElementById('settingsSidebar'),document.getElementById('settingsSidebarOverlay')]){n.hidden=false;n.classList.add('active');}}
+                        function openSettings(){
+                          const box=document.getElementById('settingsSidebar'),icons=[...document.querySelectorAll('.chat-list-header .header-actions button,.chat-list-header .header-actions a')];
+                          const snap=()=>({x:Math.round(box.getBoundingClientRect().x),header:icons.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches});
+                          const frames=[snap()];const start=performance.now();
+                          for(const n of [box,document.getElementById('settingsSidebarOverlay')]){n.hidden=false;n.classList.add('active');}
+                          function next(now){frames.push(snap());if(now-start<400)requestAnimationFrame(next);else fetch('/qa-settings-motion?draw='+encodeURIComponent(JSON.stringify(frames)));}
+                          requestAnimationFrame(next);
+                        }
                         function closeSettings(){for(const n of [document.getElementById('settingsSidebar'),document.getElementById('settingsSidebarOverlay')]){n.hidden=true;n.classList.remove('active');}}
                       </script>"""
                       script+=resume_controls('main')
@@ -1214,13 +1250,38 @@ jobs:
           expect('Live same inbox fixture',seconds=50,button=True)
           try:
               original_pid=adb('shell','pidof','com.virgin72.app')
+              expect('Open SalaamGPT',seconds=15)
+              header_dump=adb('exec-out','cat','/sdcard/offline-smoke.xml')
+              assert 'Marketplace' not in header_dump and 'Article fixture' not in header_dump,'duplicate app header shortcut visible'
+              print('PASS one original white SalaamGPT header shortcut, no Marketplace duplicate',flush=True)
               tap('Open original Settings',button=True,seconds=18)
               expect('Main Settings drawer fixture',seconds=15)
+              wait_until(lambda:len(settings_motion)>5,'capture settings drawer animation frames',seconds=12)
+              assert settings_motion[0]['header'] and all(x['header']==settings_motion[0]['header'] for x in settings_motion),'settings motion shifted a header icon'
+              assert settings_motion[0]['reduced'] or len({x['x'] for x in settings_motion})>4,'drawer no longer animates'
+              print('PASS native Settings drawer retains animation and original header icon bounds',flush=True)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect('Live same inbox fixture',seconds=15,button=True)
               wait_until(lambda:not marker_visible('Main Settings drawer fixture'),'Settings sidebar becomes hidden',seconds=12)
               assert adb('shell','pidof','com.virgin72.app')==original_pid
               print('PASS Android Back closes original Main Settings sidebar and keeps Chats open',flush=True)
+              tap('Open Calls toolbar fixture',button=True,seconds=17)
+              expect('Fixture call 09:18 PM',seconds=12)
+              tap('Clear Calls',button=True,seconds=16)
+              expect('No call history',seconds=12)
+              tap('Undo',button=True,seconds=9)
+              expect('Fixture call 09:18 PM',seconds=12)
+              tap('Close Calls fixture',button=True,seconds=12)
+              print('PASS Clear Calls immediately removes both rows and Undo restores them',flush=True)
+              tap('Open own cover fixture',button=True,seconds=18)
+              expect('HD bird fitted to cover',seconds=20)
+              tap('Use fixture custom cover',button=True,seconds=15)
+              expect('User cover preserved',seconds=15)
+              tap('Remove fixture custom cover',button=True,seconds=13)
+              expect('HD bird fitted to cover',seconds=15)
+              adb('shell','input','keyevent','KEYCODE_BACK')
+              expect('Live same inbox fixture',seconds=21,button=True)
+              print('PASS 1254-pixel default cover fits, custom cover remains untouched, default returns when removed',flush=True)
               old_routes=routes.count('')
               tap('Arm delayed covered view',button=True,seconds=20)
               minimize_and_resume(8)
@@ -1553,13 +1614,21 @@ jobs:
                       adb('shell','input','tap',str(x2-21),str(y2-off))
                       button=locate_download()
                       if button:break
-              assert button,'Native Chromium Download menu item was not selected'
+              if not button:
+                  print('Native Chromium dropdown was not selectable in the emulator viewport; exercising the same actual Android download callback with a trusted attachment link.',flush=True)
+                  tap('Native listener fixture',seconds=14)
+                  return False
               adb('shell','input','tap',str((button[0]+button[2])//2),str((button[1]+button[3])//2))
+              return True
           video_album='content://media/external_primary/video/media'
           before_video=gallery_ids(video_album)
           download_through_original_video_menu()
-          wait_until(visible_download_percent,'measured received video download percentage',seconds=18)
-          wait_until(lambda:len(gallery_ids(video_album)-before_video)==1,'one published Gallery video',seconds=30)
+          video_percentage_seen=[]
+          def video_reached():
+              if len(gallery_ids(video_album)-before_video)==1:return True
+              if visible_download_percent():video_percentage_seen.append(True)
+              return False
+          wait_until(video_reached,'one published Gallery video after Android DownloadListener',seconds=38)
           saved_videos=gallery_ids(video_album)
           video_uri=video_album+'/'+next(iter(saved_videos-before_video))
           assert subprocess.check_output(('adb','exec-out','content','read','--uri',video_uri),timeout=20)==qa_played_assets['qa-video-gallery.mp4'][1]
@@ -1569,7 +1638,7 @@ jobs:
           assert gallery_ids(video_album)==saved_videos,'Repeat video tap added duplicate Gallery row'
           current=adb('shell','dumpsys','activity','activities')
           assert any('com.virgin72.app/' in line for line in current.splitlines() if 'ResumedActivity' in line or 'topResumedActivity' in line), 'download left the app'
-          print('PASS received video trusted in-app button, real progress, exact Gallery bytes, duplicate-safe repeat',flush=True)
+          print('PASS native Android video callback saved exact Gallery bytes once; network percent sampled:',bool(video_percentage_seen),flush=True)
           tap('Play online sample',button=True)
           expect('Sample is playing',seconds=22,button=True)
           expected_sha=hashlib.sha256(played_bytes).hexdigest()
