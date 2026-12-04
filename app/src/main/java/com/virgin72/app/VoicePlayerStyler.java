@@ -2584,6 +2584,160 @@ public final class VoicePlayerStyler {
             paintWindowCanvas(a,color);paintWebCanvas(web,color);
         });
     }
+    // Warm-task continuity: a disposable copy of the last frame bridges the compositor,
+    // not the network. No route transitions, cached HTML, or persisted screenshots here.
+    @android.annotation.TargetApi(26)
+    private static final class ReturnFrame {
+        private static final long RETAIN_MS=10*60*1000L, MAX_RETURN_MS=480L;
+        private static final java.util.WeakHashMap<Activity,ReturnFrame> FRAMES=new java.util.WeakHashMap<>();
+        final WeakReference<WebView> web;
+        final WeakReference<View> decor;
+        final String owner,url;
+        final android.graphics.Rect bounds;
+        final long created=android.os.SystemClock.elapsedRealtime();
+        android.graphics.drawable.BitmapDrawable layer;
+        android.view.ViewTreeObserver.OnPreDrawListener validation;
+        boolean returning;
+        ReturnFrame(WebView w,View d,String owner,String url,android.graphics.Rect bounds){
+            web=new WeakReference<>(w);decor=new WeakReference<>(d);
+            this.owner=owner;this.url=url;this.bounds=bounds;
+        }
+        static boolean locked(Activity a){
+            android.app.KeyguardManager k=(android.app.KeyguardManager)a.getSystemService(android.content.Context.KEYGUARD_SERVICE);
+            return k!=null&&k.isKeyguardLocked();
+        }
+        static boolean secure(Activity a){
+            return (a.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;
+        }
+        static android.graphics.Rect frameBounds(View d,WebView w){
+            if(d==null||w==null||!d.isAttachedToWindow()||!w.isAttachedToWindow()||
+                w.getWidth()<96||w.getHeight()<144)return null;
+            int[] p=new int[2];w.getLocationInWindow(p);
+            int[] q=new int[2];d.getLocationInWindow(q);
+            if(p[0]<0||p[1]<0||p[0]<q[0]||p[1]<q[1]||
+               p[0]+w.getWidth()>q[0]+d.getWidth()||p[1]+w.getHeight()>q[1]+d.getHeight())return null;
+            return new android.graphics.Rect(p[0],p[1],p[0]+w.getWidth(),p[1]+w.getHeight());
+        }
+        static boolean eligible(Activity a,WebView w){
+            return mainActivity(a)&&w!=null&&!a.isDestroyed()&&!a.isFinishing()&&w.isShown()&&
+                !secure(a)&&!locked(a)&&!a.isChangingConfigurations()&&!a.isInPictureInPictureMode()&&
+                savedScreen(a)==null&&!LAUNCH_COVERS.containsKey(a)&&!OFFLINE_VIEWS.containsKey(a)&&
+                !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a)&&!bakedFullscreen(a)&&
+                !OfflineOutboxVoice.active();
+        }
+        static void clear(Activity a,ReturnFrame f){
+            if(f==null||FRAMES.get(a)!=f)return;
+            FRAMES.remove(a);
+            View d=f.decor.get();
+            if(d!=null){
+                if(f.layer!=null)d.getOverlay().remove(f.layer);
+                if(f.validation!=null&&d.getViewTreeObserver().isAlive())
+                    d.getViewTreeObserver().removeOnPreDrawListener(f.validation);
+            }
+            // Bitmap may still be referenced by Android's renderer for its last draw.
+            // Drop it without explicitly recycling a buffer submitted for display.
+            f.layer=null;f.validation=null;
+        }
+        static boolean detailed(android.graphics.Bitmap bitmap){
+            int width=bitmap.getWidth(),height=bitmap.getHeight();
+            int base=bitmap.getPixel(width/2,height/2),different=0;
+            for(int y=1;y<=19;y++)for(int x=1;x<=12;x++){
+                int c=bitmap.getPixel(width*x/13,height*y/20);
+                int delta=Math.max(Math.abs((c>>16&255)-(base>>16&255)),
+                    Math.max(Math.abs((c>>8&255)-(base>>8&255)),Math.abs((c&255)-(base&255))));
+                if(delta>=20&&++different>=6)return true;
+            }
+            return false;
+        }
+        static void capture(Activity a,WebView w){
+            clear(a,FRAMES.get(a));
+            if(!eligible(a,w))return;
+            String url=w.getUrl(),owner=cacheOwner(a);
+            if(!warmSafeUrl(url)||!OfflineOutbox.ownerOk(owner))return;
+            android.net.Uri uri=android.net.Uri.parse(url);
+            String path=uri.getPath();
+            if("/login".equals(path)||"/login/".equals(path)||"/signin".equals(path)||"/signin/".equals(path)||
+                uri.getQueryParameter("login")!=null||uri.getQueryParameter("signin")!=null)return;
+            View decor=a.getWindow().getDecorView();
+            android.graphics.Rect rect=frameBounds(decor,w);
+            if(rect==null)return;
+            // Bound the temporary framebuffer to roughly 4 MB, even on tablets.
+            double scale=Math.min(1d,1024d/Math.max(rect.width(),rect.height()));
+            android.graphics.Bitmap flat;
+            try{flat=android.graphics.Bitmap.createBitmap(Math.max(1,(int)(rect.width()*scale)),
+                Math.max(1,(int)(rect.height()*scale)),android.graphics.Bitmap.Config.ARGB_8888);}
+            catch(RuntimeException|OutOfMemoryError ignored){return;}
+            ReturnFrame f=new ReturnFrame(w,decor,owner,url,rect);
+            FRAMES.put(a,f);
+            final WeakReference<Activity> target=new WeakReference<>(a);
+            MAIN.postDelayed(()->{Activity b=target.get();if(b!=null)clear(b,f);},RETAIN_MS);
+            try{
+                android.view.PixelCopy.request(a.getWindow(),rect,flat,result->{
+                    Activity b=target.get();
+                    if(result!=android.view.PixelCopy.SUCCESS||b==null||FRAMES.get(b)!=f||f.returning||
+                       active.get()==b||b.isDestroyed()||b.isFinishing()||secure(b)||locked(b)||
+                       !url.equals(w.getUrl())||!owner.equals(cacheOwner(b))||!rect.equals(frameBounds(decor,w))||!detailed(flat)){
+                        flat.recycle();
+                        if(b!=null)clear(b,f);
+                        return;
+                    }
+                    f.layer=new android.graphics.drawable.BitmapDrawable(b.getResources(),flat);
+                    f.layer.setGravity(android.view.Gravity.FILL);
+                    int[] offset=new int[2];decor.getLocationInWindow(offset);
+                    android.graphics.Rect draw=new android.graphics.Rect(rect);
+                    draw.offset(-offset[0],-offset[1]);f.layer.setBounds(draw);
+                    decor.getOverlay().add(f.layer);
+                    android.util.Log.d("72VirginReturn","retained last rendered frame");
+                },MAIN);
+            }catch(RuntimeException ignored){flat.recycle();clear(a,f);}
+        }
+        static void reveal(Activity a,WebView w){
+            ReturnFrame f=FRAMES.get(a);
+            if(f==null)return;
+            f.returning=true;
+            View d=f.decor.get();
+            if(f.layer==null||f.web.get()!=w||!eligible(a,w)||!f.url.equals(w.getUrl())||
+                !f.owner.equals(cacheOwner(a))||!f.bounds.equals(frameBounds(d,w))||
+                android.os.SystemClock.elapsedRealtime()-f.created>=RETAIN_MS){
+                clear(a,f);return;
+            }
+            f.validation=()->{
+                if(FRAMES.get(a)==f&&(a.isFinishing()||a.isDestroyed()||locked(a)||secure(a)||
+                    !f.url.equals(w.getUrl())||!f.bounds.equals(frameBounds(d,w))))clear(a,f);
+                return true;
+            };
+            d.getViewTreeObserver().addOnPreDrawListener(f.validation);
+            MAIN.postDelayed(()->clear(a,f),MAX_RETURN_MS);
+            try{
+                final Runnable visual=()->{
+                    if(FRAMES.get(a)!=f)return;
+                    try{
+                        w.postVisualStateCallback(f.created,new WebView.VisualStateCallback(){
+                            @Override public void onComplete(long ignored){
+                                if(FRAMES.get(a)!=f)return;
+                                // Render the real WebView underneath the overlay and remove
+                                // after the compositor had an opportunity to submit that draw.
+                                w.postOnAnimation(()->w.postOnAnimation(()->{
+                                    if(FRAMES.get(a)==f)android.util.Log.d("72VirginReturn","revealed live frame");
+                                    clear(a,f);
+                                }));
+                                w.postInvalidateOnAnimation();
+                            }
+                        });
+                    }catch(RuntimeException ignored){clear(a,f);}
+                };
+                w.evaluateJavascript(WARM_READY,value->{
+                    if(FRAMES.get(a)!=f)return;
+                    if("\"ready\"".equals(value)||"\"protect\"".equals(value))visual.run();
+                    else MAIN.postDelayed(()->{
+                        if(FRAMES.get(a)==f)try{w.evaluateJavascript(WARM_READY,retry->{
+                            if("\"ready\"".equals(retry)||"\"protect\"".equals(retry))visual.run();
+                        });}catch(RuntimeException ignored){clear(a,f);}
+                    },90L);
+                });
+            }catch(RuntimeException ignored){clear(a,f);}
+        }
+    }
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
@@ -2604,6 +2758,7 @@ public final class VoicePlayerStyler {
         if(!isAiLanding(a,live)&&!validationGrace(a,live)&&!keepFirstThreadBeforeOffline(a,live)&&!showMainArchive(a))showOfflineAtLaunch(a);
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
+        if(android.os.Build.VERSION.SDK_INT>=26)ReturnFrame.reveal(a,live);
         checkWarmPage(a,findWebView(a.getWindow().getDecorView()));
     }
     public static void pause(Activity a){
@@ -2614,6 +2769,7 @@ public final class VoicePlayerStyler {
             if(paused!=null)CHECKING_READY.remove(paused);
             sampleLiveCanvas(a,paused);
             rememberWarmPage(a,paused);
+            if(android.os.Build.VERSION.SDK_INT>=26)ReturnFrame.capture(a,paused);
             if(mainActivity(a)&&!AI_EXITING.containsKey(a)){
                 WebView web=findWebView(a.getWindow().getDecorView());
                 String surface=web==null?"":aiSurface(web.getUrl());
