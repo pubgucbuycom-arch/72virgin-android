@@ -2103,7 +2103,7 @@ public final class VoicePlayerStyler {
                         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
                         w.getSettings().setDomStorageEnabled(true);
                         String url=w.getUrl();
-                        String aiMode=aiSurface(url);
+                        String aiMode=aiSurface(url);                        if(mainActivity(a)) SalaamDataDownload.install(a,w);
                         if(mainActivity(a)&&hasConnection(a)&&!aiMode.isEmpty()&&!LAUNCH_COVERS.containsKey(a)&&
                             !AI_OFFLINE.containsKey(a)&&!AiOfflineArchive.hasPanel(a)){
                             if(url!=null&&url.startsWith("https://chat.72virgin.com/"))w.evaluateJavascript(STABLE_AI_SETTINGS_BACK,null);
