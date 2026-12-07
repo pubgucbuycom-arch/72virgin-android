@@ -201,13 +201,14 @@ final class PlayedVideoArchive {
     private static File download(Context c,String owner,String chat,String id,String kind,File dir,URL url,Job j)throws IOException{
         if(!scope(c,owner,chat,id))return null;
         String cookie=CookieManager.getInstance().getCookie(url.toString());
-        if(cookie==null||cookie.trim().isEmpty()||!scope(c,owner,chat,id))return null;
+        if(!scope(c,owner,chat,id))return null;
         HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
         File temp=null;
         final long maxBytes=privatePoster(kind)?2L<<20:(privateAudio(kind)?12L<<20:LIMIT);
         try{
             h.setInstanceFollowRedirects(false);h.setUseCaches(false);h.setConnectTimeout(6500);h.setReadTimeout(9000);
-            h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept-Encoding","identity");
+            if(cookie!=null&&!cookie.trim().isEmpty())h.setRequestProperty("Cookie",cookie);
+            h.setRequestProperty("Accept-Encoding","identity");
             if(!scope(c,owner,chat,id)||h.getResponseCode()!=200)return null;
             int type=type(kind,h.getContentType(),url);
             String encoding=h.getContentEncoding();
