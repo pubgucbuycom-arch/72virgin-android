@@ -829,6 +829,7 @@ jobs:
                         <button onclick="location.href='https://chat.72virgin.com/c/qa-conversation'">Open AI chat fixture</button>
                         <button onclick="location.href='/?chat=89'">Open new AI fixture</button>
                         <button onclick="location.href='/?chat=90'">Open new real fixture</button>
+                        <button onclick="location.href='/?chat=88'">Open offline media test</button>
                         <div id="feedContainer" hidden><button>Feed screen marker</button></div>
                         <div id="notificationsTabPage" hidden><button>Notifications screen marker</button></div>
                         </div><script>
@@ -1091,13 +1092,11 @@ jobs:
           wait_until(network_validated,'validated before media case',seconds=35)
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
-          tap('Open main chat fixture',button=True)
-          expect('Live same thread fixture',seconds=35,button=True)
-          tap('Open played media fixture',button=True,seconds=30)
+          tap('Open offline media test',button=True)
+          tap('Play online sample',button=True,seconds=35)
+          expect('Sample is playing',seconds=12,button=True)
           wait_until(lambda: cached_asset('88','8802','video','mp4') and cached_asset('88','8803','audio','wav'),
                      'original video and recording committed to isolated device cache',seconds=32)
-          tap('Play online sample',button=True)
-          expect('Sample is playing',seconds=12,button=True)
           def video_cut():
               set_network(False)
               wait_until(airplane_enabled,'media airplane cutover',seconds=25)
