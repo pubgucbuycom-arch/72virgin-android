@@ -1163,11 +1163,18 @@ jobs:
                          for left in vertical for right in vertical):
                       return True
               return False
-          idle_clock=expect('0:32',seconds=15)
-          ax,ay,bx,by=map(int,re.findall(r'[0-9]+',idle_clock.get('bounds','')))
-          assert bx>ax and by>ay
+          expect('0:32',seconds=15)
+          # The accessible text may cover a one-pixel CSS box instead of the
+          # glyph paint; use the actual Play button to locate the clock.
+          def visible_recording_clock(im, bounds):
+              left,top,right,bottom=bounds
+              h=bottom-top
+              x=right+max(2,round(h*.16))
+              y=(top+bottom)//2+round(h*.16)
+              crop=im.convert('RGB').crop((x,y,x+round(1.15*h),y+round(.43*h)))
+              return bytes(1 if max(r,g,b)<125 else 0 for r,g,b in crop.getdata())
           def clock_pixels():
-              return screen_image().convert('RGB').crop((ax,ay,bx,by)).tobytes()
+              return visible_recording_clock(screen_image(),(x1,y1,x2,y2))
           def avatar_mask():
               im=screen_image().convert('RGB')
               px=[(x,y) for y in range(max(0,vy-30),min(im.height,vy+35))
@@ -1179,6 +1186,7 @@ jobs:
               return px
           original_portrait=avatar_mask()
           idle_pixels=clock_pixels()
+          assert sum(idle_pixels)>=12,'the idle clock must paint visible numerals'
           assert not pause_glyph_visible(),'initial control must not show a pause glyph'
           voice_started=time.monotonic()
           adb('shell','input','tap',str(vx),str(vy))
@@ -1186,9 +1194,9 @@ jobs:
                      adb('logcat','-d','-s','72VirginVoice:I'), 'native player advanced the original saved recording',seconds=9)
           wait_until(pause_glyph_visible,'rendered Pause on the active offline recording',seconds=8)
           assert avatar_mask()==original_portrait,'starting audio reshaped or moved the portrait'
-          wait_until(lambda:clock_pixels()!=idle_pixels,'total duration changed to elapsed clock',seconds=4)
+          wait_until(lambda:(lambda pixels:sum(pixels)>=12 and pixels!=idle_pixels)(clock_pixels()),'total duration changed to elapsed clock',seconds=4)
           first_elapsed_pixels=clock_pixels()
-          wait_until(lambda:clock_pixels()!=first_elapsed_pixels,'elapsed clock numerals progressed during native playback',seconds=4)
+          wait_until(lambda:(lambda pixels:sum(pixels)>=12 and pixels!=first_elapsed_pixels)(clock_pixels()),'elapsed clock numerals progressed during native playback',seconds=4)
           screenshot('preview-media-voice-playing')
           assert time.monotonic()-voice_started<24,'recording must be playing when paused'
           adb('shell','input','tap',str(vx),str(vy))
