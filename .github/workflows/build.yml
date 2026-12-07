@@ -1103,7 +1103,11 @@ jobs:
               wait_until(airplane_enabled,'media airplane cutover',seconds=25)
               expect('Collapse video',seconds=20)
               tap('Collapse video')
-              expect('Video collapsed',seconds=12)
+              expect('Expand video',seconds=12)
+              wait_until(lambda: sum(r<60 and (b>160 or g>145) and max(g,b)>r+80
+                  for r,g,b in screen_image().convert('RGB').resize((160,320)).crop((30,80,140,185)).getdata())<160,
+                  'collapsed video poster is no longer visible',seconds=8)
+              screenshot('preview-media-collapsed')
               tap('Expand video')
               expect('Collapse video',seconds=12)
               expect('Play saved video',seconds=14)
