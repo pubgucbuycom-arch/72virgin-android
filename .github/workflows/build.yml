@@ -886,7 +886,7 @@ jobs:
           original_get=FixtureServer.do_GET
           def get(self):
               if self.path=='/qa-acks':return self.reply('application/json',json.dumps(posts))
-              if self.path.startswith('/uploads/qa-'):return original_get(self)
+              if self.path.removeprefix('/uploads/') in qa_played_assets:return original_get(self)
               if self.path.startswith('/uploads/'):
                   asset=payloads.get(self.path[9:]);return self.reply(*asset) if asset else self.send_error(404)
               return original_get(self)
@@ -1091,7 +1091,9 @@ jobs:
           wait_until(network_validated,'validated before media case',seconds=35)
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
-          tap('Open played media fixture',button=True)
+          tap('Open main chat fixture',button=True)
+          expect('Live same thread fixture',seconds=35,button=True)
+          tap('Open played media fixture',button=True,seconds=30)
           wait_until(lambda: cached_asset('88','8802','video','mp4') and cached_asset('88','8803','audio','wav'),
                      'original video and recording committed to isolated device cache',seconds=32)
           tap('Play online sample',button=True)
