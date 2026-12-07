@@ -1361,6 +1361,7 @@ public final class VoicePlayerStyler {
         final android.view.ViewGroup.LayoutParams layout;
         final boolean wrapped;
         final int originalAccessibility;
+        View.OnLayoutChangeListener alignment;
         boolean inThread, staged;
         long presentation;
         String initialScroll="";
@@ -1374,8 +1375,10 @@ public final class VoicePlayerStyler {
             parent=(android.view.ViewGroup)original.getParent();layout=original.getLayoutParams();
             originalAccessibility=original.getImportantForAccessibility();
             offline=new WebView(a);
-            if(staged)offline.setVisibility(View.INVISIBLE);
-            else original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            if(staged){
+                offline.setVisibility(View.INVISIBLE);
+                if(android.os.Build.VERSION.SDK_INT>=23)offline.getSettings().setOffscreenPreRaster(true);
+            }else original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             offline.setTag("offline-local-view");
             offline.setBackgroundColor(offlineDark(a,owner,false)?MAIN_DARK_CANVAS:LIGHT_CANVAS);
             offline.getSettings().setAllowFileAccess(false);
@@ -1443,7 +1446,15 @@ public final class VoicePlayerStyler {
                 }
             });
             int pos=parent.indexOfChild(original);
-            if(parent instanceof android.widget.FrameLayout && layout instanceof android.widget.FrameLayout.LayoutParams){
+            View decor=a.getWindow().getDecorView();
+            if(staged&&decor instanceof android.widget.FrameLayout&&!(parent instanceof android.widget.FrameLayout)){
+                // Never detach a painted WebView to make space for its replacement.
+                wrapped=false;frame=(android.widget.FrameLayout)decor;
+                frame.addView(offline,new android.widget.FrameLayout.LayoutParams(1,1));
+                alignArchive();
+                alignment=(v,l,t,r,b,ol,ot,or,ob)->alignArchive();
+                original.addOnLayoutChangeListener(alignment);
+            }else if(parent instanceof android.widget.FrameLayout && layout instanceof android.widget.FrameLayout.LayoutParams){
                 wrapped=false;frame=(android.widget.FrameLayout)parent;
                 frame.addView(offline,pos+1,new android.widget.FrameLayout.LayoutParams((android.widget.FrameLayout.LayoutParams)layout));
             }else{
@@ -1452,6 +1463,19 @@ public final class VoicePlayerStyler {
                 parent.addView(frame,pos,layout);
                 frame.addView(original,new android.widget.FrameLayout.LayoutParams(-1,-1));
                 frame.addView(offline,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            }
+        }
+        void alignArchive(){
+            if(offline.getParent()!=frame)return;
+            int[] a=new int[2],b=new int[2];
+            original.getLocationInWindow(a);frame.getLocationInWindow(b);
+            android.widget.FrameLayout.LayoutParams lp=(android.widget.FrameLayout.LayoutParams)offline.getLayoutParams();
+            int width=Math.max(1,original.getWidth()),height=Math.max(1,original.getHeight());
+            int left=a[0]-b[0]-frame.getPaddingLeft(),top=a[1]-b[1]-frame.getPaddingTop();
+            if(lp.width!=width||lp.height!=height||lp.leftMargin!=left||lp.topMargin!=top){
+                lp.width=width;lp.height=height;lp.leftMargin=left;lp.topMargin=top;
+                lp.gravity=android.view.Gravity.LEFT|android.view.Gravity.TOP;
+                offline.setLayoutParams(lp);
             }
         }
         boolean authorised(){
@@ -1512,8 +1536,10 @@ public final class VoicePlayerStyler {
             // Display only the original tab header and a skeleton, never a cached non-chat body.
             String tabHeading=isOfflineTab(tab)&&!"profile".equals(tab)?snapshot(activity,owner,"tab-"+tab+"-heading.html"):"";
             boolean dark=offlineDark(activity,owner,page.charAt(0)=='D');
-            offline.setBackgroundColor(dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
-            paintWindowCanvas(activity,dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
+            // The archive document paints its own background. Do not flash
+            // an opaque WebView canvas in the frame before Chromium paints.
+            offline.setBackgroundColor(staged?android.graphics.Color.TRANSPARENT:(dark?MAIN_DARK_CANVAS:LIGHT_CANVAS));
+            if(!staged)paintWindowCanvas(activity,dark?MAIN_DARK_CANVAS:LIGHT_CANVAS);
             String html=originalDocument(css,withCachedAvatars(activity,owner,page.substring(1)),dark,key,tab,tabHeading,
                 "chats".equals(tab)&&key.isEmpty()?RecentChatJournal.list(activity,owner):"[]",recent,chatListBadgeAsset(activity),navCountGuardAsset(activity));
             if(html.isEmpty())return false;
@@ -1540,6 +1566,7 @@ public final class VoicePlayerStyler {
             android.widget.Toast.makeText(activity,"Connect to the internet to use this.",android.widget.Toast.LENGTH_SHORT).show();
         }
         void destroy(){
+            if(alignment!=null)original.removeOnLayoutChangeListener(alignment);
             frame.removeView(offline);
             original.setImportantForAccessibility(originalAccessibility);
             composeChat="";
