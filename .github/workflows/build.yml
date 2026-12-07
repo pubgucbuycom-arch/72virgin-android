@@ -490,6 +490,9 @@ jobs:
           imgbuf=io.BytesIO()
           Image.new('RGB',(400,300),(197,79,28)).save(imgbuf,format='PNG',compress_level=0)
           gallery_photo=imgbuf.getvalue()
+          avatarbuf=io.BytesIO()
+          Image.new('RGB',(112,64),(233,81,188)).save(avatarbuf,format='PNG')
+          avatardata='data:image/png;base64,'+__import__('base64').b64encode(avatarbuf.getvalue()).decode()
           played_mp4_path=pathlib.Path('/tmp/qa-played.mp4')
           subprocess.run(('ffmpeg','-hide_banner','-loglevel','error','-y',
               '-f','lavfi','-i','color=c=0x2573E8:s=192x108:r=12:d=2',
@@ -516,7 +519,7 @@ jobs:
               rows=('<div class="message received" data-msg-id="8801"><img alt="Fixture gallery photo" style="width:85px;height:auto" '
                     'onclick="openLightbox(this.src,\'image\')" src="https://72virgin.com/uploads/qa-photo.png"></div>'
                     +video('8802','qa-watched.mp4')
-                    +'<div class="message sent voice-message" data-msg-id="8803" data-sender-id="4242" data-receiver-id="88"><div class="voice-message-bubble" data-voice-msg-id="8803"><div class="voice-bubble-inner"><button class="play-pause-btn">Original voice fixture</button><div class="voice-waveform"><div class="wave-progress-overlay"></div></div></div></div><span class="msg-time">12:01</span></div>')
+                    +'<div class="message sent voice-message" data-msg-id="8803" data-sender-id="4242" data-receiver-id="88"><div class="voice-message-bubble" data-voice-msg-id="8803"><div class="voice-bubble-inner"><img class="voice-sender-avatar" alt="Voice sender profile" src="'+avatardata+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover"><button class="play-pause-btn">Original voice fixture</button><div class="voice-waveform"><div class="wave-progress-overlay"></div></div><span class="voice-time">0:32</span></div></div><span class="msg-time">12:01</span></div>')
               base=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+rows,base,count=1)
               assert 'qa-watched.mp4' in base
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
@@ -1035,14 +1038,15 @@ jobs:
               print('PASS every recorded frame kept the chat header: '+key+' '+direction,flush=True)
 
           def verify_no_touch_resume(key,name,body,mode,away):
-              # HOME and launcher intent only: never touch the conversation to help it repaint.
+              # HOME and launcher intent only: never touch the conversation to
+              # help it repaint. Capture immediately after the task returns.
               minimize_and_resume(delay=away)
               started=time.monotonic()
               for sample in range(5):
                   frame=screen_image().convert('RGB').resize((150,320))
                   header=sum(r>125 and r>g+45 and r>b+25 for r,g,b in
                              frame.crop((0,13,150,43)).getdata())
-                  middle=frame.crop((5,49,145,265)).getdata()
+                  middle=list(frame.crop((5,49,145,265)).getdata())
                   assert header>=600, f'{mode}: chat header missing on no-touch warm resume sample {sample}'
                   assert sum(min(px)<220 for px in middle)>=500, (
                        f'{mode}: chat body white on no-touch warm resume sample {sample}')
@@ -1144,8 +1148,9 @@ jobs:
           vx,vy=(x1+x2)//2,(y1+y2)//2
           assert x2>x1 and y2>y1
           def pause_glyph_visible():
-              # The playing waveform keeps the UI non-idle; check the rendered
-              # pause bars inside the exact accessible recording button instead.
+              # UiAutomator dumps wait for an idle UI. The live waveform is
+              # continually repainted; require the two rendered pause bars
+              # inside the identified button without blocking on idleness.
               im=screen_image().convert('RGB')
               assert 0<=x1<vx<x2<=im.width and 0<=y1<vy<y2<=im.height
               r=min(7,(x2-x1)//4,(y2-y1)//4)
@@ -1158,19 +1163,55 @@ jobs:
                          for left in vertical for right in vertical):
                       return True
               return False
+          idle_clock=expect('0:32',seconds=15)
+          ax,ay,bx,by=map(int,re.findall(r'[0-9]+',idle_clock.get('bounds','')))
+          assert bx>ax and by>ay
+          def clock_pixels():
+              return screen_image().convert('RGB').crop((ax,ay,bx,by)).tobytes()
+          def avatar_mask():
+              im=screen_image().convert('RGB')
+              px=[(x,y) for y in range(max(0,vy-30),min(im.height,vy+35))
+                         for x in range(0,x1)
+                         if (lambda rgb:rgb[0]>202 and rgb[1]<110 and 150<rgb[2]<221)(im.getpixel((x,y)))]
+              assert len(px)>160,'missing original recording portrait'
+              xs,ys=zip(*px);w=max(xs)-min(xs)+1;h=max(ys)-min(ys)+1
+              assert abs(w-h)<=2 and .69<len(px)/(w*h)<.86,(w,h,len(px))
+              return px
+          original_portrait=avatar_mask()
+          idle_pixels=clock_pixels()
           assert not pause_glyph_visible(),'initial control must not show a pause glyph'
           voice_started=time.monotonic()
           adb('shell','input','tap',str(vx),str(vy))
           wait_until(lambda:'Original cached recording advanced in Android audio output' in
                      adb('logcat','-d','-s','72VirginVoice:I'), 'native player advanced the original saved recording',seconds=9)
           wait_until(pause_glyph_visible,'rendered Pause on the active offline recording',seconds=8)
+          assert avatar_mask()==original_portrait,'starting audio reshaped or moved the portrait'
+          wait_until(lambda:clock_pixels()!=idle_pixels,'total duration changed to elapsed clock',seconds=4)
+          first_elapsed_pixels=clock_pixels()
+          wait_until(lambda:clock_pixels()!=first_elapsed_pixels,'elapsed clock numerals progressed during native playback',seconds=4)
           screenshot('preview-media-voice-playing')
           assert time.monotonic()-voice_started<24,'recording must be playing when paused'
           adb('shell','input','tap',str(vx),str(vy))
           wait_until(lambda:not pause_glyph_visible(),'visible Pause changed back to Play after tap',seconds=5)
           paused_control=expect('Play recording',seconds=20,button=True)
           assert paused_control.get('bounds')==voice_control.get('bounds') and paused_control.get('enabled')=='true'
-          print('PASS original offline recording advanced, showed Pause, and paused on tap',flush=True)
+          adb('shell','uiautomator','dump','/sdcard/offline-smoke.xml')
+          pause_tree=ET.fromstring(adb('exec-out','cat','/sdcard/offline-smoke.xml'))
+          pause_numbers=[n.get('text','') for n in pause_tree.iter('node')
+                         if re.fullmatch(r'0:[0-2][0-9]',n.get('text',''))]
+          assert pause_numbers and any(0<int(n.split(':')[1])<24 for n in pause_numbers),pause_numbers
+          stopped_pixels=clock_pixels()
+          time.sleep(1.35)
+          assert clock_pixels()==stopped_pixels,'elapsed clock moved while paused'
+          assert avatar_mask()==original_portrait,'pausing audio reshaped or moved the portrait'
+          screenshot('preview-media-voice-paused')
+          adb('shell','input','tap',str(vx),str(vy))
+          wait_until(pause_glyph_visible,'native paused recording resumes',seconds=6)
+          wait_until(lambda:not pause_glyph_visible() and clock_pixels()==idle_pixels,
+                     'completed original recording restores total time and Play',seconds=38)
+          assert avatar_mask()==original_portrait,'completing audio reshaped or moved the portrait'
+          screenshot('preview-media-voice-complete')
+          print('PASS original offline recording advanced, showed Pause, froze elapsed clock on pause, reset after completion and preserved the circular portrait',flush=True)
           tap('Play saved video')
           # Green is encoded only after playback passes two seconds. No green poster exists.
           def advancing_video():
