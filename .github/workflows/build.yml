@@ -1083,7 +1083,8 @@ jobs:
               print('PASS signed Android: '+name+' retained sent message after airplane mode, offline restart, and server reconnect',flush=True)
           def cached_asset(chat,mid,kind,extension):
               key=hashlib.sha256((chat+'\n'+mid+'\n'+kind).encode()).hexdigest()
-              return adb('shell','stat','-c','%s',played_dir+'/'+key+'.'+extension).isdigit()
+              try:return adb('shell','stat','-c','%s',played_dir+'/'+key+'.'+extension).isdigit()
+              except (subprocess.CalledProcessError,subprocess.TimeoutExpired):return False
 
           stop()
           set_network(True)
