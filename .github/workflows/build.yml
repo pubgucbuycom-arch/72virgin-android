@@ -1034,6 +1034,26 @@ jobs:
               assert not blank, 'Chat header disappeared during '+key+' '+direction+' at video frames '+str(blank[:32])
               print('PASS every recorded frame kept the chat header: '+key+' '+direction,flush=True)
 
+          def verify_no_touch_resume(key,name,body,mode,away):
+              # HOME and launcher intent only: never touch the conversation to help it repaint.
+              minimize_and_resume(delay=away)
+              started=time.monotonic()
+              for sample in range(5):
+                  frame=screen_image().convert('RGB').resize((150,320))
+                  header=sum(r>125 and r>g+45 and r>b+25 for r,g,b in
+                             frame.crop((0,13,150,43)).getdata())
+                  middle=frame.crop((5,49,145,265)).getdata()
+                  assert header>=600, f'{mode}: chat header missing on no-touch warm resume sample {sample}'
+                  assert sum(min(px)<220 for px in middle)>=500, (
+                       f'{mode}: chat body white on no-touch warm resume sample {sample}')
+                  due=started+(sample+1)*0.25
+                  if due>time.monotonic():time.sleep(due-time.monotonic())
+              expect(name,seconds=16)
+              expect(body,seconds=16)
+              if mode.startswith('offline'):expect('Offline',seconds=16)
+              screenshot('preview-warm-resume-'+key+'-'+mode)
+              print(f'PASS no-touch warm resume: {name}, {mode}, HOME for {away}s, same thread and sent marker',flush=True)
+
           for key,button in [('89','Open new AI fixture'),('90','Open new real fixture')]:
               stop()
               set_network(True)
@@ -1059,10 +1079,16 @@ jobs:
                   expect(name,seconds=20)
                   expect(body,seconds=20)
               record_transition(key,'reconnect',restore)
+              if key=='90':
+                  verify_no_touch_resume(key,name,body,'online-short',0.45)
+                  verify_no_touch_resume(key,name,body,'online-long',3.4)
               set_network(False)
               wait_until(airplane_enabled,'second airplane cutover '+key,seconds=25)
               expect('Offline',seconds=20)
               expect(body,seconds=20)
+              if key=='90':
+                  verify_no_touch_resume(key,name,body,'offline-short',0.45)
+                  verify_no_touch_resume(key,name,body,'offline-long',3.4)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect('Offline Alice fixture',seconds=25)
               tap(name,seconds=25)
