@@ -410,6 +410,18 @@ final class PlayedVideoArchive {
             return a<size&&a<=b?new long[]{a,Math.min(b,size-1)}:null;
         }catch(NumberFormatException ex){return null;}
     }
+    static boolean attachOriginalRecording(Context c,String owner,String chat,String id,android.media.MediaPlayer player)throws IOException{
+        if(!scope(c,owner,chat,id))return false;
+        synchronized(LOCK){
+            File file=find(folder(c,owner),key(chat,id,"audio"),"audio");
+            if(file==null||!scope(c,owner,chat,id))return false;
+            try(FileInputStream source=new FileInputStream(file)){
+                player.setDataSource(source.getFD(),0,file.length());
+            }
+            file.setLastModified(System.currentTimeMillis());
+            return true;
+        }
+    }
     static WebResourceResponse open(Context c,String owner,String chat,String id,String kind,String range){
         if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)&&!privateAudio(kind)))return null;
         synchronized(LOCK){
