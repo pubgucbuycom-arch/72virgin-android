@@ -1112,13 +1112,39 @@ jobs:
               expect('Play saved video',seconds=14)
           record_transition('88','media-offline-fold',video_cut)
           adb('logcat','-c')
-          tap('Play recording')
+          voice_control=expect('Play recording',seconds=18,button=True)
+          assert voice_control.get('enabled')=='true' and voice_control.get('clickable')=='true'
+          x1,y1,x2,y2=map(int,re.findall(r'[0-9]+',voice_control.get('bounds','')))
+          vx,vy=(x1+x2)//2,(y1+y2)//2
+          assert x2>x1 and y2>y1
+          def pause_glyph_visible():
+              # The playing waveform keeps the UI non-idle; check the rendered
+              # pause bars inside the exact accessible recording button instead.
+              im=screen_image().convert('RGB')
+              assert 0<=x1<vx<x2<=im.width and 0<=y1<vy<y2<=im.height
+              r=min(7,(x2-x1)//4,(y2-y1)//4)
+              dark=lambda x,y:max(im.getpixel((x,y)))<120
+              for top in range(vy-r,vy+r-4):
+                  vertical=[x for x in range(vx-r,vx+r+1)
+                            if sum(dark(x,y) for y in range(top,top+5))>=4]
+                  if any(2<=right-left<=8 and
+                         sum(dark((left+right)//2,y) for y in range(top,top+5))<=1
+                         for left in vertical for right in vertical):
+                      return True
+              return False
+          assert not pause_glyph_visible(),'initial control must not show a pause glyph'
+          voice_started=time.monotonic()
+          adb('shell','input','tap',str(vx),str(vy))
           wait_until(lambda:'Original cached recording advanced in Android audio output' in
                      adb('logcat','-d','-s','72VirginVoice:I'), 'native player advanced the original saved recording',seconds=9)
-          expect('Pause recording',seconds=12)
+          wait_until(pause_glyph_visible,'rendered Pause on the active offline recording',seconds=8)
           screenshot('preview-media-voice-playing')
-          tap('Pause recording')
-          expect('Play recording',seconds=12)
+          assert time.monotonic()-voice_started<24,'recording must be playing when paused'
+          adb('shell','input','tap',str(vx),str(vy))
+          wait_until(lambda:not pause_glyph_visible(),'visible Pause changed back to Play after tap',seconds=5)
+          paused_control=expect('Play recording',seconds=20,button=True)
+          assert paused_control.get('bounds')==voice_control.get('bounds') and paused_control.get('enabled')=='true'
+          print('PASS original offline recording advanced, showed Pause, and paused on tap',flush=True)
           tap('Play saved video')
           # Green is encoded only after playback passes two seconds. No green poster exists.
           def advancing_video():
