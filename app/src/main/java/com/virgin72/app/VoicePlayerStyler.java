@@ -1381,7 +1381,9 @@ public final class VoicePlayerStyler {
             originalAccessibility=original.getImportantForAccessibility();
             offline=new WebView(a);
             if(staged){
-                offline.setVisibility(View.INVISIBLE);
+                // Keep the archive attached and rendering. Making an INVISIBLE
+                // WebView visible can recreate its compositor surface and flash.
+                offline.setAlpha(0f);
                 if(android.os.Build.VERSION.SDK_INT>=23)offline.getSettings().setOffscreenPreRaster(true);
             }else original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             offline.setTag("offline-local-view");
@@ -1477,11 +1479,22 @@ public final class VoicePlayerStyler {
             if(!canPresent(ticket)){clearCutoverFrame();return;}
             staged=false;
             original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            offline.setVisibility(View.VISIBLE);
+            offline.setAlpha(1f);
             updateChatBack(activity);
-            // A WebView visual-state callback does not mean Android has
-            // already composited that WebView's first visible frame.
-            if(cutoverFrame!=null)MAIN.postDelayed(this::clearCutoverFrame,300L);
+            // Keep the old frame until the now-visible archive submits a draw.
+            if(cutoverFrame!=null){
+                final android.graphics.drawable.BitmapDrawable held=cutoverFrame;
+                final Runnable release=()->{if(cutoverFrame==held)clearCutoverFrame();};
+                MAIN.postDelayed(release,1250L);
+                if(android.os.Build.VERSION.SDK_INT>=23)try{
+                    offline.postVisualStateCallback(ticket,new WebView.VisualStateCallback(){
+                        @Override public void onComplete(long id){
+                            offline.postOnAnimation(()->offline.postOnAnimation(()->MAIN.postDelayed(release,520L)));
+                        }
+                    });
+                    offline.postInvalidateOnAnimation();
+                }catch(RuntimeException ignored){}
+            }
         }
         void showOfflineWithFrameHold(long ticket){
             if(!canPresent(ticket))return;
