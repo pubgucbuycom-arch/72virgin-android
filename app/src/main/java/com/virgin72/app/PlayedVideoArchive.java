@@ -30,7 +30,11 @@ final class PlayedVideoArchive {
     private static final Pattern RANGE=Pattern.compile("bytes=([0-9]{0,19})-([0-9]{0,19})",Pattern.CASE_INSENSITIVE);
     private static final String[] VIDEO_TYPES={"video/mp4","video/webm","video/ogg"};
     private static final String[] IMAGE_TYPES={"image/jpeg","image/png","image/gif","image/webp"};
-    private static final String[] EXT={"mp4","webm","ogg","jpg","png","gif","webp"};
+    private static final String[] AUDIO_TYPES={"audio/webm","audio/ogg","audio/mp4","audio/mpeg","audio/wav"};
+    private static final String[] EXT={"mp4","webm","ogg","jpg","png","gif","webp","webm","ogg","m4a","mp3","wav"};
+    private static int firstType(String kind){return "video".equals(kind)?0:("audio".equals(kind)?7:3);}
+    private static int afterType(String kind){return "video".equals(kind)?3:("audio".equals(kind)?EXT.length:7);}
+    private static boolean privateAudio(String kind){return "audio".equals(kind);}
     private static final Map<String,Job> RUNNING=new HashMap<>();
     private static final LinkedHashMap<String,Job> STATUS=new LinkedHashMap<>();
     private static final LinkedHashMap<String,Long> BACKOFF=new LinkedHashMap<>();
@@ -66,18 +70,22 @@ final class PlayedVideoArchive {
     }
     private static File folder(Context c,String owner){return new File(c.getNoBackupFilesDir(),"played-media-v1-"+owner);}
     private static File find(File dir,String key,String kind){
-        for(int i="video".equals(kind)?0:3;i<("video".equals(kind)?3:EXT.length);i++){
+        for(int i=firstType(kind);i<afterType(kind);i++){
             File f=new File(dir,key+"."+EXT[i]);long size=f.length();
             if(size>0&&size<=LIMIT&&f.isFile())return f;
         }
         return null;
     }
-    private static String mime(int i){return i<3?VIDEO_TYPES[i]:IMAGE_TYPES[i-3];}
+    private static String mime(int i){return i<3?VIDEO_TYPES[i]:(i<7?IMAGE_TYPES[i-3]:AUDIO_TYPES[i-7]);}
     private static int type(String kind,String contentType,URL url){
         String got=contentType==null?"":contentType.split(";",2)[0].trim().toLowerCase(Locale.ROOT);
         String path=url.getPath().toLowerCase(Locale.ROOT);
-        for(int i="video".equals(kind)?0:3;i<("video".equals(kind)?3:EXT.length);i++){
+        for(int i=firstType(kind);i<afterType(kind);i++){
             if(mime(i).equals(got))return i;
+            if(privateAudio(kind)&&path.endsWith("."+EXT[i])&&
+                ((i==7&&"video/webm".equals(got))||(i==8&&"application/ogg".equals(got))||
+                 (i==9&&("video/mp4".equals(got)||"audio/x-m4a".equals(got)))||
+                 (i==11&&("audio/x-wav".equals(got)||"audio/wave".equals(got)))))return i;
             if((got.isEmpty()||"application/octet-stream".equals(got))&&
                (path.endsWith("."+EXT[i])||(i==3&&path.endsWith(".jpeg"))))return i;
         }
@@ -92,6 +100,11 @@ final class PlayedVideoArchive {
             case 4:return (b[0]&255)==137&&b[1]=='P'&&b[2]=='N'&&b[3]=='G';
             case 5:return b[0]=='G'&&b[1]=='I'&&b[2]=='F';
             case 6:return b[0]=='R'&&b[1]=='I'&&b[2]=='F'&&b[3]=='F'&&b[8]=='W'&&b[9]=='E'&&b[10]=='B'&&b[11]=='P';
+            case 7:return signature(1,b);
+            case 8:return signature(2,b);
+            case 9:return signature(0,b);
+            case 10:return (b[0]=='I'&&b[1]=='D'&&b[2]=='3')||((b[0]&255)==255&&(b[1]&224)==224);
+            case 11:return b[0]=='R'&&b[1]=='I'&&b[2]=='F'&&b[3]=='F'&&b[8]=='W'&&b[9]=='A'&&b[10]=='V'&&b[11]=='E';
             default:return false;
         }
     }
@@ -104,7 +117,7 @@ final class PlayedVideoArchive {
            (!"video".equals(kind)&&!privatePoster(kind)))return false;
         final String family="video".equals(kind)?"video":"image";
         int type=-1;
-        for(int i="video".equals(family)?0:3;i<("video".equals(family)?3:EXT.length);i++)if(mime(i).equals(mime)){type=i;break;}
+        for(int i=firstType(family);i<afterType(family);i++)if(mime(i).equals(mime)){type=i;break;}
         if(type<0)return false;
         try(DataInputStream in=new DataInputStream(new FileInputStream(staged))){
             byte[] head=new byte[16];in.readFully(head);if(!signature(type,head))return false;
@@ -115,7 +128,7 @@ final class PlayedVideoArchive {
         synchronized(LOCK){
             if(!scope(c,owner,chat,id))return false;
             if(find(dir,k,kind)!=null)return true;
-            File[] files=dir.listFiles((d,n)->n.matches("[a-f0-9]{64}[.](?:mp4|webm|ogg|jpg|png|gif|webp)"));
+            File[] files=dir.listFiles((d,n)->n.matches("[a-f0-9]{64}[.](?:mp4|webm|ogg|jpg|png|gif|webp|m4a|mp3|wav)"));
             if(files==null)return false;
             long used=0;for(File f:files)used+=f.length();
             Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));
@@ -128,7 +141,8 @@ final class PlayedVideoArchive {
     static void tapped(Context c,String owner,String chat,String id,String kind,String url){request(c,owner,chat,id,kind,url,true);}
     private static void request(Context c,String owner,String chat,String id,String kind,String raw,boolean gallery){
         URL dest=destination(raw);
-        if(dest==null||!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!("poster".equals(kind)&&!gallery)))return;
+        if(dest==null||!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!((privateAudio(kind)||"poster".equals(kind))&&!gallery)))return;
+        if(privateAudio(kind)&&!dest.getPath().matches("(?i)/uploads/voice_[a-z0-9_-]{1,120}\\.(?:webm|ogg|m4a|mp3|wav)"))return;
         final Context ctx=c.getApplicationContext();
         String k=key(chat,id,kind), token=owner+k;File dir=folder(ctx,owner);
         Job j;
@@ -190,7 +204,7 @@ final class PlayedVideoArchive {
         if(cookie==null||cookie.trim().isEmpty()||!scope(c,owner,chat,id))return null;
         HttpsURLConnection h=(HttpsURLConnection)url.openConnection();
         File temp=null;
-        final long maxBytes=privatePoster(kind)?2L<<20:LIMIT;
+        final long maxBytes=privatePoster(kind)?2L<<20:(privateAudio(kind)?12L<<20:LIMIT);
         try{
             h.setInstanceFollowRedirects(false);h.setUseCaches(false);h.setConnectTimeout(6500);h.setReadTimeout(9000);
             h.setRequestProperty("Cookie",cookie);h.setRequestProperty("Accept-Encoding","identity");
@@ -226,7 +240,7 @@ final class PlayedVideoArchive {
             synchronized(LOCK){
                 if(!scope(c,owner,chat,id))return null;
                 File old=find(dir,j.key,kind);if(old!=null)return old;
-                File[] files=dir.listFiles((d,n)->n.matches("[a-f0-9]{64}\\.(?:mp4|webm|ogg|jpg|png|gif|webp)"));
+                File[] files=dir.listFiles((d,n)->n.matches("[a-f0-9]{64}\\.(?:mp4|webm|ogg|jpg|png|gif|webp|m4a|mp3|wav)"));
                 if(files==null)return null;
                 long used=0;for(File f:files)used+=f.length();
                 Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));
@@ -384,7 +398,7 @@ final class PlayedVideoArchive {
     }
     static boolean available(Context c,String owner,String chat,String id){return available(c,owner,chat,id,"video");}
     static boolean available(Context c,String owner,String chat,String id,String kind){
-        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)))return false;
+        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)&&!privateAudio(kind)))return false;
         synchronized(LOCK){return find(folder(c,owner),key(chat,id,kind),kind)!=null;}
     }
     private static long[] bounds(String range,long size){
@@ -397,7 +411,7 @@ final class PlayedVideoArchive {
         }catch(NumberFormatException ex){return null;}
     }
     static WebResourceResponse open(Context c,String owner,String chat,String id,String kind,String range){
-        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)))return null;
+        if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)&&!privateAudio(kind)))return null;
         synchronized(LOCK){
             File f=find(folder(c,owner),key(chat,id,kind),kind);if(f==null||!scope(c,owner,chat,id))return null;
             long size=f.length();long[] span=bounds(range,size);
@@ -411,7 +425,9 @@ final class PlayedVideoArchive {
             long length=span[1]-span[0]+1;
             headers.put("Content-Length",Long.toString(length));
             if(partial)headers.put("Content-Range","bytes "+span[0]+"-"+span[1]+"/"+size);
-            int t=Arrays.asList(EXT).indexOf(f.getName().substring(f.getName().lastIndexOf('.')+1));
+            String suffix=f.getName().substring(f.getName().lastIndexOf('.')+1);
+            int t=firstType(kind);while(t<afterType(kind)&&!EXT[t].equals(suffix))t++;
+            if(t>=afterType(kind))return null;
             FileInputStream in=null;
             try{
                 in=new FileInputStream(f);in.getChannel().position(span[0]);f.setLastModified(System.currentTimeMillis());
