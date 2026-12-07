@@ -1362,6 +1362,8 @@ public final class VoicePlayerStyler {
         final boolean wrapped;
         final int originalAccessibility;
         View.OnLayoutChangeListener alignment;
+        android.graphics.drawable.BitmapDrawable cutoverFrame;
+        View cutoverDecor;
         boolean inThread, staged;
         long presentation;
         String initialScroll="";
@@ -1398,10 +1400,7 @@ public final class VoicePlayerStyler {
                         if(!"true".equals(ready)||!canPresent(ticket))return;
                         Runnable expose=()->{
                             if(!canPresent(ticket))return;
-                            staged=false;
-                            original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                            offline.setVisibility(View.VISIBLE);
-                            updateChatBack(activity);
+                            showOfflineWithFrameHold(ticket);
                         };
                         if(android.os.Build.VERSION.SDK_INT>=23) v.postVisualStateCallback(ticket,new WebView.VisualStateCallback(){
                             @Override public void onComplete(long id){expose.run();}
@@ -1447,7 +1446,7 @@ public final class VoicePlayerStyler {
             });
             int pos=parent.indexOfChild(original);
             View decor=a.getWindow().getDecorView();
-            if(staged&&decor instanceof android.widget.FrameLayout&&!(parent instanceof android.widget.FrameLayout)){
+            if(staged&&decor instanceof android.widget.FrameLayout&&(!(parent instanceof android.widget.FrameLayout)||!(layout instanceof android.widget.FrameLayout.LayoutParams))){
                 // Never detach a painted WebView to make space for its replacement.
                 wrapped=false;frame=(android.widget.FrameLayout)decor;
                 frame.addView(offline,new android.widget.FrameLayout.LayoutParams(1,1));
@@ -1464,6 +1463,54 @@ public final class VoicePlayerStyler {
                 frame.addView(original,new android.widget.FrameLayout.LayoutParams(-1,-1));
                 frame.addView(offline,new android.widget.FrameLayout.LayoutParams(-1,-1));
             }
+        }
+        void clearCutoverFrame(){
+            if(cutoverFrame!=null&&cutoverDecor!=null)cutoverDecor.getOverlay().remove(cutoverFrame);
+            cutoverFrame=null;
+            cutoverDecor=null;
+        }
+        void mountOfflineFrame(long ticket){
+            if(!canPresent(ticket)){clearCutoverFrame();return;}
+            staged=false;
+            original.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            offline.setVisibility(View.VISIBLE);
+            updateChatBack(activity);
+            // A WebView visual-state callback does not mean Android has
+            // already composited that WebView's first visible frame.
+            if(cutoverFrame!=null)MAIN.postDelayed(this::clearCutoverFrame,300L);
+        }
+        void showOfflineWithFrameHold(long ticket){
+            if(!canPresent(ticket))return;
+            View decor=activity.getWindow().getDecorView();
+            android.graphics.Rect bounds=ReturnFrame.frameBounds(decor,original);
+            if(android.os.Build.VERSION.SDK_INT<26||bounds==null||
+                    ReturnFrame.secure(activity)||ReturnFrame.locked(activity)){
+                mountOfflineFrame(ticket);
+                return;
+            }
+            android.graphics.Bitmap bitmap;
+            try{
+                float down=Math.min(1f,1280f/Math.max(bounds.width(),bounds.height()));
+                bitmap=android.graphics.Bitmap.createBitmap(Math.max(1,Math.round(bounds.width()*down)),
+                    Math.max(1,Math.round(bounds.height()*down)),android.graphics.Bitmap.Config.ARGB_8888);
+                android.view.PixelCopy.request(activity.getWindow(),bounds,bitmap,result->{
+                    if(!canPresent(ticket)||activity.getWindow().getDecorView()!=decor||
+                       !bounds.equals(ReturnFrame.frameBounds(decor,original)))return;
+                    if(result==android.view.PixelCopy.SUCCESS&&ReturnFrame.detailed(bitmap)){
+                        int[] at=new int[2];decor.getLocationInWindow(at);
+                        android.graphics.drawable.BitmapDrawable layer=new android.graphics.drawable.BitmapDrawable(
+                            activity.getResources(),bitmap);
+                        layer.setBounds(bounds.left-at[0],bounds.top-at[1],bounds.right-at[0],bounds.bottom-at[1]);
+                        clearCutoverFrame();
+                        cutoverFrame=layer;cutoverDecor=decor;
+                        decor.getOverlay().add(layer);
+                    }
+                    mountOfflineFrame(ticket);
+                },MAIN);
+                MAIN.postDelayed(()->{
+                    if(canPresent(ticket))mountOfflineFrame(ticket);
+                },240L);
+            }catch(RuntimeException|OutOfMemoryError e){mountOfflineFrame(ticket);}
         }
         void alignArchive(){
             if(offline.getParent()!=frame)return;
@@ -1566,6 +1613,7 @@ public final class VoicePlayerStyler {
             android.widget.Toast.makeText(activity,"Connect to the internet to use this.",android.widget.Toast.LENGTH_SHORT).show();
         }
         void destroy(){
+            clearCutoverFrame();
             if(alignment!=null)original.removeOnLayoutChangeListener(alignment);
             frame.removeView(offline);
             original.setImportantForAccessibility(originalAccessibility);
