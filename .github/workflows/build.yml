@@ -1,4 +1,4 @@
-name: 72Virgin rollback and native reconnect QA
+name: 72Virgin signed offline screen continuity QA
 on:
   push:
     branches: [fix/restore-425-reconnect]
@@ -1000,6 +1000,18 @@ jobs:
               xml=adb('exec-out','cat','/sdcard/offline-smoke.xml')
               return any(marker in n.get('text','') for n in ET.fromstring(xml).iter('node'))
 
+          def record_transition(key, direction, check):
+              dst='/sdcard/steady-'+key+'-'+direction+'.mp4'
+              proc=subprocess.Popen(('adb','shell','screenrecord','--time-limit','18','--bit-rate','2000000',dst),
+                                    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+              try:
+                  time.sleep(.8)
+                  check()
+              finally:
+                  try: proc.wait(timeout=20)
+                  except subprocess.TimeoutExpired: proc.kill()
+                  adb('pull',dst,'/tmp/steady-'+key+'-'+direction+'.mp4')
+
           for key,button in [('89','Open new AI fixture'),('90','Open new real fixture')]:
               stop()
               set_network(True)
@@ -1010,13 +1022,24 @@ jobs:
               tap(button,button=True)
               tap('Send first message fixture',button=True,seconds=25)
               assert first_appended[key].wait(12),'server confirmed bubble never appeared'
-              set_network(False)
-              wait_until(airplane_enabled,'airplane cutover '+key,seconds=25)
               name,mid,body=first_cases[key]
-              # This fixture deliberately omits the production voice composer. The real
-              # offline archive identifies the thread by its visible Offline header.
+              expect(body,seconds=12)
+              def cut():
+                  set_network(False)
+                  wait_until(airplane_enabled,'airplane cutover '+key,seconds=25)
+                  expect('Offline',seconds=20)
+                  expect(name,seconds=20)
+                  expect(body,seconds=20)
+              record_transition(key,'disconnect',cut)
+              def restore():
+                  set_network(True)
+                  wait_until(network_validated,'foreground connection restored '+key,seconds=35)
+                  expect(name,seconds=20)
+                  expect(body,seconds=20)
+              record_transition(key,'reconnect',restore)
+              set_network(False)
+              wait_until(airplane_enabled,'second airplane cutover '+key,seconds=25)
               expect('Offline',seconds=20)
-              expect(name,seconds=20)
               expect(body,seconds=20)
               adb('shell','input','keyevent','KEYCODE_BACK')
               expect('Offline Alice fixture',seconds=25)
@@ -1050,6 +1073,7 @@ jobs:
           name: 72virgin-first-chat-focused-screens
           path: |
             /tmp/preview-*.png
+            /tmp/steady-*.mp4
             /tmp/reconnect-failure.png
             /tmp/offline-diagnostic.xml
           if-no-files-found: ignore
