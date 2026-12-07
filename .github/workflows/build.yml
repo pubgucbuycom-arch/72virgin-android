@@ -502,7 +502,7 @@ jobs:
           voice_file=io.BytesIO()
           with wave.open(voice_file,'wb') as af:
               af.setparams((1,2,16000,0,'NONE','not compressed'))
-              af.writeframes(struct.pack('<'+'h'*16,*([1800]*8+[-1800]*8))*8000)
+              af.writeframes(struct.pack('<'+'h'*16,*([1800]*8+[-1800]*8))*32000)
           qa_played_assets={'qa-photo.png':('image/png',gallery_photo),
                             'qa-watched.mp4':('video/mp4',played_bytes),
                             'voice_qa_fixture.wav':('audio/wav',voice_file.getvalue())}
@@ -1111,7 +1111,10 @@ jobs:
               expect('Collapse video',seconds=12)
               expect('Play saved video',seconds=14)
           record_transition('88','media-offline-fold',video_cut)
+          adb('logcat','-c')
           tap('Play recording')
+          wait_until(lambda:'Original cached recording advanced in Android audio output' in
+                     adb('logcat','-d','-s','72VirginVoice:I'), 'native player advanced the original saved recording',seconds=9)
           expect('Pause recording',seconds=12)
           screenshot('preview-media-voice-playing')
           tap('Pause recording')
