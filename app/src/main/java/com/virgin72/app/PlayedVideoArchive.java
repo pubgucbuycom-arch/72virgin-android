@@ -293,7 +293,7 @@ final class PlayedVideoArchive {
         }
         String ext=file.getName().substring(file.getName().lastIndexOf('.')+1);
         int t=Arrays.asList(EXT).indexOf(ext);if(t<0)return false;
-        String part=source==null?"72Virgin-photo":source.getPath();part=part.substring(part.lastIndexOf('/')+1).replaceFirst("\\.[A-Za-z0-9]{1,8}$","").replaceAll("[^A-Za-z0-9_-]","_");
+        String part=source==null?("video".equals(kind)?"72Virgin-video":"72Virgin-photo"):source.getPath();part=part.substring(part.lastIndexOf('/')+1).replaceFirst("\\.[A-Za-z0-9]{1,8}$","").replaceAll("[^A-Za-z0-9_-]","_");
         if(part.isEmpty())part="72Virgin-media";
         if(part.length()>60)part=part.substring(0,60);
         Uri added=null;
@@ -317,6 +317,18 @@ final class PlayedVideoArchive {
             added=null;return true;
         }catch(Exception ex){return false;}
         finally{if(added!=null)try{if(resolver.delete(added,null,null)>0)p.edit().remove(pref).apply();}catch(RuntimeException ignored){}}
+    }
+    static void exportCachedVideo(android.app.Activity a,String owner,String chat,String id,PhotoResult result){
+        if(Build.VERSION.SDK_INT<29){result.finish("Video saving requires Android 10 or later");return;}
+        if(!scope(a,owner,chat,id)){result.finish("Saved video unavailable");return;}
+        WORKER.execute(()->{
+            String k=key(chat,id,"video");
+            File file;
+            synchronized(LOCK){file=scope(a,owner,chat,id)?find(folder(a,owner),k,"video"):null;}
+            final String message=file==null?"Saved video unavailable":
+                galleryMessage(a,owner,k,export(a,owner,chat,id,"video",file,k,null));
+            a.runOnUiThread(()->{if(!a.isFinishing()&&!a.isDestroyed()&&scope(a,owner,chat,id))result.finish(message);});
+        });
     }
     private static final Set<android.app.Activity> PHOTO_SHARES=Collections.newSetFromMap(new WeakHashMap<>());
     interface PhotoResult{void finish(String message);}
