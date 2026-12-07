@@ -1375,6 +1375,7 @@ public final class VoicePlayerStyler {
         volatile boolean offlineMediaActive, nativeRecordingActive;
         android.media.MediaPlayer nativeRecording;
         String nativeRecordingId="";
+        boolean recordedAudioProgress;
         volatile String nativeRecordingState="";
         final Runnable nativeRecordingTick=new Runnable(){
             @Override public void run(){
@@ -1383,7 +1384,12 @@ public final class VoicePlayerStyler {
                 }
                 try{
                     boolean playing=nativeRecording.isPlaying();
-                    recordingState(playing?"playing":"paused",nativeRecording.getCurrentPosition(),nativeRecording.getDuration());
+                    int position=nativeRecording.getCurrentPosition();
+                    recordingState(playing?"playing":"paused",position,nativeRecording.getDuration());
+                    if(playing&&!recordedAudioProgress&&position>=250){
+                        recordedAudioProgress=true;
+                        android.util.Log.i("72VirginVoice","Original cached recording advanced in Android audio output");
+                    }
                     if(playing)MAIN.postDelayed(this,180L);
                 }catch(RuntimeException ignored){stopNativeRecording();}
             }
@@ -1395,11 +1401,15 @@ public final class VoicePlayerStyler {
         void stopNativeRecording(){
             MAIN.removeCallbacks(nativeRecordingTick);
             android.media.MediaPlayer p=nativeRecording;
-            nativeRecording=null;nativeRecordingId="";nativeRecordingState="";nativeRecordingActive=false;
+            nativeRecording=null;nativeRecordingId="";nativeRecordingState="";nativeRecordingActive=false;recordedAudioProgress=false;
             if(p!=null)try{p.release();}catch(RuntimeException ignored){}
         }
         void toggleNativeRecording(String chat,String id){
-            if(!authorised()||savedScreen(activity)!=this||staged||!chat.equals(composeChat)||!activity.hasWindowFocus())return;
+            if(!authorised()||savedScreen(activity)!=this||staged||!chat.equals(composeChat)||!activity.hasWindowFocus()){
+                android.util.Log.i("72VirginVoice","Saved recording rejected outside visible offline conversation");
+                return;
+            }
+            android.util.Log.i("72VirginVoice","Saved recording tap reached Android player");
             if(nativeRecording!=null&&id.equals(nativeRecordingId)){
                 if(nativeRecordingState.contains(",loading,"))return;
                 try{
@@ -1431,9 +1441,12 @@ public final class VoicePlayerStyler {
                     catch(RuntimeException ignored){stopNativeRecording();}
                 });
                 player.setOnCompletionListener(p->{if(p==nativeRecording)stopNativeRecording();});
-                player.setOnErrorListener((p,what,extra)->{if(p==nativeRecording)stopNativeRecording();return true;});
+                player.setOnErrorListener((p,what,extra)->{
+                    android.util.Log.w("72VirginVoice","Saved recording decode error "+what+"/"+extra);
+                    if(p==nativeRecording)stopNativeRecording();return true;
+                });
                 player.prepareAsync();
-            }catch(Exception ignored){stopNativeRecording();}
+            }catch(Exception e){android.util.Log.w("72VirginVoice","Saved recording preparation failed: "+e.getClass().getSimpleName());stopNativeRecording();}
         }
         void seekNativeRecording(String id,double at){
             if(nativeRecording==null||!id.equals(nativeRecordingId)||nativeRecordingState.contains(",loading,")||
