@@ -2781,9 +2781,9 @@ public final class VoicePlayerStyler {
         page.unknowns=0;
         boolean ready="\"ready\"".equals(value),protectedDraft="\"protect\"".equals(value);
         if(ready||protectedDraft){
-            long pausedFor=resumedAt-page.pausedAt;
-            if(pausedFor>=2400&&protectedDraft)nudgeWarmSurface(a,w,page);
-            if(ready&&pausedFor>=2400&&android.os.Build.VERSION.SDK_INT>=26){
+            // Short HOME/reopen cycles can lose a compositor frame too.
+            if(protectedDraft)nudgeWarmSurface(a,w,page);
+            if(ready&&android.os.Build.VERSION.SDK_INT>=26){
                 if(!w.isShown()&&page.drawFailures==0){page.drawFailures++;nudgeWarmSurface(a,w,page);scheduleWarmProbe(a,w,page,550);}
                 else WarmSurface26.inspect(a,w,page,page.ticket);
             }else finishWarmHealthy(a,w,page,ready);
@@ -2840,7 +2840,7 @@ public final class VoicePlayerStyler {
         if(LAUNCH_COVERS.containsKey(a))return;
         WARM_CHECKS.put(a,page);
         boolean delayed=resumedAt-page.pausedAt>=2400L;
-        scheduleWarmProbe(a,w,page,delayed?115L:450L);
+        scheduleWarmProbe(a,w,page,delayed?115L:180L);
     }
 
     private static final class TaskReturn {
@@ -3271,6 +3271,44 @@ public final class VoicePlayerStyler {
             }catch(RuntimeException ignored){clear(a,f);}
         }
     }
+    // A focus/invalidation pass is safe for an existing warm pane, including
+    // the offline renderer. Do not synthesize touch or navigate to another page.
+    private static void repaintWarmPaneOnReturn(Activity a,WebView live){
+        if(!mainActivity(a)||bakedFullscreen(a)||LAUNCH_COVERS.containsKey(a))return;
+        OfflineScreen local=savedScreen(a);
+        WarmPage warm=WARM_PAGES.get(a);
+        WebView pane=local!=null&&!local.staged?local.offline:live;
+        if(pane==null)return;
+        if(local!=null?(local.staged||!local.authorised()):(warm==null||warm.web.get()!=live||!warm.url.equals(live.getUrl())))return;
+        final long epoch=resumedAt;
+        Runnable redraw=()->{
+            if(active.get()!=a||resumedAt!=epoch||a.isFinishing()||a.isDestroyed()||
+               !pane.isAttachedToWindow()||!pane.isShown()||pane.getAlpha()<=0f||
+               bakedFullscreen(a)||LAUNCH_COVERS.containsKey(a))return;
+            if(local!=null){
+                if(savedScreen(a)!=local||local.staged||!local.authorised())return;
+            }else if(savedScreen(a)!=null||findWebView(a.getWindow().getDecorView())!=pane||
+                !java.util.Objects.equals(warm.owner,cacheOwner(a))||!warm.url.equals(pane.getUrl()))return;
+            pane.postInvalidateOnAnimation();
+            if(pane.getParent() instanceof View)((View)pane.getParent()).postInvalidateOnAnimation();
+        };
+        pane.postOnAnimation(redraw);
+        MAIN.postDelayed(redraw,150L);
+        if(!a.hasWindowFocus()){
+            final android.view.ViewTreeObserver observer=pane.getViewTreeObserver();
+            if(observer.isAlive()){
+                android.view.ViewTreeObserver.OnWindowFocusChangeListener focus=new android.view.ViewTreeObserver.OnWindowFocusChangeListener(){
+                    @Override public void onWindowFocusChanged(boolean focused){
+                        if(!focused)return;
+                        if(observer.isAlive())observer.removeOnWindowFocusChangeListener(this);
+                        pane.postOnAnimation(redraw);
+                    }
+                };
+                observer.addOnWindowFocusChangeListener(focus);
+                MAIN.postDelayed(()->{if(observer.isAlive())observer.removeOnWindowFocusChangeListener(focus);},950L);
+            }
+        }
+    }
     private VoicePlayerStyler(){}
     public static void resume(Activity a){
         if(a instanceof NotificationSettingsActivity)return;
@@ -3294,6 +3332,7 @@ public final class VoicePlayerStyler {
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
         if(android.os.Build.VERSION.SDK_INT>=26)ReturnFrame.reveal(a,live);
+        repaintWarmPaneOnReturn(a,live);
         checkWarmPage(a,findWebView(a.getWindow().getDecorView()));
     }
     public static void pause(Activity a){
