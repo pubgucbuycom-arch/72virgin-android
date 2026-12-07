@@ -1,4 +1,4 @@
-name: 72Virgin signed offline screen continuity QA
+name: 72Virgin signed offline video and voice QA
 on:
   push:
     branches: [fix/restore-425-reconnect]
@@ -493,30 +493,36 @@ jobs:
           played_mp4_path=pathlib.Path('/tmp/qa-played.mp4')
           subprocess.run(('ffmpeg','-hide_banner','-loglevel','error','-y',
               '-f','lavfi','-i','color=c=0x2573E8:s=192x108:r=12:d=2',
-              '-f','lavfi','-i','color=c=0x24CF29:s=192x108:r=12:d=4',
+              '-f','lavfi','-i','color=c=0x24CF29:s=192x108:r=12:d=17',
               '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','libx264','-pix_fmt','yuv420p',
               '-movflags','+faststart',str(played_mp4_path)),check=True,timeout=30)
           played_bytes=played_mp4_path.read_bytes()
           played_requests=[]
+          import wave
+          voice_file=io.BytesIO()
+          with wave.open(voice_file,'wb') as af:
+              af.setparams((1,2,16000,0,'NONE','not compressed'))
+              af.writeframes(struct.pack('<'+'h'*16,*([1800]*8+[-1800]*8))*8000)
           qa_played_assets={'qa-photo.png':('image/png',gallery_photo),
                             'qa-watched.mp4':('video/mp4',played_bytes),
-                            'qa-untouched.mp4':('video/mp4',played_bytes)}
+                            'voice_qa_fixture.wav':('audio/wav',voice_file.getvalue())}
 
           def played_fixture():
               base=data['prefetched-88.html'][1:]
               def video(mid,path):
-                  return ('<div class="message received" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
+                  return ('<div class="message sent" data-sender-id="4242" data-receiver-id="88" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
                           '<video id="qa-video-'+mid+'" data-p72-visual="1" controls playsinline preload="none" style="width:100%;height:100%">'
-                          '<source src="https://72virgin.com/uploads/'+path+'" type="video/mp4"></video></div></div>')
+                          '<source src="https://72virgin.com/uploads/'+path+'" type="video/mp4"></video></div><span class="msg-time">12:00</span></div>')
               rows=('<div class="message received" data-msg-id="8801"><img alt="Fixture gallery photo" style="width:85px;height:auto" '
                     'onclick="openLightbox(this.src,\'image\')" src="https://72virgin.com/uploads/qa-photo.png"></div>'
-                    +video('8802','qa-watched.mp4')+video('8803','qa-untouched.mp4'))
+                    +video('8802','qa-watched.mp4')
+                    +'<div class="message sent voice-message" data-msg-id="8803" data-sender-id="4242" data-receiver-id="88"><div class="voice-message-bubble" data-voice-msg-id="8803"><div class="voice-bubble-inner"><button class="play-pause-btn">Original voice fixture</button><div class="voice-waveform"><div class="wave-progress-overlay"></div></div></div></div><span class="msg-time">12:01</span></div>')
               base=re.sub(r'(<div id="messagesContainer"[^>]*>)',lambda m:m.group(1)+rows,base,count=1)
               assert 'qa-watched.mp4' in base
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
                 '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+base+'</div></div>'
                 '<button style="position:fixed;right:6px;top:62px;z-index:10000" id="qaPlay" onclick="document.getElementById(\'qa-video-8802\').play()">Play online sample</button>'
-                '<script>document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
+                '<script>const currentUserId="4242"; const _voiceMessages={"8803":{"audioUrl":"/uploads/voice_qa_fixture.wav"}}; document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
           first_cases={'89':('New AI friend fixture','801','Confirmed first AI friend message'),
                        '90':('New real friend fixture','802','Confirmed first real friend message')}
           first_appended={key:threading.Event() for key in first_cases}
@@ -700,7 +706,7 @@ jobs:
                       first_appended[key].set()
                       return self.reply('text/plain','confirmed bubble inserted')
                   name=self.path.removeprefix('/uploads/')
-                  if self.path.startswith('/uploads/qa-') and name in qa_played_assets:
+                  if self.path.startswith('/uploads/') and name in qa_played_assets:
                       assert '72virgin_user_id=4242' in self.headers.get('Cookie','')
                       mime,payload=qa_played_assets[name]; size=len(payload); h=self.headers.get('Range','')
                       played_requests.append((name,h,self.headers.get('User-Agent','')))
@@ -1075,6 +1081,50 @@ jobs:
               assert key in first_saved
               screenshot('preview-first-chat-'+key+'-reconnected')
               print('PASS signed Android: '+name+' retained sent message after airplane mode, offline restart, and server reconnect',flush=True)
+          def cached_asset(chat,mid,kind,extension):
+              key=hashlib.sha256((chat+'\n'+mid+'\n'+kind).encode()).hexdigest()
+              return adb('shell','stat','-c','%s',played_dir+'/'+key+'.'+extension).isdigit()
+
+          stop()
+          set_network(True)
+          wait_until(network_validated,'validated before media case',seconds=35)
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          tap('Open played media fixture',button=True)
+          wait_until(lambda: cached_asset('88','8802','video','mp4') and cached_asset('88','8803','audio','wav'),
+                     'original video and recording committed to isolated device cache',seconds=32)
+          tap('Play online sample',button=True)
+          expect('Sample is playing',seconds=12,button=True)
+          def video_cut():
+              set_network(False)
+              wait_until(airplane_enabled,'media airplane cutover',seconds=25)
+              expect('Collapse video',seconds=20)
+              tap('Collapse video')
+              expect('Video collapsed',seconds=12)
+              tap('Expand video')
+              expect('Collapse video',seconds=12)
+              expect('Play saved video',seconds=14)
+          record_transition('88','media-offline-fold',video_cut)
+          tap('Play recording')
+          expect('Pause recording',seconds=12)
+          screenshot('preview-media-voice-playing')
+          tap('Pause recording')
+          expect('Play recording',seconds=12)
+          tap('Play saved video')
+          # Green is encoded only after playback passes two seconds. No green poster exists.
+          def advancing_video():
+              im=screen_image().convert('RGB')
+              return sum(1 for r,g,b in im.resize((180,340)).getdata() if g>145 and g>r+70 and g>b+65)>450
+          wait_until(advancing_video,'local video decoding passed two-second frame',seconds=12)
+          screenshot('preview-media-video-playing')
+          def media_reconnect():
+              video_before=advancing_video()
+              assert video_before,'expected active local playback before reconnect'
+              set_network(True)
+              wait_until(network_validated,'media connectivity restored',seconds=35)
+              wait_until(advancing_video,'local playback still displayed after reconnect',seconds=7)
+          record_transition('88','media-reconnect',media_reconnect)
+          print('PASS signed Android media: cached original recording, offline video decode, fold/reopen, and active video preserved across reconnect',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
