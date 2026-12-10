@@ -516,7 +516,7 @@ jobs:
                   return ('<div class="message received" data-sender-id="88" data-receiver-id="4242" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
                           '<video id="qa-video-'+mid+'" data-p72-visual="1" controls playsinline preload="none" style="width:100%;height:100%">'
                           '<source src="https://72virgin.com/uploads/'+path+'" type="video/mp4"></video></div><span class="msg-time">12:00</span></div>')
-              rows=('<div class="message received" data-msg-id="8801"><img alt="Fixture gallery photo" style="width:85px;height:auto" '
+              rows=('<div class="message received" data-msg-id="8801"><img id="qa-open-photo" alt="Fixture gallery photo" style="width:85px;height:auto" '
                     'onclick="openLightbox(this.src,\'image\')" src="https://72virgin.com/uploads/qa-photo.png"></div>'
                     +video('8802','qa-watched.mp4')
                     +'<div class="message sent voice-message" data-msg-id="8803" data-sender-id="4242" data-receiver-id="88"><div class="voice-message-bubble" data-voice-msg-id="8803"><div class="voice-bubble-inner"><img class="voice-sender-avatar" alt="Voice sender profile" src="'+avatardata+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover"><button class="play-pause-btn">Original voice fixture</button><div class="voice-waveform"><div class="wave-progress-overlay"></div></div><span class="voice-time">0:32</span></div></div><span class="msg-time">12:01</span></div>')
@@ -525,7 +525,7 @@ jobs:
               return ('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+data['site.css']+'</style>'
                 '<div class="container"><div class="app-body"><div style="display:none">'+data['inbox.html'][1:]+'</div>'+base+'</div></div>'
                 '<button style="position:fixed;right:6px;top:62px;z-index:10000" id="qaPlay" onclick="document.getElementById(\'qa-video-8802\').play()">Play online sample</button>'
-                '<script>const currentUserId="4242"; const _voiceMessages={"8803":{"audioUrl":"/uploads/voice_qa_fixture.wav"}}; document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
+                '<script>const currentUserId="4242"; const _voiceMessages={"8803":{"audioUrl":"/uploads/voice_qa_fixture.wav"}}; document.getElementById("messagesContainer").dataset.p72Chat="88";function openLightbox(){};const qaReady=setInterval(function(){const photo=document.getElementById("qa-open-photo");if(typeof window.__p72OpenChatPhoto!=="function"||!photo||!photo.complete||!photo.naturalWidth)return;clearInterval(qaReady);photo.scrollIntoView({block:"center"});photo.setAttribute("alt","Fixture gallery photo ready");},100);document.getElementById("qa-video-8802").ontimeupdate=function(){if(this.currentTime>1.2)document.getElementById("qaPlay").textContent="Sample is playing";}</script>')
           first_cases={'89':('New AI friend fixture','801','Confirmed first AI friend message'),
                        '90':('New real friend fixture','802','Confirmed first real friend message')}
           first_appended={key:threading.Event() for key in first_cases}
@@ -1123,8 +1123,8 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open offline media test',button=True)
-          tap('Fixture gallery photo',seconds=25)
-          expect('Full chat photo',seconds=15)
+          tap('Fixture gallery photo ready',seconds=35)
+          expect('p72-chat-photo-view',seconds=15)
           tap('Close photo',seconds=15)
           wait_until(lambda: cached_asset('88','8801','image','png'),
                      'opened receiver photo original cached',seconds=26)
