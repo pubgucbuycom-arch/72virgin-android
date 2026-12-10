@@ -801,17 +801,50 @@ jobs:
                   if key=='88':return self.reply('text/html',played_fixture())
                   if key in first_cases:return self.reply('text/html',first_fixture(key))
                   path=urllib.parse.urlparse(self.path).path
-                  if path=='/qa-video-layout':
-                      return self.reply('text/html', r"""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-          <style>body{margin:0;font:16px sans-serif}#chatContainer{height:330px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:12px}.message{margin:5px 0}.line{height:48px}.video-wrapper{overflow:hidden;max-width:100%;display:flex}video{max-width:100%;width:auto;height:auto;max-height:400px}</style>
-          <div id="chatWindow"><button id="cycle" hidden>Exercise video reopen</button><p id="proof"></p><div id="chatContainer"><div id="messagesContainer"></div></div></div>
+                  if path=='/' and key=='91':
+                      return self.reply('text/html', r"""<!doctype html><title>72Virgin Inbox video test</title><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>body{margin:0;font:16px sans-serif}#chatContainer{height:300px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:8px 12px}.message{margin:5px 0}.line{height:44px}.video-wrapper{overflow:hidden;max-width:100%;display:flex;align-items:center;justify-content:center}video{max-width:100%;width:auto;height:auto;max-height:400px}.message .video-wrapper:not([data-p72-ready]){display:none!important}.message .video-wrapper,.message .video-wrapper video{min-height:180px}header, #chatList{padding:12px}#proof{min-height:22px}</style>
+          <div id="chatListPanel" hidden><div id="chatList"><button type="button" id="reopen">Reopen video conversation</button></div></div>
+          <div id="chatWindow" class="active"><header id="chatWindowHeader"><button type="button" id="cycle" disabled>Return to Inbox</button></header><p id="proof" role="status">Loading original video</p>
+          <div id="chatContainer"><div id="messagesContainer" data-p72-chat="91"></div></div></div>
           <script>
-          const box=document.getElementById('messagesContainer'),pane=document.getElementById('chatContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof');
-          const media='<div class="message received"><div class="video-wrapper"><video preload="metadata" controls><source src="/uploads/qa-watched.mp4"></video></div></div>';
+          const currentUserId='4242',selectedChatId='91';
+          const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof'),chat=document.getElementById('chatWindow'),inbox=document.getElementById('chatListPanel');
+          const media='<div class="message received"><div class="video-wrapper"><video playsinline preload="metadata" controls><source src="/uploads/qa-watched.mp4" type="video/mp4"></video></div></div>';
           const rows=['One','Two','Three','Four'].map(t=>'<div class="message line">'+t+' after video</div>').join('');
-          const draw=()=>box.innerHTML=media+rows; draw();
-          const wait=setInterval(()=>{const v=box.querySelector('video');if(v?.parentElement.dataset.p72NativeVideoSize==='1'&&v.videoWidth>0){clearInterval(wait);cycle.hidden=false;}},100);
-          cycle.onclick=()=>{cycle.hidden=true;const before=box.querySelector('video').parentElement.getBoundingClientRect();box.replaceChildren();requestAnimationFrame(()=>{draw();let count=0;const start=performance.now();const check=()=>{const el=box.querySelector('video').parentElement,r=el.getBoundingClientRect();if(Math.abs(before.width-r.width)>1||Math.abs(before.height-r.height)>1||el.dataset.p72NativeVideoSize!=='1'){proof.textContent='Video layout shifted';return;}if(!count++)pane.scrollTop=pane.scrollHeight;if(Math.abs(pane.scrollHeight-pane.scrollTop-pane.clientHeight)>2){proof.textContent='Inbox scroll shifted';return;}if(performance.now()-start<1300)requestAnimationFrame(check);else if(box.querySelectorAll('.line').length===4)proof.textContent='Stable video and 4 messages';};requestAnimationFrame(check);});};
+          const draw=()=>{box.innerHTML=media+rows;pane.scrollTop=pane.scrollHeight;};
+          const shell=()=>box.querySelector('.video-wrapper');
+          const size=()=>{const r=shell().getBoundingClientRect();return [r.width,r.height];};
+          draw();
+          let original;
+          const ready=setInterval(()=>{
+            if(shell().dataset.p72NativeVideoSize!=='1'||!box.querySelector('video').videoWidth)return;
+            clearInterval(ready); original=size();pane.scrollTop=pane.scrollHeight;
+            cycle.disabled=false;proof.textContent='Original video and 4 messages';
+          },100);
+          cycle.onclick=()=>{
+            history.replaceState(null,'','/');
+            chat.classList.remove('active');chat.hidden=true;box.replaceChildren();inbox.hidden=false;
+          };
+          document.getElementById('reopen').onclick=()=>{
+            history.replaceState(null,'','/?chat=91');
+            inbox.hidden=true;chat.hidden=false;chat.classList.add('active');proof.textContent='Measuring reopened conversation';draw();
+            const start=performance.now();
+            function measure(now){
+              const actual=size();
+              const gap=pane.scrollHeight-pane.clientHeight-pane.scrollTop;
+              const bounds=pane.getBoundingClientRect();
+              const lineBoxes=[...box.querySelectorAll('.line')].map(el=>el.getBoundingClientRect());
+              if(shell().dataset.p72NativeVideoSize!=='1'||actual.some((d,i)=>Math.abs(d-original[i])>1)||gap>2||
+                 lineBoxes.length!==4||lineBoxes.some(r=>r.top<bounds.top-1||r.bottom>bounds.bottom+1)){
+                proof.textContent='Inbox layout changed: '+actual.join('x')+' vs '+original.join('x')+', gap '+gap;
+                return;
+              }
+              if(now-start<1300)requestAnimationFrame(measure);
+              else {proof.textContent='Stable video and 4 messages';cycle.disabled=true;}
+            }
+            requestAnimationFrame(measure);
+          };
           </script>""")
                   if path=='/profile/4242':
                       return self.reply('text/html','<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href=\'/feed\'">Profile back</button><h1>Own profile fixture</h1></header></main>')
@@ -845,7 +878,7 @@ jobs:
                         <button onclick="location.href='/?chat=89'">Open new AI fixture</button>
                         <button onclick="location.href='/?chat=90'">Open new real fixture</button>
                         <button onclick="location.href='/?chat=88'">Open offline media test</button>
-                        <button onclick="location.href='/qa-video-layout?chat=91'">Open video layout check</button>
+                        <button onclick="location.href='/?chat=91'">Open video layout check</button>
                         <div id="feedContainer" hidden><button>Feed screen marker</button></div>
                         <div id="notificationsTabPage" hidden><button>Notifications screen marker</button></div>
                         </div><script>
@@ -1270,8 +1303,12 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open video layout check',button=True,seconds=25)
-          tap('Exercise video reopen',button=True,seconds=32)
-          expect('Stable video and 4 messages',seconds=12)
+          expect('Original video and 4 messages',seconds=30)
+          tap('Return to Inbox',button=True)
+          expect('Reopen video conversation',seconds=12,button=True)
+          tap('Reopen video conversation',button=True)
+          expect('Stable video and 4 messages',seconds=15)
+          screenshot('preview-inbox-video-layout-stable')
           print('PASS native Inbox video reopen: stable video geometry and all four following messages',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
