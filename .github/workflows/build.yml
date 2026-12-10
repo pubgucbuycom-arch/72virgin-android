@@ -666,6 +666,8 @@ jobs:
           post_guard=threading.Lock()
           routes=[]
           capability_probes=[]
+          layout_routes=[]
+          layout_signals=[]
           blank_seen=[]
           resumed_routes=[]
           decoration_started=threading.Event()
@@ -801,13 +803,21 @@ jobs:
                   if key=='88':return self.reply('text/html',played_fixture())
                   if key in first_cases:return self.reply('text/html',first_fixture(key))
                   path=urllib.parse.urlparse(self.path).path
+                  if path=='/qa-layout-signal':
+                      state=q.get('state',[''])[0]
+                      if state: layout_signals.append(state[:240])
+                      return self.reply('text/plain','ok')
                   if path=='/' and key=='91':
+                      layout_routes.append(self.path)
                       return self.reply('text/html', r"""<!doctype html><title>72Virgin Inbox video test</title><meta name="viewport" content="width=device-width,initial-scale=1">
-          <style>body{margin:0;font:16px sans-serif}#chatContainer{height:300px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:8px 12px}.message{margin:5px 0}.line{height:44px}.video-wrapper{overflow:hidden;max-width:100%;display:flex;align-items:center;justify-content:center}video{max-width:100%;width:auto;height:auto;max-height:400px}.message .video-wrapper:not([data-p72-ready]){display:none!important}.message .video-wrapper,.message .video-wrapper video{min-height:180px}header, #chatList{padding:12px}#proof{min-height:22px}</style>
-          <div id="chatWindow" class="active"><header id="chatWindowHeader"><strong>Inbox video layout check</strong></header><p id="proof" role="status">Loading original video</p>
+          <style>body{margin:0;font:16px sans-serif}#chatContainer{height:300px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:8px 12px}.message{margin:5px 0}.line{height:44px}.video-wrapper{position:relative;overflow:hidden;max-width:100%;display:flex;align-items:center;justify-content:center}video{max-width:100%;width:auto;height:auto;max-height:400px}.message .video-wrapper:not([data-p72-ready]){display:none!important}.message .video-wrapper,.message .video-wrapper video{min-height:180px}header, #chatList{padding:12px}#proof{height:24px;overflow:hidden;white-space:nowrap}</style>
+          <div id="chatListPanel" hidden><div id="chatList"></div></div><div id="chatWindow" class="active"><header id="chatWindowHeader"><h2 id="chatHeaderName" style="margin:0;font-size:16px">Inbox video layout check</h2></header><p id="proof" role="status">Loading original video</p>
           <div id="chatContainer"><div id="messagesContainer" data-p72-chat="91"></div></div></div>
           <script>
           const currentUserId='4242',selectedChatId='91';
+          const signal=text=>{fetch('/qa-layout-signal?state='+encodeURIComponent(text),{keepalive:true}).catch(()=>{});};
+          const report=text=>{proof.textContent=text;signal(text);};
+          signal('rendered route 91');
           const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),proof=document.getElementById('proof');
           const media='<div class="message received"><div class="video-wrapper"><video playsinline preload="metadata" controls><source src="/uploads/qa-watched.mp4" type="video/mp4"></video></div></div>';
           const rows=['One','Two','Three','Four'].map(t=>'<div class="message line">'+t+' after video</div>').join('');
@@ -819,14 +829,17 @@ jobs:
           const ready=setInterval(()=>{
             if(shell().dataset.p72NativeVideoSize!=='1'||!box.querySelector('video').videoWidth)return;
             clearInterval(ready);pane.scrollTop=pane.scrollHeight;original=size();previous=box.querySelector('video');
-            if(original[0]<40||original[1]<40){proof.textContent='Original video did not occupy space';return;}
+            if(original[0]<40||original[1]<40){report('Original video did not occupy space');return;}
+            signal('measuring first replacement');
             requestAnimationFrame(rebuildRows);
           },100);
+          let cycles=0;
           function rebuildRows(){
             proof.textContent='Measuring refreshed video layout';
+            previous=box.querySelector('video');
             box.innerHTML=media.replace('preload="metadata"','preload="none"')+rows;pane.scrollTop=pane.scrollHeight;
             const fresh=box.querySelector('video');
-            if(fresh===previous||previous.isConnected||fresh.videoWidth!==0){proof.textContent='Did not recreate an unloaded video';return;}
+            if(fresh===previous||previous.isConnected||fresh.videoWidth!==0){report('Did not recreate an unloaded video');return;}
             setTimeout(()=>{fresh.preload='metadata';fresh.load();},360);
             const start=performance.now();
             function measure(now){
@@ -834,13 +847,20 @@ jobs:
               const gap=pane.scrollHeight-pane.clientHeight-pane.scrollTop;
               const bounds=pane.getBoundingClientRect();
               const lineBoxes=[...box.querySelectorAll('.line')].map(el=>el.getBoundingClientRect());
+              if(fresh.controls||shell().querySelectorAll('button.p72-inbox-idle-play').length!==1){
+                report('Unexpected idle Play count or native pre-play controls');return;
+              }
               if(shell().dataset.p72NativeVideoSize!=='1'||actual.some((d,i)=>Math.abs(d-original[i])>1)||gap>2||
                  lineBoxes.length!==4||lineBoxes.some(r=>r.top<bounds.top-1||r.bottom>bounds.bottom+1)){
-                proof.textContent='Inbox layout changed: '+actual.join('x')+' vs '+original.join('x')+', gap '+gap;
+                report('Inbox layout changed: '+actual.join('x')+' vs '+original.join('x')+', gap '+gap);
                 return;
               }
               if(now-start<1300)requestAnimationFrame(measure);
-              else {proof.textContent=fresh.videoWidth>0?'Stable video and 4 messages':'Reloaded video metadata never loaded';}
+              else {
+                if(!fresh.videoWidth){report('Reloaded video metadata never loaded');return;}
+                if(++cycles===5){report('Stable video and 4 messages');return;}
+                requestAnimationFrame(rebuildRows);
+              }
             }
             requestAnimationFrame(measure);
           };
@@ -1302,7 +1322,18 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open video layout check',button=True,seconds=25)
-          expect('Stable video and 4 messages',seconds=35)
+          tap_wait=time.monotonic()+5
+          while not layout_routes and time.monotonic()<tap_wait:time.sleep(.2)
+          if not layout_routes:
+              print('Inbox button did not reach fixture route; opening exact signed-APK App Link',flush=True)
+              adb('shell','am','start','-W','-a','android.intent.action.VIEW','-d','https://72virgin.com/?chat=91','-p',package)
+          try:
+              expect('Stable video and 4 messages',seconds=35)
+          except AssertionError as err:
+              raise AssertionError(f'Exact route requests={layout_routes!r}; native fixture progress={layout_signals!r}') from err
+          assert layout_routes,'Fixture route not reached'
+          assert 'rendered route 91' in layout_signals,layout_signals
+          print('PASS five replacements each retained exactly one idle Play button and no native loader',flush=True)
           screenshot('preview-inbox-video-layout-stable')
           print('PASS native Inbox video rerender: stable video position and all four following messages',flush=True)
           PY
