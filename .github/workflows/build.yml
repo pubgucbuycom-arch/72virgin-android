@@ -847,8 +847,8 @@ jobs:
               const gap=pane.scrollHeight-pane.clientHeight-pane.scrollTop;
               const bounds=pane.getBoundingClientRect();
               const lineBoxes=[...box.querySelectorAll('.line')].map(el=>el.getBoundingClientRect());
-              if(fresh.controls||shell().querySelectorAll('button.p72-inbox-idle-play').length!==1){
-                report('Unexpected idle Play count or native pre-play controls');return;
+              if(!fresh.controls||!fresh.hasAttribute('data-p72-idle-controls')||shell().querySelectorAll('button.p72-inbox-idle-play').length!==1){
+                report('Unexpected idle Play state or metadata-capable controls');return;
               }
               if(shell().dataset.p72NativeVideoSize!=='1'||actual.some((d,i)=>Math.abs(d-original[i])>1)||gap>2||
                  lineBoxes.length!==4||lineBoxes.some(r=>r.top<bounds.top-1||r.bottom>bounds.bottom+1)){
