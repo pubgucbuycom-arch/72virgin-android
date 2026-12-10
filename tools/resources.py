@@ -81,6 +81,7 @@ if not any(x.get(attr('name'))=='android.permission.RECORD_AUDIO' for x in root.
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.ACCESS_NETWORK_STATE'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.POST_NOTIFICATIONS'})
 ET.SubElement(root,'uses-permission',{attr('name'):'android.permission.RECEIVE_BOOT_COMPLETED'})
+ET.SubElement(app,'activity',{attr('name'):package+'.PostedLinkBrowserActivity',attr('exported'):'false',attr('process'):':postedlinks',attr('theme'):'@android:style/Theme.Material.Light.NoActionBar',attr('label'):'72Virgin browser',attr('enableOnBackInvokedCallback'):'false'})
 settings=ET.SubElement(app,'activity',{attr('name'):package+'.NotificationSettingsActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Material.Light.Dialog.Alert',attr('label'):'Phone notifications'})
 ET.SubElement(app,'activity',{attr('name'):package+'.OfflineOutboxPickerActivity',attr('exported'):'false',attr('theme'):'@android:style/Theme.Translucent.NoTitleBar',attr('excludeFromRecents'):'true'})
 ET.SubElement(app,'activity',{attr('name'):package+'.NotificationOpenActivity',attr('exported'):'false',attr('label'):'72Virgin',attr('launchMode'):'singleTop',attr('documentLaunchMode'):'never'})
