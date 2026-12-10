@@ -805,7 +805,7 @@ jobs:
                   path=urllib.parse.urlparse(self.path).path
                   if path=='/qa-layout-signal':
                       state=q.get('state',[''])[0]
-                      if state: layout_signals.append(state[:240])
+                      if state: layout_signals.append(state[:480])
                       return self.reply('text/plain','ok')
                   if path=='/' and key=='91':
                       layout_routes.append(self.path)
@@ -848,7 +848,7 @@ jobs:
               const bounds=pane.getBoundingClientRect();
               const lineBoxes=[...box.querySelectorAll('.line')].map(el=>el.getBoundingClientRect());
               if(!fresh.controls||!fresh.hasAttribute('data-p72-idle-controls')||shell().querySelectorAll('button.p72-inbox-idle-play').length!==1){
-                report('Unexpected idle Play state or metadata-capable controls');return;
+                report('Idle Play mismatch '+JSON.stringify({cycle:cycles,elapsed:Math.round(now-start),controls:fresh.controls,marked:fresh.hasAttribute('data-p72-idle-controls'),custom:shell().querySelectorAll('button.p72-inbox-idle-play').length,wrapped:shell().querySelectorAll('button').length,watched:shell().hasAttribute('data-p72-watched'),paused:fresh.paused,preload:fresh.preload,ready:fresh.readyState,sized:shell().dataset.p72NativeVideoSize,old:previous.isConnected,connected:fresh.isConnected}));return;
               }
               if(shell().dataset.p72NativeVideoSize!=='1'||actual.some((d,i)=>Math.abs(d-original[i])>1)||gap>2||
                  lineBoxes.length!==4||lineBoxes.some(r=>r.top<bounds.top-1||r.bottom>bounds.bottom+1)){
