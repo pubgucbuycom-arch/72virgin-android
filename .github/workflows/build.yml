@@ -801,6 +801,18 @@ jobs:
                   if key=='88':return self.reply('text/html',played_fixture())
                   if key in first_cases:return self.reply('text/html',first_fixture(key))
                   path=urllib.parse.urlparse(self.path).path
+                  if path=='/qa-video-layout':
+                      return self.reply('text/html', r"""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>body{margin:0;font:16px sans-serif}#chatContainer{height:330px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:12px}.message{margin:5px 0}.line{height:48px}.video-wrapper{overflow:hidden;max-width:100%;display:flex}video{max-width:100%;width:auto;height:auto;max-height:400px}</style>
+          <div id="chatWindow"><button id="cycle" hidden>Exercise video reopen</button><p id="proof"></p><div id="chatContainer"><div id="messagesContainer"></div></div></div>
+          <script>
+          const box=document.getElementById('messagesContainer'),pane=document.getElementById('chatContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof');
+          const media='<div class="message received"><div class="video-wrapper"><video preload="metadata" controls><source src="/uploads/qa-watched.mp4"></video></div></div>';
+          const rows=['One','Two','Three','Four'].map(t=>'<div class="message line">'+t+' after video</div>').join('');
+          const draw=()=>box.innerHTML=media+rows; draw();
+          const wait=setInterval(()=>{const v=box.querySelector('video');if(v?.parentElement.dataset.p72NativeVideoSize==='1'&&v.videoWidth>0){clearInterval(wait);cycle.hidden=false;}},100);
+          cycle.onclick=()=>{cycle.hidden=true;const before=box.querySelector('video').parentElement.getBoundingClientRect();box.replaceChildren();requestAnimationFrame(()=>{draw();let count=0;const start=performance.now();const check=()=>{const el=box.querySelector('video').parentElement,r=el.getBoundingClientRect();if(Math.abs(before.width-r.width)>1||Math.abs(before.height-r.height)>1||el.dataset.p72NativeVideoSize!=='1'){proof.textContent='Video layout shifted';return;}if(!count++)pane.scrollTop=pane.scrollHeight;if(Math.abs(pane.scrollHeight-pane.scrollTop-pane.clientHeight)>2){proof.textContent='Inbox scroll shifted';return;}if(performance.now()-start<1300)requestAnimationFrame(check);else if(box.querySelectorAll('.line').length===4)proof.textContent='Stable video and 4 messages';};requestAnimationFrame(check);});};
+          </script>""")
                   if path=='/profile/4242':
                       return self.reply('text/html','<!doctype html><title>Own profile fixture</title><meta name="viewport" content="width=device-width,initial-scale=1"><main class="profile-container"><header class="profile-header"><button class="back-btn" onclick="location.href=\'/feed\'">Profile back</button><h1>Own profile fixture</h1></header></main>')
                   if path!='/':return self.send_error(404)
@@ -833,6 +845,7 @@ jobs:
                         <button onclick="location.href='/?chat=89'">Open new AI fixture</button>
                         <button onclick="location.href='/?chat=90'">Open new real fixture</button>
                         <button onclick="location.href='/?chat=88'">Open offline media test</button>
+                        <button onclick="location.href='/qa-video-layout?chat=91'">Open video layout check</button>
                         <div id="feedContainer" hidden><button>Feed screen marker</button></div>
                         <div id="notificationsTabPage" hidden><button>Notifications screen marker</button></div>
                         </div><script>
@@ -1253,6 +1266,13 @@ jobs:
               wait_until(advancing_video,'local playback still displayed after reconnect',seconds=7)
           record_transition('88','media-reconnect',media_reconnect)
           print('PASS signed Android media: cached original recording, offline video decode, fold/reopen, and active video preserved across reconnect',flush=True)
+          stop()
+          start()
+          expect('Live same inbox fixture',seconds=50,button=True)
+          tap('Open video layout check',button=True,seconds=25)
+          tap('Exercise video reopen',button=True,seconds=32)
+          expect('Stable video and 4 messages',seconds=12)
+          print('PASS native Inbox video reopen: stable video geometry and all four following messages',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
