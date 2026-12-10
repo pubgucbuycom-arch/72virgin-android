@@ -18,6 +18,10 @@ public final class PushApplication extends Application implements Application.Ac
     };
     @Override public void onCreate(){
         super.onCreate();
+        if (PostedLinkBrowserActivity.isBrowserProcess()) {
+            android.webkit.WebView.setDataDirectorySuffix("postedlinks");
+            return;
+        }
         registerActivityLifecycleCallbacks(this);
         PollingPush.schedule(this);
         IntentFilter filter=new IntentFilter();
@@ -29,6 +33,7 @@ public final class PushApplication extends Application implements Application.Ac
     @Override public void onActivityResumed(Activity a){
         configureOffline(a.getWindow().getDecorView());
         VoicePlayerStyler.resume(a);
+        PostedLinkBrowserActivity.prepare(a);
         VoicePlayerStyler.showOfflineAtLaunch(a);
         appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
@@ -44,6 +49,7 @@ public final class PushApplication extends Application implements Application.Ac
     }
     @Override public void onActivityCreated(Activity a,Bundle b){
         if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
+        PostedLinkBrowserActivity.prepare(a);
         VoicePlayerStyler.restoreTaskState(a,b);
         // Install the combined bird and title before the activity can draw.
         VoicePlayerStyler.showLaunchCover(a);

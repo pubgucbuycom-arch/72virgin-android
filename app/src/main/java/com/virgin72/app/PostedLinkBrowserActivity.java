@@ -1,0 +1,291 @@
+package com.virgin72.app;
+
+import android.app.Activity;
+import android.app.Application;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.lang.ref.WeakReference;
+import java.net.URI;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
+
+/** Plain web links from trusted 72Virgin pages. This activity has no application JS bridges. */
+public final class PostedLinkBrowserActivity extends Activity {
+    private static final String URL = "posted-link";
+    private static final Set<String> ORIGINS = new HashSet<>(Arrays.asList(
+        "https://72virgin.com", "https://www.72virgin.com", "https://chat.72virgin.com"
+    ));
+    private static final WeakHashMap<WebView, Boolean> INSTALLED = new WeakHashMap<>();
+    private static final String HOOK =
+        "(function(){if(window.top!==window||window.__p72PostedLinks||!window.P72PostedLinkV1)return;" +
+        "window.__p72PostedLinks=true;document.addEventListener('click',function(e){" +
+        "if(!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;" +
+        "var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||a.hasAttribute('download'))return;" +
+        "try{var u=new URL(a.href);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return;" +
+        "var h=u.hostname.toLowerCase();if(h==='72virgin.com'||h.endsWith('.72virgin.com')||" +
+        "h==='accounts.google.com'||h==='paypal.me'||h==='paypal.com'||h.endsWith('.paypal.com')||" +
+        "h==='razorpay.com'||h.endsWith('.razorpay.com')||h==='phonepe.com'||h.endsWith('.phonepe.com')||" +
+        "h==='cashfree.com'||h.endsWith('.cashfree.com'))return;" +
+        "window.P72PostedLinkV1.postMessage(u.href);e.preventDefault();e.stopImmediatePropagation();}catch(_){}}" +
+        ",true);})();";
+
+    static boolean isBrowserProcess() {
+        if (Build.VERSION.SDK_INT < 28) return false;
+        return (Application.getProcessName().endsWith(":postedlinks"));
+    }
+
+    static void prepare(Activity activity) {
+        if (Build.VERSION.SDK_INT < 28 ||
+                !"com.virgin72.app.MainActivity".equals(activity.getClass().getName())) return;
+        View decor = activity.getWindow().getDecorView();
+        install(activity, find(decor));
+        // The base Activity sometimes installs its WebView after the first lifecycle callback.
+        decor.post(() -> { if (!activity.isFinishing()) install(activity, find(decor)); });
+        decor.postDelayed(() -> { if (!activity.isFinishing()) install(activity, find(decor)); }, 400);
+        for (int ms : new int[]{1600, 3500, 6500})
+            decor.postDelayed(() -> { if (!activity.isFinishing()) install(activity, find(decor)); }, ms);
+    }
+
+    private static WebView find(View v) {
+        if (v instanceof WebView) return v.getTag() == null || !"offline-local-view".equals(v.getTag()) ? (WebView)v : null;
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup)v;
+            for (int i=0;i<group.getChildCount();i++) {
+                WebView hit=find(group.getChildAt(i));
+                if (hit!=null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static boolean trustedOrigin(Uri uri) {
+        if (uri==null || !"https".equalsIgnoreCase(uri.getScheme()) ||
+                (uri.getPort()!=-1 && uri.getPort()!=443)) return false;
+        String host=uri.getHost();
+        return host!=null && ORIGINS.contains("https://"+host.toLowerCase(Locale.ROOT));
+    }
+
+    private static void install(Activity activity, WebView w) {
+        if (w==null || !androidx.webkit.WebViewFeature.isFeatureSupported(
+                androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        if (INSTALLED.containsKey(w)) {
+            if (w.getUrl()!=null && trustedOrigin(Uri.parse(w.getUrl()))) w.evaluateJavascript(HOOK,null);
+            return;
+        }
+        try {
+            WeakReference<Activity> owner=new WeakReference<>(activity);
+            androidx.webkit.WebViewCompat.addWebMessageListener(w,"P72PostedLinkV1",ORIGINS,
+                (view,message,origin,isMainFrame,reply) -> {
+                    Activity a=owner.get();
+                    if (!isMainFrame || a==null || a.isFinishing() || !a.hasWindowFocus()
+                            || !trustedOrigin(origin) || view.getUrl()==null ||
+                            !trustedOrigin(Uri.parse(view.getUrl()))) return;
+                    String link=message.getData();
+                    if (!validLink(link) || nativeFlow(Uri.parse(link))) return;
+                    a.startActivity(new Intent(a,PostedLinkBrowserActivity.class).putExtra(URL,link));
+                });
+            INSTALLED.put(w,true);
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w,HOOK,ORIGINS);
+        } catch (RuntimeException ignored) { return; }
+        if (w.getUrl()!=null && trustedOrigin(Uri.parse(w.getUrl()))) w.evaluateJavascript(HOOK,null);
+    }
+
+    static boolean validLink(String s) {
+        if (s==null || s.length()>12000 || s.indexOf('\\')>=0) return false;
+        try {
+            URI u=new URI(s);
+            return ("https".equalsIgnoreCase(u.getScheme()) || "http".equalsIgnoreCase(u.getScheme()))
+                && u.getHost()!=null && u.getRawUserInfo()==null;
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static boolean nativeFlow(Uri u) {
+        String h=u.getHost(); if (h==null) return true;
+        h=h.toLowerCase(Locale.ROOT);
+        for (String d : new String[]{"72virgin.com","paypal.com","paypal.me","razorpay.com","phonepe.com","cashfree.com"})
+            if (h.equals(d) || h.endsWith("."+d)) return true;
+        return h.equals("accounts.google.com");
+    }
+
+    private WebView page;
+    private TextView address, back, forward, error;
+    private ProgressBar progress;
+    private String first, current;
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable round(int c,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));return d;
+    }
+    private TextView control(String icon,String label,int color,Runnable action){
+        TextView t=new TextView(this);t.setText(icon);t.setTextSize(23);t.setTextColor(color);
+        t.setGravity(Gravity.CENTER);t.setContentDescription(label);t.setMinHeight(dp(48));
+        t.setMinWidth(dp(48));t.setFocusable(true);t.setOnClickListener(v->action.run());return t;
+    }
+    private LinearLayout.LayoutParams barControl(){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(48),dp(48));
+        p.setMargins(dp(2),0,dp(2),0);return p;
+    }
+
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        first=getIntent().getStringExtra(URL);
+        if (Build.VERSION.SDK_INT<28 || !isBrowserProcess() || !validLink(first) || nativeFlow(Uri.parse(first))) {
+            finish();return;
+        }
+        current=first;
+        final int rose=0xffc2185b, darkRose=0xffad1457, teal=0xff20b2aa;
+        final LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.WHITE);
+        getWindow().setStatusBarColor(darkRose);getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root,(view, insets)->{
+            androidx.core.graphics.Insets bars=insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars()|androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(bars.left,bars.top,bars.right,bars.bottom); return insets;
+        });
+
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(6),dp(8),dp(7),dp(8));
+        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{rose,darkRose}));
+        TextView close=control("×","Close browser",Color.WHITE,this::finish);
+        close.setBackground(round(0x26ffffff,24));header.addView(close,barControl());
+        ImageView bird=new ImageView(this);bird.setImageResource(getApplicationInfo().icon);
+        bird.setContentDescription("72Virgin bird logo");bird.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(35),dp(35));lp.setMargins(dp(6),0,dp(9),0);
+        header.addView(bird,lp);
+        LinearLayout lines=new LinearLayout(this);lines.setOrientation(LinearLayout.VERTICAL);
+        address=new TextView(this);address.setTextSize(15);address.setTextColor(Color.WHITE);
+        address.setTypeface(Typeface.DEFAULT,Typeface.BOLD);address.setSingleLine(true);
+        address.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        lines.addView(address);
+        TextView name=new TextView(this);name.setText("72Virgin browser");name.setTextSize(11);
+        name.setTextColor(0xffffd6e5);lines.addView(name);
+        header.addView(lines,new LinearLayout.LayoutParams(0,dp(48),1));
+        TextView menu=control("⋯","Browser options",Color.WHITE,()->{});
+        menu.setOnClickListener(v->menu(v));menu.setBackground(round(0x26ffffff,24));header.addView(menu,barControl());
+        root.addView(header,new LinearLayout.LayoutParams(-1,-2));
+
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(teal));
+        root.addView(progress,new LinearLayout.LayoutParams(-1,dp(3)));
+        error=new TextView(this);error.setPadding(dp(16),dp(12),dp(16),dp(12));
+        error.setText("This page couldn't load. Try Reload, or choose Open in browser.");
+        error.setTextColor(0xff6d213a);error.setBackgroundColor(0xfffce7ee);error.setVisibility(View.GONE);
+        root.addView(error,new LinearLayout.LayoutParams(-1,-2));
+
+        page=new WebView(this);
+        WebSettings s=page.getSettings();
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSafeBrowsingEnabled(true);
+        s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(false);s.setSupportMultipleWindows(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(page,false);
+        page.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request){
+                return request.isForMainFrame() && !validLink(request.getUrl().toString());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v,String u){return !validLink(u);}
+            @Override public void onPageStarted(WebView v,String u,android.graphics.Bitmap favicon){
+                if(!validLink(u)){v.stopLoading();return;}
+                error.setVisibility(View.GONE);progress.setVisibility(View.VISIBLE);setAddress(u);
+            }
+            @Override public void onPageFinished(WebView v,String u){
+                progress.setVisibility(View.INVISIBLE);refreshNavigation();
+            }
+            @Override public void doUpdateVisitedHistory(WebView v,String u,boolean reload){
+                if(validLink(u))setAddress(u);refreshNavigation();
+            }
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+                if(r.isForMainFrame())error.setVisibility(View.VISIBLE);
+            }
+        });
+        page.setWebChromeClient(new WebChromeClient(){
+            @Override public void onProgressChanged(WebView v,int value){progress.setProgress(value);}
+            @Override public void onPermissionRequest(PermissionRequest request){request.deny();}
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,android.webkit.GeolocationPermissions.Callback cb){cb.invoke(origin,false,false);}
+            @Override public boolean onJsAlert(WebView v,String u,String text,android.webkit.JsResult r){r.cancel();return true;}
+            @Override public boolean onJsConfirm(WebView v,String u,String text,android.webkit.JsResult r){r.cancel();return true;}
+            @Override public boolean onJsPrompt(WebView v,String u,String text,String defaultValue,android.webkit.JsPromptResult r){r.cancel();return true;}
+        });
+        page.setDownloadListener((u,ua,cd,mime,bytes)->{
+            if(validLink(u))new android.app.AlertDialog.Builder(this).setMessage("Open this download in your browser?")
+                .setPositiveButton("Open",(d,b)->outside(u)).setNegativeButton("Cancel",null).show();
+        });
+        root.addView(page,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.setBackgroundColor(0xfff0f2f5);controls.setPadding(dp(8),dp(3),dp(8),dp(3));
+        back=control("‹","Previous page",0xff263238,()->{if(page.canGoBack())page.goBack();});
+        forward=control("›","Next page",0xff263238,()->{if(page.canGoForward())page.goForward();});
+        controls.addView(back,barControl());controls.addView(forward,barControl());
+        controls.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        controls.addView(control("↻","Reload",0xff263238,()->page.reload()),barControl());
+        controls.addView(control("↗","Share link",0xff263238,this::share),barControl());
+        root.addView(controls,new LinearLayout.LayoutParams(-1,-2));
+        setContentView(root);androidx.core.view.ViewCompat.requestApplyInsets(root);setAddress(first);refreshNavigation();
+        if(saved==null || page.restoreState(saved)==null)page.loadUrl(first);
+    }
+
+    private void setAddress(String u){
+        if(!validLink(u))return;current=u;Uri uri=Uri.parse(u);String host=uri.getHost();
+        address.setText("http".equalsIgnoreCase(uri.getScheme())?"Not secure · "+host:host);
+        address.setContentDescription(u);
+    }
+    private void refreshNavigation(){
+        if(back==null)return;
+        back.setEnabled(page.canGoBack());back.setAlpha(back.isEnabled()?1f:.35f);
+        forward.setEnabled(page.canGoForward());forward.setAlpha(forward.isEnabled()?1f:.35f);
+    }
+    private void menu(View anchor){
+        PopupMenu m=new PopupMenu(this,anchor);m.getMenu().add("Copy link").setOnMenuItemClickListener(x->{
+            ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Web link",current));
+            Toast.makeText(this,"Link copied",Toast.LENGTH_SHORT).show();return true;});
+        m.getMenu().add("Open in browser").setOnMenuItemClickListener(x->{outside(current);return true;});
+        m.show();
+    }
+    private void outside(String u){
+        if(!validLink(u))return;
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(u)).addCategory(Intent.CATEGORY_BROWSABLE));}
+        catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"No browser available",Toast.LENGTH_SHORT).show();}
+    }
+    private void share(){
+        if(!validLink(current))return;
+        Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,current);
+        startActivity(Intent.createChooser(i,"Share link"));
+    }
+    @Override public void onBackPressed(){if(page!=null&&page.canGoBack())page.goBack();else finish();}
+    @Override protected void onSaveInstanceState(Bundle data){if(page!=null)page.saveState(data);super.onSaveInstanceState(data);}
+    @Override protected void onDestroy(){
+        if(page!=null){page.stopLoading();ViewGroup p=(ViewGroup)page.getParent();if(p!=null)p.removeView(page);page.destroy();page=null;}
+        super.onDestroy();
+    }
+}
