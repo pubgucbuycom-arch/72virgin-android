@@ -804,12 +804,11 @@ jobs:
                   if path=='/' and key=='91':
                       return self.reply('text/html', r"""<!doctype html><title>72Virgin Inbox video test</title><meta name="viewport" content="width=device-width,initial-scale=1">
           <style>body{margin:0;font:16px sans-serif}#chatContainer{height:300px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:8px 12px}.message{margin:5px 0}.line{height:44px}.video-wrapper{overflow:hidden;max-width:100%;display:flex;align-items:center;justify-content:center}video{max-width:100%;width:auto;height:auto;max-height:400px}.message .video-wrapper:not([data-p72-ready]){display:none!important}.message .video-wrapper,.message .video-wrapper video{min-height:180px}header, #chatList{padding:12px}#proof{min-height:22px}</style>
-          <div id="chatListPanel" hidden><div id="chatList"><button type="button" id="reopen">Reopen video conversation</button></div></div>
           <div id="chatWindow" class="active"><header id="chatWindowHeader"><button type="button" id="cycle" disabled>Return to Inbox</button></header><p id="proof" role="status">Loading original video</p>
-          <div id="chatContainer"><div id="messagesContainer" data-p72-chat="91"></div></div></div>
+          <div id="chatContainer"><div id="qaInboxView" hidden><button type="button" id="reopen">Reopen video conversation</button></div><div id="messagesContainer" data-p72-chat="91"></div></div></div>
           <script>
           const currentUserId='4242',selectedChatId='91';
-          const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof'),chat=document.getElementById('chatWindow'),inbox=document.getElementById('chatListPanel');
+          const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof'),chat=document.getElementById('chatWindow'),inbox=document.getElementById('qaInboxView');
           const media='<div class="message received"><div class="video-wrapper"><video playsinline preload="metadata" controls><source src="/uploads/qa-watched.mp4" type="video/mp4"></video></div></div>';
           const rows=['One','Two','Three','Four'].map(t=>'<div class="message line">'+t+' after video</div>').join('');
           const draw=()=>{box.innerHTML=media+rows;pane.scrollTop=pane.scrollHeight;};
@@ -823,12 +822,11 @@ jobs:
             cycle.disabled=false;proof.textContent='Original video and 4 messages';
           },100);
           cycle.onclick=()=>{
-            history.replaceState(null,'','/');
-            chat.classList.remove('active');chat.hidden=true;box.replaceChildren();inbox.hidden=false;
+            cycle.disabled=true;proof.textContent='Inbox';
+            box.replaceChildren();inbox.hidden=false;
           };
           document.getElementById('reopen').onclick=()=>{
-            history.replaceState(null,'','/?chat=91');
-            inbox.hidden=true;chat.hidden=false;chat.classList.add('active');proof.textContent='Measuring reopened conversation';draw();
+            inbox.hidden=true;proof.textContent='Measuring reopened conversation';draw();
             const start=performance.now();
             function measure(now){
               const actual=size();
