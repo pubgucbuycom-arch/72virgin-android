@@ -804,29 +804,30 @@ jobs:
                   if path=='/' and key=='91':
                       return self.reply('text/html', r"""<!doctype html><title>72Virgin Inbox video test</title><meta name="viewport" content="width=device-width,initial-scale=1">
           <style>body{margin:0;font:16px sans-serif}#chatContainer{height:300px;overflow:auto;overflow-anchor:none}#messagesContainer{padding:8px 12px}.message{margin:5px 0}.line{height:44px}.video-wrapper{overflow:hidden;max-width:100%;display:flex;align-items:center;justify-content:center}video{max-width:100%;width:auto;height:auto;max-height:400px}.message .video-wrapper:not([data-p72-ready]){display:none!important}.message .video-wrapper,.message .video-wrapper video{min-height:180px}header, #chatList{padding:12px}#proof{min-height:22px}</style>
-          <div id="chatWindow" class="active"><header id="chatWindowHeader"><button type="button" id="cycle" disabled>Return to Inbox</button></header><p id="proof" role="status">Loading original video</p>
-          <div id="chatContainer"><div id="qaInboxView" hidden><button type="button" id="reopen">Reopen video conversation</button></div><div id="messagesContainer" data-p72-chat="91"></div></div></div>
+          <div id="chatWindow" class="active"><header id="chatWindowHeader"><strong>Inbox video layout check</strong></header><p id="proof" role="status">Loading original video</p>
+          <div id="chatContainer"><div id="messagesContainer" data-p72-chat="91"></div></div></div>
           <script>
           const currentUserId='4242',selectedChatId='91';
-          const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),cycle=document.getElementById('cycle'),proof=document.getElementById('proof'),chat=document.getElementById('chatWindow'),inbox=document.getElementById('qaInboxView');
+          const pane=document.getElementById('chatContainer'),box=document.getElementById('messagesContainer'),proof=document.getElementById('proof');
           const media='<div class="message received"><div class="video-wrapper"><video playsinline preload="metadata" controls><source src="/uploads/qa-watched.mp4" type="video/mp4"></video></div></div>';
           const rows=['One','Two','Three','Four'].map(t=>'<div class="message line">'+t+' after video</div>').join('');
           const draw=()=>{box.innerHTML=media+rows;pane.scrollTop=pane.scrollHeight;};
           const shell=()=>box.querySelector('.video-wrapper');
-          const size=()=>{const r=shell().getBoundingClientRect();return [r.width,r.height];};
+          const size=()=>{const r=shell().getBoundingClientRect();return [r.width,r.height,r.top,r.left];};
           draw();
-          let original;
+          let original,previous;
           const ready=setInterval(()=>{
             if(shell().dataset.p72NativeVideoSize!=='1'||!box.querySelector('video').videoWidth)return;
-            clearInterval(ready); original=size();pane.scrollTop=pane.scrollHeight;
-            cycle.disabled=false;proof.textContent='Original video and 4 messages';
+            clearInterval(ready);pane.scrollTop=pane.scrollHeight;original=size();previous=box.querySelector('video');
+            if(original[0]<40||original[1]<40){proof.textContent='Original video did not occupy space';return;}
+            requestAnimationFrame(rebuildRows);
           },100);
-          cycle.onclick=()=>{
-            cycle.disabled=true;proof.textContent='Inbox';
-            box.replaceChildren();inbox.hidden=false;
-          };
-          document.getElementById('reopen').onclick=()=>{
-            inbox.hidden=true;proof.textContent='Measuring reopened conversation';draw();
+          function rebuildRows(){
+            proof.textContent='Measuring refreshed video layout';
+            box.innerHTML=media.replace('preload="metadata"','preload="none"')+rows;pane.scrollTop=pane.scrollHeight;
+            const fresh=box.querySelector('video');
+            if(fresh===previous||previous.isConnected||fresh.videoWidth!==0){proof.textContent='Did not recreate an unloaded video';return;}
+            setTimeout(()=>{fresh.preload='metadata';fresh.load();},360);
             const start=performance.now();
             function measure(now){
               const actual=size();
@@ -839,7 +840,7 @@ jobs:
                 return;
               }
               if(now-start<1300)requestAnimationFrame(measure);
-              else {proof.textContent='Stable video and 4 messages';cycle.disabled=true;}
+              else {proof.textContent=fresh.videoWidth>0?'Stable video and 4 messages':'Reloaded video metadata never loaded';}
             }
             requestAnimationFrame(measure);
           };
@@ -1301,13 +1302,9 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open video layout check',button=True,seconds=25)
-          expect('Original video and 4 messages',seconds=30)
-          tap('Return to Inbox',button=True)
-          expect('Reopen video conversation',seconds=12,button=True)
-          tap('Reopen video conversation',button=True)
-          expect('Stable video and 4 messages',seconds=15)
+          expect('Stable video and 4 messages',seconds=35)
           screenshot('preview-inbox-video-layout-stable')
-          print('PASS native Inbox video reopen: stable video geometry and all four following messages',flush=True)
+          print('PASS native Inbox video rerender: stable video position and all four following messages',flush=True)
           PY
           if ! python /tmp/offline_smoke.py; then
             adb exec-out screencap -p > /tmp/reconnect-failure.png || true
