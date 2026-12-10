@@ -446,6 +446,108 @@ final class PlayedVideoArchive {
             return true;
         }
     }
+    private static final Semaphore PREVIEW_DECODE = new Semaphore(2);
+    private static final long PREVIEW_BUDGET = 8L << 20, PREVIEW_MAX_BYTES = 200L << 10;
+
+    // Invoked only by WebView's background resource thread for a visible cached video.
+    // No network access, player changes, frame seeks in playback, or new album exports.
+    static WebResourceResponse openSharpPreview(Context c,String owner,String chat,String id){
+        if(Build.VERSION.SDK_INT<27||!scope(c,owner,chat,id))return null;
+        File root=folder(c,owner);
+        File dir=new File(root,"sharp-video-previews-v1");
+        final String basename=key(chat,id,"sharp-preview-v1")+".jpg";
+        File sharp=new File(dir,basename);
+        File video=find(root,key(chat,id,"video"),"video");
+        if(video==null)return null;
+        byte[] bytes=previewBytes(sharp);
+        if(bytes==null){
+            if(!PREVIEW_DECODE.tryAcquire())return null;
+            try{
+                bytes=previewBytes(sharp);
+                if(bytes==null)bytes=decodeSharpPreview(video);
+                if(bytes==null||!scope(c,owner,chat,id))return null;
+                synchronized(LOCK){
+                    // Never evict a watched video or a chat photo to make room for a preview.
+                    if((dir.isDirectory()||dir.mkdirs())&&!sharp.isFile()){
+                        File[] list=dir.listFiles((parent,name)->name.matches("[a-f0-9]{64}[.]jpg"));
+                        if(list!=null){
+                            long used=0; for(File f:list)used+=f.length();
+                            Arrays.sort(list,(x,y)->Long.compare(x.lastModified(),y.lastModified()));
+                            for(File f:list){
+                                if(used+bytes.length<=PREVIEW_BUDGET)break;
+                                long size=f.length(); if(f.delete())used-=size;
+                            }
+                            if(used+bytes.length<=PREVIEW_BUDGET){
+                                android.util.AtomicFile atom=new android.util.AtomicFile(sharp);
+                                FileOutputStream stream=null;
+                                try{stream=atom.startWrite();stream.write(bytes);atom.finishWrite(stream);}
+                                catch(IOException ignored){if(stream!=null)atom.failWrite(stream);}
+                            }
+                        }
+                    }
+                }
+            }finally{PREVIEW_DECODE.release();}
+        }
+        if(!scope(c,owner,chat,id))return null;
+        if(sharp.isFile())sharp.setLastModified(System.currentTimeMillis());
+        Map<String,String> headers=new HashMap<>();
+        headers.put("Cache-Control","no-store");
+        headers.put("Content-Length",Integer.toString(bytes.length));
+        return new WebResourceResponse("image/jpeg",null,200,"OK",headers,new ByteArrayInputStream(bytes));
+    }
+
+    private static byte[] previewBytes(File file){
+        long n=file.length();
+        if(n<16||n>PREVIEW_MAX_BYTES||!file.isFile())return null;
+        byte[] bytes=new byte[(int)n];
+        try(DataInputStream in=new DataInputStream(new FileInputStream(file))){
+            in.readFully(bytes);
+            return signature(3,bytes)?bytes:null;
+        }catch(IOException ex){return null;}
+    }
+
+    private static byte[] decodeSharpPreview(File video){
+        android.media.MediaMetadataRetriever retriever=null;
+        android.graphics.Bitmap frame=null;
+        try(FileInputStream input=new FileInputStream(video)){
+            retriever=new android.media.MediaMetadataRetriever();
+            retriever.setDataSource(input.getFD(),0,video.length());
+            int w=Integer.parseInt(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+            int h=Integer.parseInt(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+            if(w<1||h<1||w>32768||h>32768)return null;
+            String rotation=retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+            boolean rotated="90".equals(rotation)||"270".equals(rotation);
+            if(rotated){int swap=w;w=h;h=swap;}
+            double scale=Math.min(1.0,960.0/Math.max(w,h));
+            long ms;
+            try{ms=Long.parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));}
+            catch(Exception ignored){ms=0;}
+            frame=retriever.getScaledFrameAtTime(Math.min(700L,Math.max(0L,ms/5))*1000L,
+                android.media.MediaMetadataRetriever.OPTION_CLOSEST,
+                Math.max(1,(int)Math.round(w*scale)),Math.max(1,(int)Math.round(h*scale)));
+            if(frame==null)return null;
+            if(rotated&&w!=h&&frame.getWidth()!=frame.getHeight()&&
+                    ((w>h)!=(frame.getWidth()>frame.getHeight()))){
+                android.graphics.Matrix matrix=new android.graphics.Matrix();
+                matrix.postRotate("90".equals(rotation)?90f:270f);
+                android.graphics.Bitmap upright=android.graphics.Bitmap.createBitmap(
+                    frame,0,0,frame.getWidth(),frame.getHeight(),matrix,true);
+                if(upright!=frame){frame.recycle();frame=upright;}
+            }
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            for(int quality:new int[]{88,80,70}){
+                out.reset();
+                if(frame.compress(android.graphics.Bitmap.CompressFormat.JPEG,quality,out)
+                    &&out.size()>=16&&out.size()<=PREVIEW_MAX_BYTES)return out.toByteArray();
+            }
+        }catch(Exception ignored){ /* Preserve the already-visible legacy thumbnail. */ }
+        finally{
+            if(frame!=null)frame.recycle();
+            if(retriever!=null)try{retriever.release();}catch(Exception ignored){}
+        }
+        return null;
+    }
+
     static WebResourceResponse open(Context c,String owner,String chat,String id,String kind,String range){
         if(!scope(c,owner,chat,id)||(!"image".equals(kind)&&!"video".equals(kind)&&!privatePoster(kind)&&!privateAudio(kind)))return null;
         synchronized(LOCK){
