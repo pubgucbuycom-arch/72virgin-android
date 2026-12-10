@@ -375,9 +375,12 @@
    const idle='#messagesContainer .message>.video-wrapper[data-p72-idle-first-play]';
    // Until there is a real poster size, keep an accessible native Play button
    // instead of the site's display:none for an unloaded player.
-   const shell='#messagesContainer .message>.video-wrapper[data-p72-play-shell]';
+   const shell='#messagesContainer .message>.video-wrapper[data-p72-play-shell]:not([data-p72-native-video-size])';
+   const reserved='#messagesContainer .message>.video-wrapper[data-p72-video-reserved][data-p72-native-video-size]';
    tag.textContent=shell+':not([data-p72-ready]){display:flex!important;width:min(100%,320px);aspect-ratio:16/9;min-height:0!important}'+
     shell+':not([data-p72-ready])>video{width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;object-fit:contain}'+
+    reserved+'{min-height:0!important}'+
+    reserved+'>video{width:100%!important;height:100%!important;min-height:0!important;object-fit:contain}'+
     '#messagesContainer .video-wrapper>video[data-p72-idle-controls]::-webkit-media-controls{display:none!important}'+
     '#messagesContainer .video-wrapper>.p72-inbox-idle-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:rgba(18,18,18,.66);color:white;cursor:pointer;z-index:2;touch-action:manipulation}'+
     '#messagesContainer .video-wrapper>.p72-inbox-idle-play::after{content:"";border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:14px solid currentColor;margin-left:3px}'+
