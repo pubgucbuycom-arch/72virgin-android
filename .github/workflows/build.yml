@@ -495,8 +495,8 @@ jobs:
           avatardata='data:image/png;base64,'+__import__('base64').b64encode(avatarbuf.getvalue()).decode()
           played_mp4_path=pathlib.Path('/tmp/qa-played.mp4')
           subprocess.run(('ffmpeg','-hide_banner','-loglevel','error','-y',
-              '-f','lavfi','-i','color=c=0x2573E8:s=192x108:r=12:d=2',
-              '-f','lavfi','-i','color=c=0x24CF29:s=192x108:r=12:d=17',
+              '-f','lavfi','-i','color=c=0x2573E8:s=960x540:r=12:d=2',
+              '-f','lavfi','-i','color=c=0x24CF29:s=960x540:r=12:d=17',
               '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','libx264','-pix_fmt','yuv420p',
               '-movflags','+faststart',str(played_mp4_path)),check=True,timeout=30)
           played_bytes=played_mp4_path.read_bytes()
@@ -513,7 +513,7 @@ jobs:
           def played_fixture():
               base=data['prefetched-88.html'][1:]
               def video(mid,path):
-                  return ('<div class="message sent" data-sender-id="4242" data-receiver-id="88" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
+                  return ('<div class="message received" data-sender-id="88" data-receiver-id="4242" data-msg-id="'+mid+'"><div class="video-wrapper" data-p72-ready="1" style="width:192px;aspect-ratio:16/9">'
                           '<video id="qa-video-'+mid+'" data-p72-visual="1" controls playsinline preload="none" style="width:100%;height:100%">'
                           '<source src="https://72virgin.com/uploads/'+path+'" type="video/mp4"></video></div><span class="msg-time">12:00</span></div>')
               rows=('<div class="message received" data-msg-id="8801"><img alt="Fixture gallery photo" style="width:85px;height:auto" '
@@ -1123,6 +1123,14 @@ jobs:
           start()
           expect('Live same inbox fixture',seconds=50,button=True)
           tap('Open offline media test',button=True)
+          tap('Fixture gallery photo',seconds=25)
+          expect('Full chat photo',seconds=15)
+          tap('Close photo',seconds=15)
+          wait_until(lambda: cached_asset('88','8801','image','png'),
+                     'opened receiver photo original cached',seconds=26)
+          photo_key=hashlib.sha256(b'88\n8801\nimage').hexdigest()
+          assert subprocess.check_output(('adb','exec-out','cat',played_dir+'/'+photo_key+'.png'),timeout=10)==gallery_photo
+          print('PASS receiver opened photo cached byte-for-byte, not a thumbnail',flush=True)
           tap('Play online sample',button=True,seconds=35)
           expect('Sample is playing',seconds=12,button=True)
           wait_until(lambda: cached_asset('88','8802','video','mp4') and cached_asset('88','8803','audio','wav'),
@@ -1140,6 +1148,16 @@ jobs:
               tap('Expand video')
               expect('Collapse video',seconds=12)
               expect('Play saved video',seconds=14)
+              poster_key=hashlib.sha256(b'88\n8802\nsharp-preview-v1').hexdigest()
+              poster_path=played_dir+'/sharp-video-previews-v1/'+poster_key+'.jpg'
+              def sharp_poster_ready():
+                  try:return adb('shell','stat','-c','%s',poster_path).isdigit()
+                  except (subprocess.CalledProcessError,subprocess.TimeoutExpired):return False
+              wait_until(sharp_poster_ready,'receiver sharp poster created offline from original video',seconds=10)
+              poster_bytes=subprocess.check_output(('adb','exec-out','cat',poster_path),timeout=10)
+              poster=Image.open(io.BytesIO(poster_bytes))
+              assert poster.width>=900 and poster.height>=500, 'cached preview silently used a low-res frame'
+              print('PASS receiver cached-video preview '+str(poster.size)+' generated offline',flush=True)
           record_transition('88','media-offline-fold',video_cut)
           adb('logcat','-c')
           voice_control=expect('Play recording',seconds=18,button=True)
