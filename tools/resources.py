@@ -46,6 +46,22 @@ assert sum(
 print('Kept one 72Virgin launcher:',launchers[0][0].get(attr('name')))
 for component in app.findall('activity'):
  if component.get(attr('name'))==package+'.MainActivity':
+  # Verify the two existing HTTPS hosts without changing how MainActivity routes links.
+  expected_hosts={'72virgin.com','www.72virgin.com'}
+  verified_hosts=set()
+  for web_filter in component.findall('intent-filter'):
+   actions={x.get(attr('name')) for x in web_filter.findall('action')}
+   categories={x.get(attr('name')) for x in web_filter.findall('category')}
+   entries=web_filter.findall('data')
+   schemes={x.get(attr('scheme')) for x in entries if x.get(attr('scheme'))}
+   hosts={x.get(attr('host')) for x in entries if x.get(attr('host'))}
+   if ('android.intent.action.VIEW' in actions
+       and {'android.intent.category.DEFAULT','android.intent.category.BROWSABLE'} <= categories
+       and schemes=={'https'} and hosts and hosts <= expected_hosts):
+    assert not any(attr(k) in node.attrib for node in entries for k in ('path','pathPrefix','pathPattern','pathAdvancedPattern','pathSuffix')), 'App Links must preserve all site pages'
+    web_filter.set(attr('autoVerify'),'true')
+    verified_hosts.update(hosts)
+  assert verified_hosts==expected_hosts, 'Missing the existing 72Virgin HTTPS link filter'
   component.set(attr('enableOnBackInvokedCallback'),'true')
   parent_theme=component.get(attr('theme')) or app.get(attr('theme')) or '@android:style/Theme.Material.Light.NoActionBar'
   component.set(attr('theme'),'@style/P72SingleLaunchTheme')
