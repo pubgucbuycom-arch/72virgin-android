@@ -330,61 +330,39 @@
      return u.origin===location.origin&&/^\/uploads\/[A-Za-z0-9_./-]+$/.test(u.pathname)&&!u.pathname.includes('..')?u.href:'';
    }catch(_){return '';}
  }
- // Some stock paths request "auto" during the opening render. Restrict only
- // same-origin confirmed chat video, not other videos or any active player.
- const media=window.HTMLMediaElement&&HTMLMediaElement.prototype;
- const proto=window.HTMLVideoElement&&HTMLVideoElement.prototype;
- const descriptor=media&&Object.getOwnPropertyDescriptor(media,'preload');
- if(proto&&descriptor?.get&&descriptor?.set&&!Object.prototype.hasOwnProperty.call(proto,'preload'))try{
-   Object.defineProperty(proto,'preload',{configurable:true,enumerable:descriptor.enumerable,get:descriptor.get,
-     set(value){
-       const s=states.get(this),key=(s||this.matches(selector))&&file(this);
-       return descriptor.set.call(this,key&&this.paused&&!this.currentTime&&
-           !(s&&s.key===key&&s.interacted)?'none':value);
-     }});
- }catch(_){}
+ // Do not toggle the native controls or rewrite preload during redraw.
+ // Both can restart source selection and show Chromium's idle loading panel.
  function clear(v,state){
    if(v.parentElement?.hasAttribute('data-p72-idle-first-play'))v.parentElement.removeAttribute('data-p72-idle-first-play');
-   if(state)state.interacted=true;
+   if(state){state.interacted=true;state.play?.remove();}
+   v.removeAttribute('data-p72-idle-controls');
  }
  function reserve(v){
    if(!v||v.tagName!=='VIDEO'||!v.matches(selector))return;
    const key=file(v);if(!key)return;
+   const shell=v.parentElement;
+   if(shell.hasAttribute('data-p72-watched')||v.closest('.sending,[data-optimistic="1"]'))return;
    let state=states.get(v);
    if(!state||state.key!==key){
+     state?.play?.remove();
      state={key,interacted:!v.paused||v.currentTime>0};states.set(v,state);
    }
    if(state.interacted||!v.paused){clear(v,state);return;}
    if(v.error)return;
-   // Keep the browser's actual native Play, seek, fullscreen and overflow controls.
-   // Reopen must not start a metadata download just because a video tile rendered.
-   if(v.preload!=='none')v.preload='none';
-   if(v.readyState===0&&!state.reset){
-      state.reset=true;
-      // Chromium can mount its loading panel briefly even for preload=none.
-      // Let native source selection settle before exposing its original controls.
-      // Never call load() here: it would start another idle metadata request.
-      const direct=v.getAttribute('src');
-      v.controls=false;
-      try{
-        if(v.networkState===2){
-          v.setAttribute('src','');
-          if(direct===null)v.removeAttribute('src');else v.setAttribute('src',direct);
-        }
-      }finally{
-        let done=false;
-        const restore=()=>{
-          if(done)return;done=true;
-          v.controls=true;
-        };
-        requestAnimationFrame(()=>requestAnimationFrame(restore));
-        setTimeout(restore,70);
-      }
-   }
-   if(!v.parentElement.hasAttribute('data-p72-idle-first-play'))
-      v.parentElement.setAttribute('data-p72-idle-first-play','');
-   if(!v.getAttribute('poster')&&!v.parentElement.hasAttribute('data-p72-ready'))
-      v.parentElement.setAttribute('data-p72-play-shell','');
+   if(!v.getAttribute('poster')&&!shell.hasAttribute('data-p72-ready'))
+      shell.setAttribute('data-p72-play-shell','');
+   shell.setAttribute('data-p72-idle-first-play','');
+   if(state.play?.isConnected||shell.querySelector('button'))return;
+   const play=document.createElement('button');
+   play.type='button';play.className='p72-inbox-idle-play';play.setAttribute('aria-label','Play video');
+   state.play=play;
+   shell.append(play);
+   v.setAttribute('data-p72-idle-controls','1');
+   play.addEventListener('click',e=>{
+     e.preventDefault();e.stopPropagation();
+     if(!v.isConnected||v.closest('.p72-media-folded'))return;
+     try{v.play()?.catch(()=>{});}catch(_){}
+   });
  }
  function lookup(n){
    if(n?.nodeType!==1)return;
@@ -400,6 +378,9 @@
    const shell='#messagesContainer .message>.video-wrapper[data-p72-play-shell]';
    tag.textContent=shell+':not([data-p72-ready]){display:flex!important;width:min(100%,320px);aspect-ratio:16/9;min-height:0!important}'+
     shell+':not([data-p72-ready])>video{width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;object-fit:contain}'+
+    '#messagesContainer .video-wrapper>video[data-p72-idle-controls]::-webkit-media-controls{display:none!important}'+
+    '#messagesContainer .video-wrapper>.p72-inbox-idle-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:rgba(18,18,18,.66);color:white;cursor:pointer;z-index:2;touch-action:manipulation}'+
+    '#messagesContainer .video-wrapper>.p72-inbox-idle-play::after{content:"";border-top:9px solid transparent;border-bottom:9px solid transparent;border-left:14px solid currentColor;margin-left:3px}'+
     idle+'>video,'+
     '#messagesContainer .message>.video-wrapper>video[data-p72-starting-play]{visibility:visible!important;opacity:1!important}';
    (document.head||document.documentElement).append(tag);
