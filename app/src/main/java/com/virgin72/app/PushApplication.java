@@ -33,23 +33,24 @@ public final class PushApplication extends Application implements Application.Ac
     @Override public void onActivityResumed(Activity a){
         configureOffline(a.getWindow().getDecorView());
         VoicePlayerStyler.resume(a);
-        PostedLinkBrowserActivity.prepare(a);
         VoicePlayerStyler.showOfflineAtLaunch(a);
         appVisible=true;
         if(!(a instanceof NotificationSettingsActivity)){
             PollingPush.foreground(this,true);
             PollingPush.onScreenAwake(this);
         }
+        // All legacy offline launch/resume work runs first, exactly as before.
+        PostedLinkBrowserActivity.prepare(a);
     }
     @Override public void onActivityPaused(Activity a){
         VoicePlayerStyler.pause(a);
+        PostedLinkBrowserActivity.suspend(a);
         appVisible=false;
         if(!(a instanceof NotificationSettingsActivity))
             PollingPush.foreground(this,false);
     }
     @Override public void onActivityCreated(Activity a,Bundle b){
         if (!a.getClass().getName().equals("com.virgin72.app.MainActivity")) return;
-        PostedLinkBrowserActivity.prepare(a);
         VoicePlayerStyler.restoreTaskState(a,b);
         // Install the combined bird and title before the activity can draw.
         VoicePlayerStyler.showLaunchCover(a);

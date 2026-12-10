@@ -47,7 +47,7 @@ public final class PostedLinkBrowserActivity extends Activity {
     private static final String HOOK =
         "(function(){if(window.top!==window||window.__p72PostedLinks||!window.P72PostedLinkV1)return;" +
         "window.__p72PostedLinks=true;document.addEventListener('click',function(e){" +
-        "if(!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;" +
+        "if(!navigator.onLine||!e.isTrusted||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;" +
         "var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||a.hasAttribute('download'))return;" +
         "try{var u=new URL(a.href);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return;" +
         "var h=u.hostname.toLowerCase();if(h==='72virgin.com'||h.endsWith('.72virgin.com')||" +
@@ -62,25 +62,113 @@ public final class PostedLinkBrowserActivity extends Activity {
         return (Application.getProcessName().endsWith(":postedlinks"));
     }
 
-    static void prepare(Activity activity) {
-        if (Build.VERSION.SDK_INT < 28 ||
-                !"com.virgin72.app.MainActivity".equals(activity.getClass().getName())) return;
-        View decor = activity.getWindow().getDecorView();
-        install(activity, find(decor));
-        // The base Activity sometimes installs its WebView after the first lifecycle callback.
-        decor.post(() -> { if (!activity.isFinishing()) install(activity, find(decor)); });
-        decor.postDelayed(() -> { if (!activity.isFinishing()) install(activity, find(decor)); }, 400);
-        for (int ms : new int[]{1600, 3500, 6500})
-            decor.postDelayed(() -> { if (!activity.isFinishing()) install(activity, find(decor)); }, ms);
+    private static final WeakHashMap<Activity, Runnable> PENDING = new WeakHashMap<>();
+
+    private static final WeakHashMap<Activity, android.net.ConnectivityManager.NetworkCallback>
+        NETWORK = new WeakHashMap<>();
+
+    private static android.net.ConnectivityManager connectivity(Activity a) {
+        return (android.net.ConnectivityManager)
+            a.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
     }
 
-    private static WebView find(View v) {
-        if (v instanceof WebView) return v.getTag() == null || !"offline-local-view".equals(v.getTag()) ? (WebView)v : null;
+    private static boolean online(Activity a) {
+        try {
+            android.net.ConnectivityManager cm = connectivity(a);
+            android.net.Network current = cm == null ? null : cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps = current == null ? null : cm.getNetworkCapabilities(current);
+            return caps != null
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    static void prepare(Activity activity) {
+        if (Build.VERSION.SDK_INT < 28 ||
+            !"com.virgin72.app.MainActivity".equals(activity.getClass().getName())) return;
+
+        if (!online(activity)) {
+            waitForOnline(activity);
+            return;
+        }
+        schedule(activity, true);
+    }
+
+    private static void schedule(Activity activity, boolean retryOnce) {
+        if (PENDING.containsKey(activity)) return;
+        View decor = activity.getWindow().getDecorView();
+        Runnable task = () -> {
+            PENDING.remove(activity);
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            if (!online(activity)) {
+                waitForOnline(activity);
+                return;
+            }
+            WebView web = activity.hasWindowFocus() ? findLive(decor) : null;
+            if (web != null) install(activity, web);
+            else if (retryOnce) schedule(activity, false);
+        };
+        // Defer until the existing warm/cold chat restore has had a chance to draw.
+        PENDING.put(activity, task);
+        if (!decor.postDelayed(task, retryOnce ? 1200L : 2000L)) PENDING.remove(activity);
+    }
+
+    private static void waitForOnline(Activity activity) {
+        if (NETWORK.containsKey(activity)) return;
+        try {
+            android.net.ConnectivityManager cm = connectivity(activity);
+            if (cm == null) return;
+            WeakReference<Activity> owner = new WeakReference<>(activity);
+            android.net.ConnectivityManager.NetworkCallback callback =
+                new android.net.ConnectivityManager.NetworkCallback() {
+                    @Override public void onCapabilitiesChanged(android.net.Network network,
+                            android.net.NetworkCapabilities capabilities) {
+                        if (!capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return;
+                        Activity a = owner.get();
+                        if (a == null) return;
+                        a.runOnUiThread(() -> {
+                            if (NETWORK.get(a) != this || !online(a)) return;
+                            unwatch(a);
+                            schedule(a, true);
+                        });
+                    }
+                };
+            NETWORK.put(activity, callback);
+            try {
+                cm.registerDefaultNetworkCallback(callback);
+            } catch (RuntimeException ignored) { NETWORK.remove(activity); }
+        } catch (RuntimeException ignored) { /* Offline mode does not depend on this feature. */ }
+    }
+
+    private static void unwatch(Activity activity) {
+        android.net.ConnectivityManager.NetworkCallback callback = NETWORK.remove(activity);
+        if (callback == null) return;
+        try {
+            android.net.ConnectivityManager cm = connectivity(activity);
+            if (cm != null) cm.unregisterNetworkCallback(callback);
+        } catch (RuntimeException ignored) {}
+    }
+
+    static void suspend(Activity activity) {
+        unwatch(activity);
+        Runnable task = PENDING.remove(activity);
+        if (task != null) activity.getWindow().getDecorView().removeCallbacks(task);
+    }
+
+    private static WebView findLive(View v) {
+        if ("offline-local-view".equals(v.getTag()) || !v.isShown()) return null;
+        if (v instanceof WebView) {
+            WebView w = (WebView) v;
+            String url = w.getUrl();
+            return url != null && trustedOrigin(Uri.parse(url)) ? w : null;
+        }
         if (v instanceof ViewGroup) {
             ViewGroup group = (ViewGroup)v;
             for (int i=0;i<group.getChildCount();i++) {
-                WebView hit=find(group.getChildAt(i));
-                if (hit!=null) return hit;
+                WebView hit=findLive(group.getChildAt(i));
+                if(hit!=null)return hit;
             }
         }
         return null;
@@ -96,8 +184,9 @@ public final class PostedLinkBrowserActivity extends Activity {
     private static void install(Activity activity, WebView w) {
         if (w==null || !androidx.webkit.WebViewFeature.isFeatureSupported(
                 androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        if (Boolean.TRUE.equals(INSTALLED.get(w))) return;
         if (INSTALLED.containsKey(w)) {
-            if (w.getUrl()!=null && trustedOrigin(Uri.parse(w.getUrl()))) w.evaluateJavascript(HOOK,null);
+            w.evaluateJavascript(HOOK,null); // Older WebView: only once on an online resume.
             return;
         }
         try {
@@ -112,9 +201,13 @@ public final class PostedLinkBrowserActivity extends Activity {
                     if (!validLink(link) || nativeFlow(Uri.parse(link))) return;
                     a.startActivity(new Intent(a,PostedLinkBrowserActivity.class).putExtra(URL,link));
                 });
-            INSTALLED.put(w,true);
-            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
-                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w,HOOK,ORIGINS);
+            INSTALLED.put(w,false);
+            if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                try {
+                    androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w,HOOK,ORIGINS);
+                    INSTALLED.put(w,true);
+                } catch (RuntimeException ignored) { /* Keep the resume-only fallback. */ }
+            }
         } catch (RuntimeException ignored) { return; }
         if (w.getUrl()!=null && trustedOrigin(Uri.parse(w.getUrl()))) w.evaluateJavascript(HOOK,null);
     }
@@ -135,47 +228,6 @@ public final class PostedLinkBrowserActivity extends Activity {
             if (h.equals(d) || h.endsWith("."+d)) return true;
         return h.equals("accounts.google.com");
     }
-
-    // The same transparent 72Virgin bird approved in the preview.
-    private static final String HEADER_BIRD =
-        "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" +
-        "ZAAAAABJRU5ErkJggg==";
 
     private WebView page;
     private TextView address, back, forward, error;
@@ -214,21 +266,15 @@ public final class PostedLinkBrowserActivity extends Activity {
         });
 
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(6),dp(6),dp(7),dp(6));
+        header.setPadding(dp(6),dp(8),dp(7),dp(8));
         header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{rose,darkRose}));
         TextView close=control("×","Close browser",Color.WHITE,this::finish);
-        close.setTextSize(17);
-        // Smaller visible button; preserve the 48 dp touch target and accessible label.
-        close.setBackground(new android.graphics.drawable.InsetDrawable(round(0x26ffffff,15),dp(9)));
-        close.setPadding(0,0,0,0);header.addView(close,barControl());
-        byte[] birdPng=android.util.Base64.decode(HEADER_BIRD,android.util.Base64.DEFAULT);
-        ImageView bird=new ImageView(this);
-        bird.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(birdPng,0,birdPng.length));
-        bird.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        bird.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(21),dp(21));lp.setMargins(dp(7),0,dp(13),0);
+        close.setBackground(round(0x26ffffff,24));header.addView(close,barControl());
+        ImageView bird=new ImageView(this);bird.setImageResource(getApplicationInfo().icon);
+        bird.setContentDescription("72Virgin bird logo");bird.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(35),dp(35));lp.setMargins(dp(6),0,dp(9),0);
         header.addView(bird,lp);
-        LinearLayout lines=new LinearLayout(this);lines.setOrientation(LinearLayout.VERTICAL);lines.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout lines=new LinearLayout(this);lines.setOrientation(LinearLayout.VERTICAL);
         address=new TextView(this);address.setTextSize(15);address.setTextColor(Color.WHITE);
         address.setTypeface(Typeface.DEFAULT,Typeface.BOLD);address.setSingleLine(true);
         address.setEllipsize(TextUtils.TruncateAt.MIDDLE);
