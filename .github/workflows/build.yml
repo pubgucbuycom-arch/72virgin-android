@@ -1,9 +1,12 @@
 name: Build 72Virgin notification update
 # Rebuild requested for v29 WebView login persistence fix.
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [fix/app-links-preserve-url]
+    paths: ['base/main.dex']
+  workflow_dispatch:
 permissions:
   contents: read
-  issues: write
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -36,10 +39,6 @@ jobs:
           python3 tools/checkids.py /tmp/resources.txt
       - name: Check built APK exists
         run: test -s 72Virgin_v29_aligned_unsigned.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 72Virgin-v29-for-signing
-          path: 72Virgin_v29_aligned_unsigned.apk
       - name: Build Android App Bundle with original native DEX
         run: |
           set -eu
@@ -58,11 +57,6 @@ jobs:
           PY
           curl --fail --location --retry 3 https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar -o /tmp/bundletool.jar
           java -jar /tmp/bundletool.jar validate --bundle=72Virgin-release-unsigned.aab
-      - uses: actions/upload-artifact@v4
-        with:
-          name: 72Virgin-AAB-for-upload-signing
-          path: 72Virgin-release-unsigned.aab
-          if-no-files-found: error
 
       - name: Sign APK and AAB with permanent release key
         env:
@@ -80,22 +74,16 @@ jobs:
           KS="$(mktemp)"
           trap 'rm -f "$KS"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KS"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out 72Virgin-v30-release.apk 72Virgin_v29_aligned_unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin-v30-release.apk
-          jarsigner -keystore "$KS" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar 72Virgin-v30-release.aab 72Virgin-release-unsigned.aab "$KEY_ALIAS"
-          jarsigner -verify 72Virgin-v30-release.aab
-          java -jar /tmp/bundletool.jar validate --bundle=72Virgin-v30-release.aab
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out 72Virgin.apk 72Virgin_v29_aligned_unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs 72Virgin.apk
+          jarsigner -keystore "$KS" -storepass:env STORE_PASS -keypass:env KEY_PASS -signedjar 72Virgin.aab 72Virgin-release-unsigned.aab "$KEY_ALIAS"
+          jarsigner -verify 72Virgin.aab
+          java -jar /tmp/bundletool.jar validate --bundle=72Virgin.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: 72Virgin-v30-permanent-signed
+          name: 72Virgin-link-fix-signed
+          retention-days: 1
           path: |
-            72Virgin-v30-release.apk
-            72Virgin-v30-release.aab
+            72Virgin.apk
+            72Virgin.aab
           if-no-files-found: error
-
-      - name: Report APK build run ID for automated download
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh issue comment 1 --body "72Virgin APK build: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
