@@ -754,7 +754,7 @@ public final class VoicePlayerStyler {
             return true;
         }
         if(!inOnlineChat(web))return false;
-        web.evaluateJavascript("(function(){if(typeof closeChat==='function')closeChat();else location.replace('/');})()",null);
+        web.evaluateJavascript("(function(){\n    var d=document;\n    // The exact close button for Attach Media always wins over navigation.\n    var picker=d.getElementById('attachPopup');\n    if(picker&&picker.classList.contains('active')){\n        var x=picker.querySelector('.close-popup');\n        if(x)x.click();\n        else if(typeof window.closeAttachPopup==='function')window.closeAttachPopup();\n        if(picker.classList.contains('active'))picker.classList.remove('active');\n        return true;\n    }\n    var photo=d.getElementById('p72-chat-photo-view');\n    if(photo&&photo.getClientRects().length&&typeof window.__p72ClosePhotoViewer==='function'){\n        window.__p72ClosePhotoViewer();return true;\n    }\n    var gallery=d.getElementById('imageGalleryOverlay');\n    if(gallery&&gallery.getClientRects().length&&getComputedStyle(gallery).display!=='none'&&typeof window.closeImageGallery==='function'){\n        window.closeImageGallery();return true;\n    }\n    var expand=d.querySelector('#p72MultiPhotoPreview.p72-multiphoto-expanded .p72-multiphoto-expand');\n    if(expand){expand.click();return true;}\n    if(typeof closeChat==='function')closeChat();\n    else location.replace('/');\n    return true;\n})()\n",null);
         return true;
     }
     private static void installBackHook(Activity a){
