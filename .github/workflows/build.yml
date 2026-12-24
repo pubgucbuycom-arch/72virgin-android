@@ -626,7 +626,7 @@ jobs:
           tap('Feed',button=True)
           expect('Waiting for internet')
           tap('Notifications',button=True)
-          expect('Waiting for internet')
+          expect('Cached unread notification fixture')
           adb('shell','input','keyevent','KEYCODE_BACK')
           expect('Offline Alice fixture')
           print('PASS offline conversation Back and Feed → Notifications → Back to Chats',flush=True)
