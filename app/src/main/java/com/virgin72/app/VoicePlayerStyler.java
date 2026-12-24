@@ -744,7 +744,7 @@ public final class VoicePlayerStyler {
                 AI_LOAD_ISSUED.remove(a);
                 hideOfflineFallback(a);
                 if(AiOfflineArchive.hasPanel(a)||AI_OFFLINE.containsKey(a))return;
-                if(!current.isEmpty()&&isTrustedPage(web)&&web.isShown()&&!LAUNCH_COVERS.containsKey(a)){
+                if(verifiedLivePane(a,web)&&!current.isEmpty()&&isTrustedPage(web)&&web.isShown()&&!LAUNCH_COVERS.containsKey(a)){
                     final String route=web.getUrl();
                     if(CUTOVER_PROBES.containsKey(web))return;
                     CUTOVER_PROBES.put(web,Boolean.TRUE);
@@ -1330,6 +1330,7 @@ public final class VoicePlayerStyler {
                         OriginalAvatarArchive.offer(app,owner,page.optJSONArray("originalAvatars"),()->owner.equals(cacheOwner(app)));
                     }
                     if(!inbox.contains("id=\"chatList\"")||css.isEmpty())return;
+                    rememberVerifiedLivePane(a,w);
                     saveSnapshot(a,owner,"site.css",css);
                     saveSnapshot(a,owner,"inbox.html",(page.optBoolean("dark")?"D":"L")+inbox);
                     org.json.JSONObject tabs=page.optJSONObject("tabs");
@@ -2154,7 +2155,7 @@ public final class VoicePlayerStyler {
         if(w==null||!(w.getParent() instanceof android.view.ViewGroup)||w.getLayoutParams()==null)return false;
         String url=w.getUrl();
         String originalThread=onlineThreadId(url);
-        if(!originalThread.isEmpty()&&w.isShown()&&!Boolean.TRUE.equals(STARTUP_FAILED.get(a))&&
+        if(verifiedLivePane(a,w)&&!originalThread.isEmpty()&&w.isShown()&&!Boolean.TRUE.equals(STARTUP_FAILED.get(a))&&
            snapshot(a,owner,"thread-"+originalThread+".html").length()<15&&
            snapshot(a,owner,"prefetched-"+originalThread+".html").length()<15&&
            RecentChatJournal.row(a,owner,originalThread)==null){
@@ -2162,7 +2163,7 @@ public final class VoicePlayerStyler {
             // must not cover its still-live screen with a cached Inbox.
             return true;
         }
-        boolean keepOpen=w.isShown()&&w.getProgress()==100&&!Boolean.TRUE.equals(STARTUP_FAILED.get(a))&&
+        boolean keepOpen=verifiedLivePane(a,w)&&w.isShown()&&w.getProgress()==100&&!Boolean.TRUE.equals(STARTUP_FAILED.get(a))&&
             !LAUNCH_COVERS.containsKey(a)&&(!originalThread.isEmpty()||"https://72virgin.com/".equals(url)||
                 "https://www.72virgin.com/".equals(url));
         OfflineScreen screen=new OfflineScreen(a,owner,css,w,keepOpen);
@@ -2319,6 +2320,7 @@ public final class VoicePlayerStyler {
                 if(screen!=null&&(savedScreen(a)!=screen||!java.util.Objects.equals(target,screen.composeChat)))return;
                 if("true".equals(result)&&!hasConnection(a))return;
                 if("true".equals(result)&&hasConnection(a)){
+                    rememberVerifiedLivePane(a,w);
                     w.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
                     if(screen!=null)renderLiveOutbox(a,w,screen.owner);
                     if(android.os.Build.VERSION.SDK_INT>=23){
@@ -2407,7 +2409,7 @@ public final class VoicePlayerStyler {
             if(AiOfflineArchive.show(a,aiWeb,mode))hideAiOffline(a);else showAiOffline(a,mode);
             return;
         }
-        if(!hasConnection(a)){showOfflineAtLaunch(a);return;}
+        if(!hasConnection(a)&&verifiedLivePane(a,aiWeb)&&!OFFLINE_VIEWS.containsKey(a)){showOfflineAtLaunch(a);return;}
         if(!showMainArchive(a))showOfflineFallback(a,null);
     }
     // Android can temporarily withdraw VALIDATED while restoring a warm task.
@@ -2457,13 +2459,32 @@ public final class VoicePlayerStyler {
             android.os.SystemClock.elapsedRealtime()-resumedAt<2000L;
     }
     private static final String CONNECTIVITY_SURFACE="(function(){\n try{\n  if(!document.body||!document.documentElement)return 'blank';\n  const visible=n=>!!(n&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'&&getComputedStyle(n).display!=='none');\n  const title=(document.title||'')+' '+(document.querySelector('h1')?.innerText||'');\n  const bodyText=(document.body.innerText||'').trim();\n  // Android's built-in WebView failure uses \"Webpage not available\" and\n  // sometimes only its body contains the diagnostic. Do not classify that\n  // page (including Chromium's embedded error illustration) as live DOM.\n  const chromeError=/^web\\s*page (?:not available|unavailable)\\b/i.test(bodyText)||\n    /^(?:the )?web\\s*page (?:at .{1,700} )?could not be loaded\\b/i.test(bodyText)||\n    (/\\bnet::ERR_[A-Z_]+\\b/i.test(bodyText)&&!/\\S/.test(bodyText.split(/\\bnet::ERR_/i)[0].replace(/^.*(?:could not be loaded because:|web\\s*page not available)\\s*/is,'')));\n  if(chromeError||/web\\s*page (?:not available|unavailable)|connection timed out|ERR_|cloudflare|just a moment|attention required/i.test(title)||\n     document.querySelector('#main-frame-error,#challenge-form,.cf-error-code'))return 'blank';\n  // Leave an active photo/album viewer, attachment picker, group/settings sheet\n  // or full-screen video completely untouched until the person closes it.\n  for(const q of ['#p72-chat-photo-view','#imageGalleryOverlay.active','#attachPopup.active','#p72MultiPhotoPreview.p72-multiphoto-expanded','#lightboxOverlay.active','#groupInfoModal.active','#settingsSidebar.active','#cgFull:not([hidden])']){\n    if(visible(document.querySelector(q)))return 'keep';\n  }\n  if(document.fullscreenElement)return 'keep';\n  const chat=(new URL(location.href)).searchParams.get('chat')||'';\n  const win=document.getElementById('chatWindow'),list=document.getElementById('chatListPanel');\n  if(chat&&chat!=='0'&&visible(win)&&win.classList.contains('active'))return 'thread';\n  // Live feed/profile/other tabs already contain the viewed content. Do not\n  // replace their current DOM with a generic cached Inbox.\n  if(document.body.classList.contains('feed-mode')||document.querySelector('#feedContainer.active,.panel-tab-page.active')||\n     /^\\/(?:feed|profile|me|status|calls|notifications|chat|settings|world|tools)(?:\\/|$)/.test(location.pathname))return 'keep';\n  if(visible(list)&&document.getElementById('chatList'))return 'inbox';\n  if(bodyText.length>15||document.querySelector('img,video,input,textarea,button,nav'))return 'keep';\n  return 'blank';\n }catch(_){return 'keep';}\n})()\n";
+    // Activity instances start unverified, including process recreation and
+    // offline cold boots. Never put those through the warm cutover probe.
+    private static final java.util.WeakHashMap<Activity,java.lang.ref.WeakReference<WebView>> VERIFIED_LIVE_PANES=new java.util.WeakHashMap<>();
+    private static boolean verifiedLivePane(Activity a,WebView w){
+        java.lang.ref.WeakReference<WebView> ref=VERIFIED_LIVE_PANES.get(a);
+        return w!=null&&ref!=null&&ref.get()==w;
+    }
+    private static void rememberVerifiedLivePane(Activity a,WebView w){
+        if(mainActivity(a)&&w!=null&&hasConnection(a)&&!a.isFinishing()&&!a.isDestroyed()&&isTrustedPage(w))
+            VERIFIED_LIVE_PANES.put(a,new java.lang.ref.WeakReference<>(w));
+    }
     private static final java.util.WeakHashMap<WebView,Boolean> CUTOVER_PROBES=new java.util.WeakHashMap<>();
     public static void showOfflineAtLaunch(Activity a){
         if(a==null||a.isFinishing()||a.isDestroyed()||
             !"com.virgin72.app.MainActivity".equals(a.getClass().getName())||hasConnection(a))return;
         WebView web=findWebView(a.getWindow().getDecorView());
         updateAiLanding(a,web);
-        if(isAiLanding(a,web)||validationGrace(a,web)||SAVED_SCREENS.containsKey(a)||OFFLINE_VIEWS.containsKey(a))return;
+        if(isAiLanding(a,web)||validationGrace(a,web))return;
+        if(!verifiedLivePane(a,web)||OFFLINE_VIEWS.containsKey(a)){
+            // Exact former cold-launch archive/fallback order. This must also
+            // run if onActivityCreated installed a placeholder before the
+            // legacy Activity setContentView created its original WebView.
+            if(!showMainArchive(a))showOfflineFallback(a,null);
+            return;
+        }
+        if(SAVED_SCREENS.containsKey(a))return;
         if(web!=null&&isTrustedPage(web)&&web.isShown()&&!LAUNCH_COVERS.containsKey(a)){
             if(CUTOVER_PROBES.containsKey(web))return;
             final String route=web.getUrl();
@@ -2890,6 +2911,7 @@ public final class VoicePlayerStyler {
             private void reveal(WebView web,String url,int operation){
                 if(!live(web,url,operation))return;
                 LAUNCH_SEEN.put(a,Boolean.TRUE);
+                rememberVerifiedLivePane(a,web);
                 finishLiveRecovery(a);
                 removeLaunchCover(a);
                 android.util.Log.d("72VirginLaunch","rendered content shown after "+elapsed+" ms");
@@ -3670,7 +3692,11 @@ public final class VoicePlayerStyler {
         showLaunchCover(a);
         installProfileCoverRenderer(a,live);
         restoreMissingTaskScreen(a);
-        if(!isAiLanding(a,live)&&!validationGrace(a,live)&&!keepFirstThreadBeforeOffline(a,live))showOfflineAtLaunch(a);
+        if(!isAiLanding(a,live)&&!validationGrace(a,live)&&!keepFirstThreadBeforeOffline(a,live)){
+            if(!verifiedLivePane(a,live)){
+                if(!showMainArchive(a))showOfflineAtLaunch(a);
+            }else showOfflineAtLaunch(a);
+        }
         MAIN.removeCallbacks(REFRESH);
         MAIN.postDelayed(REFRESH,hasConnection(a)?450:0);
         if(android.os.Build.VERSION.SDK_INT>=26)ReturnFrame.reveal(a,live);
