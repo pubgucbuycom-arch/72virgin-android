@@ -338,6 +338,7 @@ final class AiOfflineArchive {
                     state.liveRoute=route;state.liveOwner=owner;
                     if(j.optJSONArray("historyRows")!=null)
                         DISK.execute(()->storeHistory(a,owner,j));
+                    OriginalAvatarArchive.offer(a,owner,j.optJSONArray("originalAvatars"),()->owner.equals(owner(mode)));
                     captureAvatars(a,live,mode,owner,url,route,j);
                 }catch(Exception ignored){}
             });
@@ -473,14 +474,14 @@ final class AiOfflineArchive {
         if(css.toLowerCase(Locale.ROOT).contains("</style"))css="";
         return "<!doctype html><html class=\""+(root+" p72ArchiveDrawerBoot").trim()+"\" style=\""+styleAttr(j.optString("rootStyle"))+"\"><head><meta charset=\"utf-8\">"+
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"+
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'\">"+
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: https://ai-offline.72virgin.invalid; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'\">"+
             "<style>"+css+"\n.p72-offline-label{position:fixed;bottom:env(safe-area-inset-bottom,0px);right:6px;z-index:2147483600;background:#222;color:#fff;border-radius:6px;padding:2px 6px;font:11px system-ui;pointer-events:none;opacity:.75}"+
             "[data-p72-image-missing]{background-color:#a6a6a626;border-radius:inherit;color:transparent;object-fit:contain}"+
             "html.p72ArchiveDrawerBoot #sidebar,html.p72ArchiveDrawerBoot #mainContainer,html.p72ArchiveDrawerBoot #backdrop{transition:none!important}"+
             "</style></head><body class=\""+body+"\" style=\""+styleAttr(j.optString("bodyStyle"))+"\""+(temporary?" data-p72-temp=\"1\"":"")+">"+j.optString("html")+
             "<span class=\"p72-offline-label\" role=\"status\">Offline</span>"+
             (!composerJs.isEmpty()?"<script nonce=\""+nonce+"\">"+composerJs+"("+scriptJson(JSONObject.quote(draft))+","+JSONObject.quote(route)+",false);</script>":"")+
-            "<script nonce=\""+nonce+"\">"+(!temporary?OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
+            "<script nonce=\""+nonce+"\">"+(!temporary?OriginalAvatarArchive.RENDER+";\n"+OFFLINE_MEDIA+"\n":"")+OFFLINE_ACTIONS+"\n"+
             (!temporary&&rows!=null?"(function(){var HISTORY_ROWS="+scriptJson(rows.toString())+",HISTORY_MODE="+
                 JSONObject.quote(historyMode(j,route))+",HISTORY_ROUTE="+JSONObject.quote(route)+";"+SIDEBAR_HISTORY+"})();":"")+recentsJs+"\n"+
             "requestAnimationFrame(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";});</script></body></html>";
@@ -808,7 +809,12 @@ final class AiOfflineArchive {
         boolean dark=replayDark(a,panel.owner,j);
         panel.offline.setBackgroundColor(dark?0xff212121:0xffffffff);
         VoicePlayerStyler.paintWindowCanvas(a,dark?0xff212121:0xffffffff);
-        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(j,nonce,temporary,rows,route,dark,
+        JSONObject page=j;
+        if(!temporary)try{
+            page=new JSONObject(j.toString());
+            page.put("html",OriginalAvatarArchive.decorate(a,panel.owner,j.optString("html"),LOCAL));
+        }catch(Exception ignored){page=j;}
+        panel.offline.loadDataWithBaseURL(LOCAL+"/",document(page,nonce,temporary,rows,route,dark,
             settingsRoute(route)?"":composer(a),panel.drafts.getOrDefault(route,""),recentsScript(a)),"text/html","UTF-8",null);
     }
     static boolean show(Activity a,WebView live,String mode){
@@ -892,6 +898,13 @@ final class AiOfflineArchive {
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r){
                 String protocol=r.getUrl().getScheme();
                 if("data".equals(protocol))return null;
+                Uri u=r.getUrl();
+                String path=u.getPath();
+                if("https".equals(protocol)&&"ai-offline.72virgin.invalid".equals(u.getHost())&&path!=null&&
+                   path.matches("/original-avatar/[a-f0-9]{16}")&&panel.owner.equals(owner(panel.mode))){
+                    WebResourceResponse response=OriginalAvatarArchive.response(a,panel.owner,path.substring(path.lastIndexOf('/')+1));
+                    if(response!=null)return response;
+                }
                 return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
             }
         });
@@ -940,9 +953,10 @@ final class AiOfflineArchive {
         if(s==null||s.panel==null||live==null)return false;
         final Panel p=s.panel;
         if(!p.owner.equals(owner(p.mode))){hide(a);return false;}
+        if(p.imageOpen)return true;
         final String wanted=p.route,current=routeFor(p.mode,live.getUrl());
         long now=SystemClock.elapsedRealtime();
-        if((p.retryAt==0||now-p.retryAt>RETRY_AFTER)&&(!wanted.equals(current)||p.retryAt==0)){
+        if(!wanted.equals(current)&&(p.retryAt==0||now-p.retryAt>RETRY_AFTER)){
             p.retryAt=now;
             live.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
             live.loadUrl(liveUrl(p.mode,wanted));
@@ -954,7 +968,22 @@ final class AiOfflineArchive {
             live.evaluateJavascript(LIVE_READY,result->{
                 if(a.isDestroyed()||s.panel!=p||!wanted.equals(p.route)||!wanted.equals(routeFor(p.mode,live.getUrl()))){p.checking=false;return;}
                 if("\"guest\"".equals(result)){p.checking=false;hide(a);live.loadUrl(domain(p.mode)+("legacy".equals(p.mode)?"/chat":"/"));return;}
-                if(!"\"signed\"".equals(result)){p.checking=false;return;}
+                if(!"\"signed\"".equals(result)){
+                    p.checking=false;
+                    if(p.retryAt==0||SystemClock.elapsedRealtime()-p.retryAt>RETRY_AFTER){
+                        p.retryAt=SystemClock.elapsedRealtime();
+                        live.getSettings().setCacheMode(android.webkit.WebSettings.LOAD_DEFAULT);
+                        live.evaluateJavascript("(function(){return !document.body||!!document.querySelector('#main-frame-error,.cf-error-code,#challenge-form')||(!document.querySelector('#cgHeader')&&(document.body.innerText||'').trim().length<15);})()",blank->{
+                            if("true".equals(blank)&&!p.imageOpen&&!a.isDestroyed()&&s.panel==p&&wanted.equals(p.route)&&wanted.equals(routeFor(p.mode,live.getUrl())))live.reload();
+                        });
+                    }
+                    return;
+                }
+                p.offline.evaluateJavascript("(function(){var c=document.getElementById('chatContainer');return c?Math.round(c.scrollTop||0):0;})()",position->{
+                if(a.isDestroyed()||s.panel!=p||p.imageOpen||!wanted.equals(p.route)){p.checking=false;return;}
+                int y=0;try{y=Math.max(0,Math.min(1000000,Integer.parseInt(position)));}catch(Exception ignored){}
+                final int scroll=y;
+                live.evaluateJavascript("(function(){var c=document.getElementById('chatContainer');if(c)c.scrollTop="+scroll+";})()",applied->
                 syncLiveTheme(a,live,p.mode,p.owner,()->restoreOfflineDraft(a,p,live,wanted,()->{
                 p.checking=false;
                 if(a.isDestroyed()||s.panel!=p||!p.owner.equals(owner(p.mode))||
@@ -962,10 +991,11 @@ final class AiOfflineArchive {
                 if(Build.VERSION.SDK_INT>=23)live.postVisualStateCallback(72,new WebView.VisualStateCallback(){
                     @Override public void onComplete(long id){
                         if(!a.isDestroyed()&&s.panel==p&&p.owner.equals(owner(p.mode))&&
-                           wanted.equals(p.route)&&wanted.equals(routeFor(p.mode,live.getUrl())))hide(a);
+                           !p.imageOpen&&wanted.equals(p.route)&&wanted.equals(routeFor(p.mode,live.getUrl())))hide(a);
                     }
                 });else hide(a);
-                }));
+                })));
+                });
             });
         }catch(Exception ignored){p.checking=false;}
         return true;
