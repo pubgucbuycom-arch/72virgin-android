@@ -9,8 +9,8 @@ android {
         applicationId 'com.virgin72.app'
         minSdk 21
         targetSdk 36
-        versionCode 44
-        versionName '1.9.7-picker-back'
+        versionCode 45
+        versionName '1.9.8-resume-paint'
         multiDexEnabled true
     }
     buildTypes { release { minifyEnabled false; shrinkResources false } }
