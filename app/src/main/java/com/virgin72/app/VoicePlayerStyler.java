@@ -2796,6 +2796,14 @@ public final class VoicePlayerStyler {
                 if(painted[0]==Integer.MIN_VALUE)android.util.Log.d("72VirginLaunch","artwork positioned");
                 else if(painted[0]!=x||painted[1]!=y)android.util.Log.w("72VirginLaunch","artwork frame moved");
                 painted[0]=x;painted[1]=y;
+                // A newly attached cover must never paint artwork at its
+                // uncorrected TOP|LEFT layout position for one frame.
+                if(artwork.getVisibility()!=View.VISIBLE){
+                    artwork.setVisibility(View.VISIBLE);
+                    // Only now is the replacement artwork measured, pinned and
+                    // visible in the attached cover. Suppress the old artwork.
+                    suppressLegacyLaunchArtwork(a);
+                }
             }
             return true;
         };
@@ -2807,6 +2815,21 @@ public final class VoicePlayerStyler {
                 view.removeOnAttachStateChangeListener(this);
             }
         });
+    }
+    static void suppressLegacyLaunchArtwork(Activity a){
+        // The baked MainActivity has a differently-sized second logo and label.
+        // Keep its splash container/WebView timing intact, but never paint that
+        // artwork underneath our physical-screen-pinned branded cover.
+        final View cover=LAUNCH_COVERS.get(a);
+        if(!(cover instanceof android.view.ViewGroup)||!cover.isAttachedToWindow()||!cover.isShown()||!mainActivity(a))return;
+        android.view.ViewGroup wrapper=(android.view.ViewGroup)cover;
+        if(wrapper.getChildCount()!=1||wrapper.getWidth()==0||wrapper.getHeight()==0||
+           wrapper.getChildAt(0).getVisibility()!=View.VISIBLE)return;
+        for(String name:new String[]{"splash_icon","splash_name"}){
+            int id=a.getResources().getIdentifier(name,"id",a.getPackageName());
+            View legacy=id==0?null:a.findViewById(id);
+            if(legacy!=null)legacy.setVisibility(View.INVISIBLE);
+        }
     }
     static void showLaunchCover(Activity a){
         if(!"com.virgin72.app.MainActivity".equals(a.getClass().getName()) ||
@@ -2839,11 +2862,15 @@ public final class VoicePlayerStyler {
             lp.topMargin=dp(a,10);
             welcome.addView(brand,lp);
         }
+        // Measure while invisible; the pre-draw pin reveals both only after
+        // their stable screen-space translation has actually been applied.
+        welcome.setVisibility(View.INVISIBLE);
         // Logo and brand are one view so they enter/leave on the same frame.
         cover.addView(welcome,new android.widget.FrameLayout.LayoutParams(-1,-2,android.view.Gravity.TOP|android.view.Gravity.LEFT));
         ((android.widget.FrameLayout)decor).addView(cover,new android.widget.FrameLayout.LayoutParams(-1,-1));
         pinLaunchArtwork(a,cover,welcome);
         LAUNCH_COVERS.put(a,cover);
+        suppressLegacyLaunchArtwork(a);
         android.util.Log.d("72VirginLaunch","cover shown");
         final String firstFrameProbe=launchProbe(a);
         MAIN.post(new Runnable(){

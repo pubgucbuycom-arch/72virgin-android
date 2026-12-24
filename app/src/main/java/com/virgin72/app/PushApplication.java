@@ -164,7 +164,12 @@ public final class PushApplication extends Application implements Application.Ac
             for (int i=0;i<g.getChildCount();i++) configureOffline(g.getChildAt(i));
         }
     }
-    @Override public void onActivityStarted(Activity a){ configureOffline(a.getWindow().getDecorView()); }
+    @Override public void onActivityStarted(Activity a){
+        // onActivityCreated may run before the original setContentView().
+        // On start the baked splash IDs exist, so suppress them before draw.
+        VoicePlayerStyler.suppressLegacyLaunchArtwork(a);
+        configureOffline(a.getWindow().getDecorView());
+    }
     @Override public void onActivityStopped(Activity a){}
     @Override public void onActivitySaveInstanceState(Activity a,Bundle b){VoicePlayerStyler.rememberTaskState(a,b);}
     @Override public void onActivityDestroyed(Activity a){repaintTickets.remove(a);seenResume.remove(a);AiOfflineArchive.release(a);}
