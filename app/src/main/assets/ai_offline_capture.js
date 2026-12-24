@@ -196,7 +196,7 @@
     var offDoc = document.implementation.createHTMLDocument('');
     var nodes = 0;
     var rasterCache = Object.create(null);
-    var avatars = [], seenAvatar = Object.create(null);
+    var avatars = [], seenAvatar = Object.create(null), originalAvatars=[], originalSeen=Object.create(null);
     function avatarKey(s) {
       var h = 2166136261, g = 2654435761;
       for (var i = 0; i < s.length; i++) {
@@ -208,6 +208,14 @@
     function embedImage(src, dst) {
       var bounds = src.getBoundingClientRect();
       var key = src.currentSrc || src.src, data = '', tainted = false;
+      if (!temp && /^https:\/\//i.test(key||'') && src.complete && src.naturalWidth>0 && src.naturalHeight>0 &&
+          bounds.width>0 && bounds.height>0 && src.closest('.cgAvatar,.cg-profile,.notice-profile-avatar,.cgGroupAvatar,#cgSidebar,.p72RailToggle,.cgAccountAvatar,.cg-group-avatar,.message-avatar')) {
+        var original=avatarKey(key);
+        if(originalSeen[original]||originalAvatars.length<42){
+          dst.setAttribute('data-p72-original-avatar',original);
+          if(!originalSeen[original]){originalSeen[original]=true;originalAvatars.push({k:original,u:key});}
+        }
+      }
       if (key && Object.prototype.hasOwnProperty.call(rasterCache, key)) {
         tainted = rasterCache[key] === null;
         data = rasterCache[key] || '';
@@ -410,6 +418,6 @@
     function classes(e) {
       return Array.prototype.filter.call(e.classList, function (k) { return k!=='p72-editor-open' && /^[-a-z0-9_]{1,72}$/i.test(k); }).slice(0, 64).join(' ');
     }
-    return JSON.stringify({format:2,returnRoute:returnRoute,settingsPanelHtml:settingsPanelHtml,historyMode:historyMode,historyRows:historyRows,rootStyle:pageStyle(root),bodyStyle:pageStyle(document.body),html:html,css:css,dark:dark,temporary:temp,keys:keys,avatars:avatars,vw:Math.round(innerWidth),rootClass:classes(document.documentElement),bodyClass:classes(document.body),ready:!loading,scrollTop:temp ? 0 : Math.max(0, Math.round(document.getElementById('chatContainer').scrollTop || 0))});
+    return JSON.stringify({format:2,returnRoute:returnRoute,settingsPanelHtml:settingsPanelHtml,historyMode:historyMode,historyRows:historyRows,rootStyle:pageStyle(root),bodyStyle:pageStyle(document.body),html:html,css:css,dark:dark,temporary:temp,keys:keys,avatars:avatars,originalAvatars:originalAvatars,vw:Math.round(innerWidth),rootClass:classes(document.documentElement),bodyClass:classes(document.body),ready:!loading,scrollTop:temp ? 0 : Math.max(0, Math.round(document.getElementById('chatContainer').scrollTop || 0))});
   } catch (_) { return ''; }
 })()
